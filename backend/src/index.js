@@ -168,6 +168,12 @@ app.use('/sessions', sessionRoutes);
 
 const { requireMaintenance } = require('./middleware/maintenance');
 const { fetchAI } = require('./services/ai-client');
+const { GhostBattleService } = require('./services/ghost_battle.service');
+
+app.post('/api/ghost-battle/refresh-latest', requireMaintenance, async (_req, res, next) => {
+  try { return res.json(await GhostBattleService.publishLatestReplay()); }
+  catch (error) { next(error); }
+});
 
 app.post('/api/sessions/sync-latest', requireMaintenance, async (_req, res, next) => {
   try {

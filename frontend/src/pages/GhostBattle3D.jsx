@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BriefingHeader } from "@/components/BriefingHeader";
 import { CircuitCanvas3D } from "@/components/ghost-battle/CircuitCanvas3D";
 import { GhostBattleControls } from "@/components/ghost-battle/GhostBattleControls";
@@ -19,7 +19,8 @@ export function GhostBattle3D() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryYear = searchParams.get("year");
-  const querySession = searchParams.get("session") || searchParams.get("gp");
+  const { raceId } = useParams();
+  const querySession = searchParams.get("session") || searchParams.get("gp") || (!queryYear && raceId);
   const queryDrivers = searchParams.get("drivers");
 
 const [years, setYears] = useState([]);
@@ -29,7 +30,7 @@ const [years, setYears] = useState([]);
   const [refreshTick, setRefreshTick] = useState(0);
   const requestedYear = Number(querySession?.split("_")[0]) || Number(queryYear);
   const selectedYear = years.includes(requestedYear) ? requestedYear : years[0];
-  const gps = calendar?.year === selectedYear ? calendar.gps : [];
+  const gps = calendar && calendar.year === selectedYear ? calendar.gps : [];
   const gp = querySession
     ? gps.find(r => r.session_id === querySession || r.name.toLowerCase() === querySession.toLowerCase())
     : gps.at(-1);
@@ -405,6 +406,7 @@ useEffect(() => {
           {/* Error Banner if any */}
           {battleData && <p className="text-sm" role="status">
             Recorded lap data from {[...new Set(battleData.drivers.map(d => d.source).filter(Boolean))].join(" and ")}.
+            {battleData.published_at && ` Updated ${new Date(battleData.published_at).toLocaleString()}.`}
             {battleData.unavailable_drivers?.length > 0 && ` No complete position trace for ${battleData.unavailable_drivers.join(", ")}.`}
           </p>}
           {battleError && (
@@ -419,7 +421,7 @@ useEffect(() => {
               <div className="flex items-center justify-between">
                 <span className="text-badge font-mono text-text-muted uppercase tracking-wider">
                   Step 3: Select Teams & Drivers (
-                  {selectedGpName || "Grand Prix"} Official Grid)
+                  {selectedGpName || "Grand Prix"} race entries)
                 </span>
                 <div className="flex gap-2">
                   <button

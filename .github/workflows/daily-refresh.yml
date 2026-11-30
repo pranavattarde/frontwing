@@ -39,3 +39,12 @@ jobs:
             curl -fsS --max-time 35 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/editorial/refresh \
             | jq -e '.status == "refreshed" and ([.data.featured_stories[], .data.trending_insights[]] | length > 0 and all(.source_url and .source_outlet))'
           fi
+
+      - name: Publish the latest two classified drivers' measured replay
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
+          echo "::add-mask::$TOKEN"
+          curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/ghost-battle/refresh-latest \
+            | jq -e '(.status == "published" and (.driver_codes | length == 2)) or .status == "awaiting_classification"'

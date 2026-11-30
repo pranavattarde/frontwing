@@ -21,5 +21,21 @@ with sync_playwright() as playwright:
             return (await api.fetchGroups()).find(group => group.id === id)?.name;
         }""", group_id)
         assert restored == "Race day", "Archive edit did not survive a browser reload"
+        races = []
+        for index, name in enumerate(("First", "Second")):
+            races.append({"round": index + 1, "name": name, "session_id": "2026_" + name.lower() + "_gp_race"})
+        published = races[:1]
+        page.route("**/ghost-battle/available-years", lambda route: route.fulfill(json={"years": [2026]}))
+        page.route("**/ghost-battle/available-gps?*", lambda route: route.fulfill(json={"gps": list(published)}))
+        page.route("**/ghost-battle/drivers-teams?*", lambda route: route.fulfill(json={"teams": [], "drivers": []}))
+        page.clock.install()
+        page.goto("http://127.0.0.1:" + os.getenv("FRONTWING_UI_PORT", "5173") + "/ghost-battle")
+        page.wait_for_function("document.querySelector('#gp-select')?.value === '2026_first_gp_race'")
+        published.append(races[1])
+        page.clock.fast_forward(300000)
+        page.wait_for_function("document.querySelector('#gp-select')?.value === '2026_second_gp_race'")
+        page.locator("#gp-select").select_option(races[0]["session_id"])
+        page.clock.fast_forward(300000)
+        assert page.locator("#gp-select").input_value() == races[0]["session_id"]
     finally:
         browser.close()

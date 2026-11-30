@@ -3,6 +3,7 @@ const { CacheService } = require('./cache.service');
 const path = require('path');
 const { execFile } = require('child_process');
 const { redisClient } = require('../config/redis');
+const { pool } = require('../config/db');
 
 const CURRENT_TTL = 300;
 const cacheTTL = year => Number(year) >= new Date().getUTCFullYear() ? CURRENT_TTL : 86400;
@@ -176,6 +177,28 @@ class GhostBattleService {
    * 4. POST /ghost-battle/data
    * Enforces min 2 / max 22 driver selection server-side.
    */
+  static async publishLatestReplay() {
+    const { rows: [race] } = await pool.query(`SELECT p.session_id,h.last_race_results AS classification
+      FROM hero_content h JOIN published_race_sync p ON
+      p.season=(h.last_race_results->>'season')::int AND p.round=(h.last_race_results->>'round_number')::int
+      WHERE h.id='current'`);
+    if (!race) {
+      const { rows: [hero] } = await pool.query("SELECT last_race_results IS NULL AS awaiting FROM hero_content WHERE id='current'");
+      if (hero?.awaiting) return {status: 'awaiting_classification'};
+      throw new Error('Latest race timing has not yet been published');
+    }
+    const codes = race.classification.podium.slice(0, 2).map(driver => driver.code).sort();
+    const data = await this.runPython('ghost_battle_data', [race.session_id, codes.join(',')], 140000);
+    if (data.session_id !== race.session_id || codes.length !== 2 ||
+        !codes.every(code => data.drivers?.some(d => d.code === code && d.telemetry?.length >= 10))) {
+      throw new Error('Default replay is awaiting complete measured laps');
+    }
+    await pool.query(`INSERT INTO published_race_replays(session_id,driver_codes,payload) VALUES ($1,$2,$3)
+      ON CONFLICT(session_id) DO UPDATE SET driver_codes=excluded.driver_codes,payload=excluded.payload,checked_at=now()`,
+      [race.session_id,codes,data]);
+    return {status: 'published',session_id: race.session_id,driver_codes:codes};
+  }
+
   static async getGhostBattleData(sessionId, driverIds) {
     if (!sessionId) {
       const err = new Error('session_id is required');
@@ -191,6 +214,10 @@ class GhostBattleService {
 
     // Clean and sort driver IDs for consistent cache key
     const cleanedDrivers = driverIds.map(d => String(d).trim().toUpperCase()).sort();
+    const { rows: [published] } = await pool.query(
+      'SELECT payload, checked_at FROM published_race_replays WHERE session_id=$1 AND driver_codes=$2::text[]',
+      [sessionId, cleanedDrivers]);
+    if (published) return { ...published.payload, published_at: published.checked_at };
     const revision = await CacheService.revision(sessionId);
     const hashKey = `${sessionId}:${revision}:${cleanedDrivers.join(',')}`;
     const cacheKey = `cache:ghost:v3:data:${hashKey}`;
