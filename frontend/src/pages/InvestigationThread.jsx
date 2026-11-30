@@ -1,3 +1,4 @@
+import { pendingTurn, finishTurn } from "@/lib/pendingInvestigations";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { BriefingHeader } from "@/components/BriefingHeader";
@@ -19,7 +20,7 @@ import { ScoreCard } from "@/components/ScoreCard";
 import { SimulationCard } from "@/components/SimulationCard";
 import { TelemetryComparisonCard } from "@/components/TelemetryComparisonCard";
 import { cn, generateId } from "@/lib/utils";
-import { submitEngineerQuery, fetchInvestigationById, fetchBackfillStatus } from "@/lib/api";
+import { recoverTurn, submitEngineerQuery, fetchInvestigationById, fetchBackfillStatus } from "@/lib/api";
 export function normalizeStints(stintsList, isActual) {
   if (!stintsList || !Array.isArray(stintsList)) return [];
   return stintsList.map((s) => ({
@@ -332,62 +333,11 @@ export function InvestigationThread() {
     if (inFlightRef.current || executedQueriesRef.current.has(targetId)) {
       return;
     }
-    const storedItem = localStorage.getItem(`frontwing_investigation_${targetId}`);
-    if (storedItem) {
-      try {
-        const data = JSON.parse(storedItem);
-        setQuestionTitle(data.question || "Investigation Thread");
-        if (data.status === "completed" || (data.exchanges && data.exchanges.length > 0) || data.response) {
-          executedQueriesRef.current.add(targetId);
-          if (data.exchanges && Array.isArray(data.exchanges) && data.exchanges.length > 1) {
-            let allMsgs = [];
-            data.exchanges.forEach((ex, idx) => {
-              const isLastTurn = idx === data.exchanges.length - 1;
-              const turnTime = ex.timestamp || (Date.now() + idx * 1000);
-              if (idx > 0) {
-                allMsgs.push({
-                  id: `user-ex-${idx}-${turnTime}`,
-                  type: "narrative",
-                  content: `**Follow-up question:** *${ex.question}*`,
-                  timestamp: turnTime
-                });
-              }
-              const turnMsgs = mapResponseToMessages(targetId, ex.response, turnTime, isLastTurn);
-              allMsgs = allMsgs.concat(turnMsgs);
-            });
-            const lastEx = data.exchanges[data.exchanges.length - 1];
-            lastResponseRef.current = lastEx.response;
-            setCurrentResponse(lastEx.response);
-            setMessages(allMsgs);
-            const trace = lastEx.response?.intelligence_trace || {};
-            const elapsed = trace.llm_latency ? (trace.llm_latency / 1e3).toFixed(1) : null;
-            setLatency(elapsed === null ? null : Number(elapsed));
-            setIsLoading(false);
-            setErrorMsg(null);
-            return;
-          } else {
-            const lastEx = data.exchanges ? data.exchanges[data.exchanges.length - 1] : { question: data.question, response: data.response, timestamp: data.timestamp || Date.now() };
-            if (lastEx && lastEx.response) {
-              lastResponseRef.current = lastEx.response;
-              setCurrentResponse(lastEx.response);
-              const msgs = mapResponseToMessages(targetId, lastEx.response, lastEx.timestamp || Date.now(), true);
-              setMessages(msgs);
-              const trace = lastEx.response.intelligence_trace || {};
-              const elapsed = trace.llm_latency ? (trace.llm_latency / 1e3).toFixed(1) : null;
-              setLatency(elapsed === null ? null : Number(elapsed));
-              setIsLoading(false);
-              setErrorMsg(null);
-              return;
-            }
-          }
-        } else if (data.status === "loading" && data.question) {
-          executedQueriesRef.current.add(targetId);
-          await executeQuery(data.question, targetId);
-          return;
-        }
-      } catch (err) {
-        console.warn("[InvestigationThread] Parse error for local storage:", err);
-      }
+    const pending = await recoverTurn("engineer", targetId).catch(() => null);
+    if (pending) {
+      const completed = await executeQuery(pending.question, targetId, pending.context);
+      if (!completed) return;
+      targetId = completed.id || targetId;
     }
     try {
       const remoteItem = await fetchInvestigationById(targetId);
@@ -397,17 +347,11 @@ export function InvestigationThread() {
 
         if (remoteItem.turns && Array.isArray(remoteItem.turns) && remoteItem.turns.length > 0) {
           let allMsgs = [];
-          const exchanges = [];
           remoteItem.turns.forEach((turn, idx) => {
             const isLastTurn = idx === remoteItem.turns.length - 1;
             const turnTime = turn.timestamp ? new Date(turn.timestamp).getTime() : (Date.now() + idx * 1000);
             const turnResp = turn.response || remoteItem.ai_response;
 
-            exchanges.push({
-              question: turn.question,
-              response: turnResp,
-              timestamp: turnTime
-            });
 
             if (idx > 0) {
               allMsgs.push({
@@ -427,15 +371,6 @@ export function InvestigationThread() {
           lastResponseRef.current = latestResp;
           setCurrentResponse(latestResp);
           setMessages(allMsgs);
-
-          const fullData = {
-            id: targetId,
-            question: remoteItem.question,
-            status: "completed",
-            exchanges,
-            timestamp: new Date(remoteItem.timestamp).getTime()
-          };
-          localStorage.setItem(`frontwing_investigation_${targetId}`, JSON.stringify(fullData));
 
           setIsLoading(false);
           setErrorMsg(null);
@@ -598,38 +533,7 @@ export function InvestigationThread() {
         executedQueriesRef.current.add(backendUuid);
       }
 
-      // Read existing exchanges from localStorage if present
-      let existingExchanges = [];
-      try {
-        const existingStored = localStorage.getItem(`frontwing_investigation_${activeId}`) || (backendUuid ? localStorage.getItem(`frontwing_investigation_${backendUuid}`) : null);
-        if (existingStored) {
-          const parsed = JSON.parse(existingStored);
-          if (Array.isArray(parsed.exchanges)) {
-            existingExchanges = parsed.exchanges;
-          }
-        }
-      } catch (e) {}
-
-      const newExchange = {
-        question: queryText,
-        response: apiResponse,
-        timestamp: Date.now()
-      };
-
-      const updatedExchanges = isFollowUp ? [...existingExchanges, newExchange] : [newExchange];
-      const threadTitle = questionTitle || (existingExchanges.length > 0 ? existingExchanges[0].question : queryText);
-
-      const completedData = {
-        id: targetId,
-        question: threadTitle,
-        status: "completed",
-        exchanges: updatedExchanges,
-        timestamp: Date.now()
-      };
-      localStorage.setItem(`frontwing_investigation_${activeId}`, JSON.stringify(completedData));
-      if (backendUuid) {
-        localStorage.setItem(`frontwing_investigation_${backendUuid}`, JSON.stringify(completedData));
-      }
+      const threadTitle = questionTitle || queryText;
       lastResponseRef.current = apiResponse;
       setCurrentResponse(apiResponse);
       setIsLoading(false);
@@ -667,6 +571,7 @@ export function InvestigationThread() {
           }
         })
       );
+      return apiResponse;
     } catch (error) {
       inFlightRef.current = false;
       if (error.name === "AbortError") {
@@ -683,7 +588,7 @@ export function InvestigationThread() {
     if (abortController) {
       abortController.abort();
     }
-    localStorage.removeItem(`frontwing_investigation_${id}`);
+    finishTurn("engineer", id);
     navigate("/");
   };
   const getParentContext = () => {
@@ -756,20 +661,9 @@ export function InvestigationThread() {
       return;
     }
 
-    let queryToRun = questionTitle;
-    if (!queryToRun && id) {
-      try {
-        const stored = localStorage.getItem(`frontwing_investigation_${id}`);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          queryToRun = parsed.question;
-        }
-      } catch {}
-    }
-
-    if (!queryToRun) {
-      queryToRun = "Analyze telemetry delta and strategy for current session";
-    }
+    const pending = pendingTurn("engineer", id);
+    const queryToRun = pending?.question || questionTitle;
+    if (!queryToRun) { initInvestigation(id); return; }
 
     setErrorMsg(null);
     inFlightRef.current = false;
@@ -781,7 +675,7 @@ export function InvestigationThread() {
 
   const handleGoHome = () => {
     if (id) {
-      localStorage.removeItem(`frontwing_investigation_${id}`);
+      finishTurn("engineer", id);
     }
     navigate("/", { replace: true });
     setTimeout(() => {

@@ -1,4 +1,6 @@
 const rateLimit = require('express-rate-limit');
+const { ipKeyGenerator } = rateLimit;
+const { PostgresRateStore } = require('./postgres-rate-store');
 
 /**
  * Key generator that keys by authenticated user ID if available,
@@ -8,7 +10,7 @@ function userOrIpKeyGenerator(req) {
   if (req.user && req.user.id) {
     return `user_${req.user.id}`;
   }
-  return req.ip;
+  return ipKeyGenerator(req.ip);
 }
 
 /**
@@ -18,6 +20,7 @@ function userOrIpKeyGenerator(req) {
  * Limit: 10 attempts per 15 minutes per IP.
  */
 const authLimiter = rateLimit({
+  store: new PostgresRateStore('auth'),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 10,
   standardHeaders: true,
@@ -34,6 +37,7 @@ const authLimiter = rateLimit({
  * Limit: 30 queries per 15 minutes per user/IP.
  */
 const queryLimiter = rateLimit({
+  store: new PostgresRateStore('query'),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 30,
   keyGenerator: userOrIpKeyGenerator,
@@ -52,6 +56,7 @@ const queryLimiter = rateLimit({
  * Limit: 40 requests per 15 minutes per user/IP.
  */
 const ghostBattleLimiter = rateLimit({
+  store: new PostgresRateStore('ghostBattle'),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 40,
   keyGenerator: userOrIpKeyGenerator,

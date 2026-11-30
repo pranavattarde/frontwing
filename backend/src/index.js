@@ -19,6 +19,7 @@ dotenv.config({ path: path.resolve(__dirname, '../.env') });
 dotenv.config();
 
 const app = express();
+if (process.env.RENDER === 'true' || process.env.TRUST_PROXY_HOPS === '1') app.set('trust proxy', 1);
 const port = process.env.PORT || 5000;
 
 const { generalLimiter } = require('./middleware/rate_limit.middleware');
@@ -69,11 +70,9 @@ const corsOptions = {
 
     const cleanOrigin = origin.replace(/\/$/, '');
 
-    const isPancred = /^https?:\/\/([a-zA-Z0-9\-]+\.)?pancred\.space$/.test(cleanOrigin);
-    const isVercel = /^https:\/\/frontwing[a-zA-Z0-9\-]*\.vercel\.app$/.test(cleanOrigin);
     const isLocal = /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(cleanOrigin);
 
-    if (allowedOrigins.includes(cleanOrigin) || isPancred || isVercel || isLocal) {
+    if (allowedOrigins.includes(cleanOrigin) || (process.env.NODE_ENV !== 'production' && isLocal)) {
       return callback(null, true);
     }
 
@@ -102,7 +101,6 @@ app.use((err, req, res, next) => {
 
 // General API rate limiter safety net
 app.get('/live', (_req, res) => res.json({ live: true }));
-app.use(generalLimiter);
 
 // Basic health check endpoint
 app.get(['/health', '/ready'], async (req, res) => {
@@ -129,6 +127,8 @@ app.get(['/health', '/ready'], async (req, res) => {
   }
 });
 
+app.use(generalLimiter);
+
 const { authenticateJWT } = require('./middleware/auth.middleware');
 const { AuthController } = require('./controllers/auth.controller');
 const { HistoryController } = require('./controllers/history.controller');
@@ -136,6 +136,10 @@ const { HeroController } = require('./controllers/hero.controller');
 const { HeroService } = require('./services/hero.service');
 const { EditorialController } = require('./controllers/editorial.controller');
 const { EditorialService } = require('./services/editorial.service');
+
+const { currentJob, getJob, startWorker } = require('./services/investigation-jobs');
+app.get(['/api/jobs/current', '/jobs/current'], authenticateJWT, currentJob);
+app.get(['/api/jobs/:id', '/jobs/:id'], authenticateJWT, getJob);
 
 // Register Core Backend Foundation API Routes
 app.use('/api/auth', authRoutes);
@@ -228,6 +232,7 @@ async function startServer() {
   }
 
   // 3. Start scheduled background jobs
+  startWorker(require('./services/investigation.service').investigate);
   HeroService.startScheduledJob();
   EditorialService.startScheduledJob();
 

@@ -1,3 +1,4 @@
+import { recoverTurn } from "@/lib/api";
 import React, { useState, useRef, useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { motion, AnimatePresence } from "framer-motion";
@@ -50,6 +51,12 @@ export function StrategyEngineer() {
       setIsLoading(true);
       setError(null);
       try {
+        const pending = await recoverTurn("strategy", paramId);
+        if (pending) {
+          const answer = await submitStrategyQuery(pending.question, paramId, pending.context);
+          if (!isMounted) return;
+          if (answer.id && answer.id !== paramId) { setSearchParams({ id: answer.id }, { replace: true }); return; }
+        }
         const remoteItem = await fetchInvestigationById(paramId);
         if (remoteItem && isMounted) {
           setConversationId(remoteItem.conversation_id || remoteItem.id);
@@ -129,7 +136,8 @@ export function StrategyEngineer() {
     setQuestion("");
 
     const isFirstTurn = chatHistory.length === 0 && !paramId;
-    const currentConvId = conversationId;
+    const currentConvId = paramId || conversationId;
+    if (!paramId) window.history.replaceState(window.history.state, "", "?id=" + encodeURIComponent(currentConvId));
     const currentContext = { ...activeContext };
     const tempChatId = currentConvId || generateId();
 
@@ -368,26 +376,6 @@ export function StrategyEngineer() {
         {/* Loading Indicator */}
         <AnimatePresence>
           {isLoading && (() => {
-            const loadingText = (() => {
-              const q = (submittedQuery || "").toLowerCase();
-              if (q.includes("what if") || q.includes("pitted") || q.includes("earlier") || q.includes("later") || q.includes("soft") || q.includes("hard") || q.includes("medium")) {
-                return {
-                  title: "Simulating counterfactual pit window and re-entry traffic...",
-                  detail: "Running tire wear crossover regressions, estimating pit loss delta, and modeling traffic clean air."
-                };
-              }
-              if (q.includes("why") || q.includes("wrong") || q.includes("finish") || q.includes("lose") || q.includes("behind")) {
-                return {
-                  title: "Investigating tactical execution and stint degradation...",
-                  detail: "Querying session lap timing matrices, evaluating stint crossover points, and assessing competitor deltas."
-                };
-              }
-              return {
-                title: "Simulating strategy and evaluating race outcomes...",
-                detail: "Running session lap timing analyses, calculating scoring models, and projecting pit stop outcomes."
-              };
-            })();
-
             return (
               <motion.div
                 initial={{ opacity: 0, y: 8 }}
@@ -398,11 +386,11 @@ export function StrategyEngineer() {
                 <div className="inline-flex items-center gap-3">
                   <div className="w-5 h-5 border-2 border-accent-primary border-t-transparent rounded-full animate-spin" />
                   <span className="font-mono text-sm font-semibold text-text-primary tracking-wide">
-                    {loadingText.title}
+                    Preparing your strategy report…
                   </span>
                 </div>
                 <p className="text-xs text-text-muted mt-2">
-                  {loadingText.detail}
+                  Your investigation can be reopened from the homepage.
                 </p>
               </motion.div>
             );

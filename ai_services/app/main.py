@@ -75,7 +75,8 @@ def readiness():
     from app.core.db import execute_query
     try:
         execute_query("SELECT session_id FROM telemetry_jobs LIMIT 0", fetch=True)
-        return {"ready": True}
+        from app.core.release import source_revision
+        return {"ready": True, "revision": source_revision()}
     except Exception:
         raise HTTPException(status_code=503, detail="Storage unavailable")
 
@@ -232,7 +233,7 @@ def engineer_query(req: QueryRequest):
 
 
 @app.get("/sessions/backfill-status/{session_id}")
-async def get_session_backfill_status(session_id: str):
+def get_session_backfill_status(session_id: str):
     """Returns the real-time progress and stage of an asynchronous telemetry backfill job."""
     from app.ingestion.jobs import get_backfill_job
     job = get_backfill_job(session_id)

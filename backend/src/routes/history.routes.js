@@ -33,7 +33,7 @@ router.patch('/groups/:groupId', authenticateJWT, validateParams(groupParamSchem
 
 // --- Investigation Specific Routes ---
 // GET /history/:id — get specific investigation details
-router.get('/:id', authenticateJWT, validateParams(uuidParamSchema), HistoryController.getHistoryById);
+router.get('/:id', authenticateJWT, HistoryController.getHistoryById);
 
 // PATCH /history/:id — update an investigation (pin, rename display_title, move group_id)
 router.patch('/:id', authenticateJWT, validateParams(uuidParamSchema), validateBody(updateInvestigationSchema), HistoryController.updateInvestigation);

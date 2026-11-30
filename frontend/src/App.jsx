@@ -37,6 +37,13 @@ function RoutePosition() {
 }
 
 export default function App() {
+  const [account, setAccount] = useState(() => localStorage.getItem("frontwing_token"));
+  useEffect(() => {
+    const sync = () => setAccount(localStorage.getItem("frontwing_token"));
+    const events = ["frontwing-auth-changed", "frontwing-auth-unauthorized", "storage"];
+    events.forEach(name => window.addEventListener(name, sync));
+    return () => events.forEach(name => window.removeEventListener(name, sync));
+  }, []);
   const [searchMode, setSearchMode] = useState(null);
   const closeSearch = useCallback(() => setSearchMode(null), []);
   useEffect(() => {
@@ -65,7 +72,7 @@ export default function App() {
         <div className="race-app bg-canvas">
           <RaceNavigation />
           <div id="main-content" tabIndex={-1} className="race-content">
-            <Routes>
+            <Routes key={account || "guest"}>
               <Route path="/" element={<BriefingRoom />} />
               <Route
                 path="/investigate/:id"

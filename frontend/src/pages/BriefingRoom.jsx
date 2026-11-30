@@ -1,3 +1,5 @@
+import { fetchCurrentJob } from "@/lib/api";
+import { beginTurn } from "@/lib/pendingInvestigations";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { QuestionBar } from "@/components/QuestionBar";
@@ -225,8 +227,12 @@ export function BriefingRoom() {
       return;
     }
     try {
-      const history = await fetchHistory({ limit: 1, sort: "recent", preview: true });
-      setLatest(history?.investigations?.[0] || null);
+      const [history, job] = await Promise.all([
+        fetchHistory({ limit: 1, sort: "recent", preview: true }), fetchCurrentJob()
+      ]);
+      const recent = history?.investigations?.[0];
+      setLatest(job && (!recent || Date.parse(job.created_at) >= Date.parse(recent.timestamp))
+        ? { id: job.conversation_id || job.thread_key, question: job.question, type: job.workspace } : recent || null);
     } catch {
       setLatest(null);
     }
@@ -266,6 +272,10 @@ export function BriefingRoom() {
   }, [loadHistory, loadFeeds]);
   const submit = (question) => {
     if (!question.trim()) return;
+    if (!localStorage.getItem("frontwing_token")) {
+      window.dispatchEvent(new CustomEvent("frontwing-open-auth-modal"));
+      return;
+    }
     const id = generateId();
     const investigation = {
       id,
@@ -277,10 +287,7 @@ export function BriefingRoom() {
       pinned: false,
       group_id: null,
     };
-    localStorage.setItem(
-      `frontwing_investigation_${id}`,
-      JSON.stringify(investigation),
-    );
+    beginTurn("engineer", id, question);
     window.dispatchEvent(
       new CustomEvent("frontwing-chat-created", { detail: investigation }),
     );

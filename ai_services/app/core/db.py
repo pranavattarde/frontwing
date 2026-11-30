@@ -3,6 +3,8 @@ from contextvars import ContextVar
 from threading import Lock
 
 import redis
+from psycopg2.extensions import TRANSACTION_STATUS_INERROR
+from psycopg2 import DatabaseError
 from psycopg2.extras import RealDictCursor
 from psycopg2.pool import ThreadedConnectionPool
 
@@ -31,6 +33,8 @@ def transaction(*, independent=False):
     token = _transaction.set(conn)
     try:
         yield conn
+        if conn.get_transaction_status() == TRANSACTION_STATUS_INERROR:
+            raise DatabaseError("Session transaction aborted")
         conn.commit()
     except Exception:
         conn.rollback()

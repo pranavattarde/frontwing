@@ -240,7 +240,7 @@ def race_classification(session):
     if rows.empty or int(rows.iloc[0]["Position"]) != 1:
         return None
     winner_time = rows.iloc[0].get("Time")
-    if pd.isna(winner_time):
+    if pd.isna(winner_time) and str(rows.iloc[0].get("Status", "")).lower() != "finished":
         return None
     def clock(delta, hours=False):
         millis = round(delta.total_seconds() * 1000)
@@ -253,7 +253,7 @@ def race_classification(session):
     finishers = []
     for _, row in rows.head(5).iterrows():
         pos, delta = int(row["Position"]), row.get("Time")
-        time_text = clock(winner_time, True) if pos == 1 else (
+        time_text = (clock(winner_time, True) if pd.notna(winner_time) else None) if pos == 1 else (
             f"+{delta.total_seconds():.3f}s" if pd.notna(delta) else str(row.get("Status") or "") or None)
         finishers.append({"position": pos, "driver": row.get("FullName"), "code": row.get("Abbreviation"),
                           "team": row.get("TeamName"), "time": time_text,
@@ -269,7 +269,8 @@ def race_classification(session):
                            "team": driver.get("TeamName"), "lap_time": clock(lap["LapTime"])}
     except (AttributeError, KeyError, ValueError):
         pass
-    return {"winner": finishers[0], "podium": finishers[:3], "top_finishers": finishers, "fastest_lap": fastest}
+    return {"timing_note": "Winner duration unavailable from FastF1" if pd.isna(winner_time) else None,
+            "winner": finishers[0], "podium": finishers[:3], "top_finishers": finishers, "fastest_lap": fastest}
 
 
 def fetch_and_save_hero_schedule():
@@ -420,6 +421,7 @@ def fetch_and_save_hero_schedule():
             "track_length_km": last_circuit["length_km"],
             "has_telemetry": last_has_telem,
             "track_geometry": last_geom,
+            "timing_note": extracted_results["timing_note"],
             "winner": extracted_results["winner"],
             "fastest_lap": extracted_results["fastest_lap"],
             "podium": extracted_results["podium"],
@@ -481,13 +483,13 @@ def fetch_and_save_hero_schedule():
                     round_number, season, circuit_name, circuit_key, track_length_km,
                     turns, drs_zones, lap_record, hero_headline, hero_subheadline,
                     sessions, suggested_questions, source, timing_status, has_telemetry,
-                    track_geometry, last_race_results, last_updated
+                    track_geometry, last_race_results, countdown_target, last_updated
                 ) VALUES (
                     'current', %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
                     %s, %s, %s, %s, %s,
-                    %s, %s, NOW()
+                    %s, %s, %s, NOW()
                 )
                 ON CONFLICT (id) DO UPDATE SET
                     event_name = EXCLUDED.event_name,
@@ -511,6 +513,7 @@ def fetch_and_save_hero_schedule():
                     has_telemetry = EXCLUDED.has_telemetry,
                     track_geometry = EXCLUDED.track_geometry,
                     last_race_results = EXCLUDED.last_race_results,
+                    countdown_target = EXCLUDED.countdown_target,
                     last_updated = NOW();
                 """,
                 (
@@ -535,6 +538,7 @@ def fetch_and_save_hero_schedule():
                     hero_payload["has_telemetry"],
                     Json(hero_payload["track_geometry"]) if hero_payload["track_geometry"] else None,
                     Json(hero_payload["last_race_results"]) if hero_payload["last_race_results"] else None,
+                    hero_payload["countdown_target"],
                 )
             )
 

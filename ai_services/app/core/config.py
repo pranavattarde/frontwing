@@ -16,6 +16,9 @@ if _ls_key:
     os.environ["LANGSMITH_API_KEY"] = _ls_key
 
 _ls_tracing = os.getenv("LANGCHAIN_TRACING_V2") or os.getenv("LANGSMITH_TRACING") or "false"
+# Operational tracing may be enabled without exporting user prompts or answers.
+os.environ["LANGSMITH_HIDE_INPUTS"] = "true"
+os.environ["LANGSMITH_HIDE_OUTPUTS"] = "true"
 if str(_ls_tracing).lower() in ("true", "1", "yes"):
     os.environ["LANGCHAIN_TRACING_V2"] = "true"
     os.environ["LANGSMITH_TRACING"] = "true"

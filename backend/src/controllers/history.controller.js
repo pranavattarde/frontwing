@@ -43,7 +43,7 @@ class HistoryController {
       const { id } = req.params;
       const userId = req.user?.id;
 
-      if (!id || !isUUID(id)) {
+      if (!id || id.length > 100 || (!isUUID(id) && !/^(?:strat-conv-)?\d{13}-[a-z0-9]{1,7}$/.test(id))) {
         return res.status(400).json({ error: 'Valid investigation UUID is required' });
       }
 

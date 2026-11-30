@@ -4,6 +4,8 @@ WORKDIR /app
 
 # Set production environment
 ENV NODE_ENV=production
+ARG RELEASE_SHA
+ENV RELEASE_SHA=$RELEASE_SHA
 ENV PORT=5000
 
 # Install wget for healthcheck

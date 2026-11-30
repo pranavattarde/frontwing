@@ -6,6 +6,7 @@ import hashlib
 from abc import ABC, abstractmethod
 from typing import Dict, Any, Tuple, Optional
 from app.core.logger import logger
+from app.core.service_auth import remaining_timeout
 from app.core.config import settings
 
 # Try importing LLM SDKs
@@ -37,57 +38,19 @@ except ImportError:
         return None
 
 
-def _format_gemini_inputs(inputs: Dict[str, Any]) -> Dict[str, Any]:
-    sys_inst = inputs.get("system_instruction") or ""
-    contents = inputs.get("contents") or ""
-    messages = []
-    if sys_inst:
-        messages.append({"role": "system", "content": str(sys_inst)})
-    if contents:
-        messages.append({"role": "user", "content": str(contents)})
-    return {
-        "messages": messages,
-        "model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
-    }
+def _format_gemini_inputs(inputs):
+    return {"model": os.getenv("GEMINI_MODEL", "gemini-2.5-flash")}
 
 
-def _format_groq_inputs(inputs: Dict[str, Any]) -> Dict[str, Any]:
-    sys_inst = inputs.get("system_instruction") or ""
-    contents = inputs.get("contents") or ""
-    messages = []
-    if sys_inst:
-        messages.append({"role": "system", "content": str(sys_inst)})
-    if contents:
-        messages.append({"role": "user", "content": str(contents)})
-    return {
-        "messages": messages,
-        "model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
-    }
+def _format_groq_inputs(inputs):
+    return {"model": os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")}
 
 
-def _format_llm_outputs(outputs: Any) -> Dict[str, Any]:
-    if isinstance(outputs, tuple) and len(outputs) == 2:
-        raw_or_parsed, metrics = outputs
-        text_str = json.dumps(raw_or_parsed) if isinstance(raw_or_parsed, dict) else str(raw_or_parsed)
-        p_toks = metrics.get("prompt_tokens", 250) if isinstance(metrics, dict) else 250
-        c_toks = metrics.get("completion_tokens", 100) if isinstance(metrics, dict) else 100
-        provider_name = metrics.get("llm_provider", "unknown") if isinstance(metrics, dict) else "unknown"
-        model_name = metrics.get("llm_model", "unknown") if isinstance(metrics, dict) else "unknown"
-        est_cost = metrics.get("estimated_cost", 0.0) if isinstance(metrics, dict) else 0.0
-        return {
-            "generations": [{"text": text_str}],
-            "llm_output": {
-                "model_name": model_name,
-                "provider": provider_name,
-                "token_usage": {
-                    "prompt_tokens": p_toks,
-                    "completion_tokens": c_toks,
-                    "total_tokens": p_toks + c_toks
-                },
-                "estimated_cost": est_cost
-            }
-        }
-    return {"generations": [{"text": str(outputs)}]}
+def _format_llm_outputs(outputs):
+    if isinstance(outputs, tuple) and len(outputs) == 2 and isinstance(outputs[1], dict):
+        return {"llm_output": outputs[1]}
+    return {}
+
 
 def _get_llm_cache(cache_key: str) -> Optional[Any]:
     if not settings.LLM_CACHE_ENABLED:
@@ -126,25 +89,8 @@ class LLMTimeoutError(LLMProviderError):
 
 
 def log_provider_failure(provider: str, model: str, e: Exception):
-    """Logs provider failures with HTTP Status, Exception, and Raw response body (when available)."""
-    status_code = "Unknown"
-    response_body = "N/A"
-    
-    # Try extracting HTTP status code and body from genai / groq errors
-    if hasattr(e, "status_code"):
-        status_code = str(e.status_code)
-    elif hasattr(e, "code"):
-        status_code = str(e.code)
-        
-    if hasattr(e, "body"):
-        response_body = str(e.body)
-    elif hasattr(e, "response") and hasattr(e.response, "text"):
-        response_body = str(e.response.text)
-        
-    logger.error(
-        f"[LLM PROVIDER FAILURE] Provider: {provider} | Model: {model} | "
-        f"HTTP Status: {status_code} | Exception: {str(e)} | Raw Response Body: {response_body}"
-    )
+    logger.error("Provider request failed provider=%s model=%s status=%s error=%s", provider,
+                 model, getattr(e, "status_code", getattr(e, "code", None)), type(e).__name__)
 
 
 def is_fatal_error(e: Exception) -> bool:
@@ -207,7 +153,7 @@ class GeminiProvider(BaseLLMProvider):
         start_time = time.time()
         model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         try:
-            client = genai.Client(api_key=key)
+            client = genai.Client(api_key=key, http_options={"timeout": max(1, int(remaining_timeout(timeout_seconds) * 1000))})
             response = client.models.generate_content(
                 model=model_name,
                 contents=contents,
@@ -224,9 +170,8 @@ class GeminiProvider(BaseLLMProvider):
             parsed = json.loads(raw_text)
             latency_ms = int((time.time() - start_time) * 1000)
             
-            prompt_toks = 250
-            completion_toks = len(raw_text) // 4
-            cost = (prompt_toks * 0.075 / 1_000_000) + (completion_toks * 0.30 / 1_000_000)
+            prompt_toks = getattr(response.usage_metadata, "prompt_token_count", None)
+            completion_toks = getattr(response.usage_metadata, "candidates_token_count", None)
             
             metrics = {
                 "llm_provider": "gemini",
@@ -234,15 +179,15 @@ class GeminiProvider(BaseLLMProvider):
                 "llm_latency": latency_ms,
                 "prompt_tokens": prompt_toks,
                 "completion_tokens": completion_toks,
-                "estimated_cost": cost,
+                "estimated_cost": None,
                 "retries": 0
             }
             return parsed, metrics
         except Exception as e:
             log_provider_failure("Gemini", model_name, e)
             if "timeout" in str(e).lower() or (time.time() - start_time) >= timeout_seconds:
-                raise LLMTimeoutError(f"Gemini provider timed out: {e}")
-            raise LLMProviderError(f"Gemini execution failed: {e}")
+                raise LLMTimeoutError(f"Gemini provider timed out: {type(e).__name__}")
+            raise LLMProviderError(f"Gemini execution failed: {getattr(e, 'status_code', type(e).__name__)}")
 
     @traceable(
         run_type="llm",
@@ -261,7 +206,7 @@ class GeminiProvider(BaseLLMProvider):
         start_time = time.time()
         model_name = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
         try:
-            client = genai.Client(api_key=key)
+            client = genai.Client(api_key=key, http_options={"timeout": max(1, int(remaining_timeout(timeout_seconds) * 1000))})
             response = client.models.generate_content(
                 model=model_name,
                 contents=contents,
@@ -274,9 +219,8 @@ class GeminiProvider(BaseLLMProvider):
             raw_text = response.text.strip()
             latency_ms = int((time.time() - start_time) * 1000)
             
-            prompt_toks = 250
-            completion_toks = len(raw_text) // 4
-            cost = (prompt_toks * 0.075 / 1_000_000) + (completion_toks * 0.30 / 1_000_000)
+            prompt_toks = getattr(response.usage_metadata, "prompt_token_count", None)
+            completion_toks = getattr(response.usage_metadata, "candidates_token_count", None)
             
             metrics = {
                 "llm_provider": "gemini",
@@ -284,15 +228,15 @@ class GeminiProvider(BaseLLMProvider):
                 "llm_latency": latency_ms,
                 "prompt_tokens": prompt_toks,
                 "completion_tokens": completion_toks,
-                "estimated_cost": cost,
+                "estimated_cost": None,
                 "retries": 0
             }
             return raw_text, metrics
         except Exception as e:
             log_provider_failure("Gemini", model_name, e)
             if "timeout" in str(e).lower() or (time.time() - start_time) >= timeout_seconds:
-                raise LLMTimeoutError(f"Gemini provider timed out: {e}")
-            raise LLMProviderError(f"Gemini execution failed: {e}")
+                raise LLMTimeoutError(f"Gemini provider timed out: {type(e).__name__}")
+            raise LLMProviderError(f"Gemini execution failed: {getattr(e, 'status_code', type(e).__name__)}")
 
 
 # =====================================================================
@@ -317,7 +261,7 @@ class GroqProvider(BaseLLMProvider):
         groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
         start_time = time.time()
         try:
-            client = Groq(api_key=key)
+            client = Groq(api_key=key, timeout=remaining_timeout(timeout_seconds), max_retries=0)
             try:
                 chat_completion = client.chat.completions.create(
                     messages=[
@@ -328,11 +272,11 @@ class GroqProvider(BaseLLMProvider):
                     response_format={"type": "json_object"},
                     temperature=0.0,
                     max_tokens=1024,
-                    timeout=timeout_seconds
+                    timeout=remaining_timeout(timeout_seconds)
                 )
             except Exception as e_json:
                 if "json_validate_failed" in str(e_json) or "400" in str(e_json):
-                    logger.warning(f"[GroqProvider] json_object mode failed ({e_json}), retrying with unconstrained format...")
+                    logger.warning(f"[GroqProvider] json_object mode failed ({type(e_json).__name__}), retrying with unconstrained format...")
                     chat_completion = client.chat.completions.create(
                         messages=[
                             {"role": "system", "content": system_instruction + "\nYou MUST return a valid JSON object only."},
@@ -341,7 +285,7 @@ class GroqProvider(BaseLLMProvider):
                         model=groq_model,
                         temperature=0.0,
                         max_tokens=1024,
-                        timeout=timeout_seconds
+                        timeout=remaining_timeout(timeout_seconds)
                     )
                 else:
                     raise e_json
@@ -358,11 +302,9 @@ class GroqProvider(BaseLLMProvider):
             parsed = json.loads(raw_text)
             latency_ms = int((time.time() - start_time) * 1000)
             
-            prompt_toks = chat_completion.usage.prompt_tokens if chat_completion.usage else 250
-            completion_toks = chat_completion.usage.completion_tokens if chat_completion.usage else 100
+            prompt_toks = chat_completion.usage.prompt_tokens if chat_completion.usage else None
+            completion_toks = chat_completion.usage.completion_tokens if chat_completion.usage else None
             
-            # Estimates for Groq pricing
-            cost = (prompt_toks * 0.59 / 1_000_000) + (completion_toks * 0.79 / 1_000_000)
             
             metrics = {
                 "llm_provider": "groq",
@@ -370,15 +312,15 @@ class GroqProvider(BaseLLMProvider):
                 "llm_latency": latency_ms,
                 "prompt_tokens": prompt_toks,
                 "completion_tokens": completion_toks,
-                "estimated_cost": cost,
+                "estimated_cost": None,
                 "retries": 0
             }
             return parsed, metrics
         except Exception as e:
             log_provider_failure("Groq", groq_model, e)
             if "timeout" in str(e).lower() or (time.time() - start_time) >= timeout_seconds:
-                raise LLMTimeoutError(f"Groq provider timed out: {e}")
-            raise LLMProviderError(f"Groq execution failed: {e}")
+                raise LLMTimeoutError(f"Groq provider timed out: {type(e).__name__}")
+            raise LLMProviderError(f"Groq execution failed: {getattr(e, 'status_code', type(e).__name__)}")
 
     @traceable(
         run_type="llm",
@@ -397,7 +339,7 @@ class GroqProvider(BaseLLMProvider):
         groq_model = os.getenv("GROQ_MODEL", "openai/gpt-oss-120b")
         start_time = time.time()
         try:
-            client = Groq(api_key=key)
+            client = Groq(api_key=key, timeout=remaining_timeout(timeout_seconds), max_retries=0)
             kwargs = {
                 "messages": [
                     {"role": "system", "content": system_instruction},
@@ -417,7 +359,7 @@ class GroqProvider(BaseLLMProvider):
                 chat_completion = client.chat.completions.create(**kwargs)
             except Exception as e_json:
                 if response_mime_type == "application/json" and ("json_validate_failed" in str(e_json) or "400" in str(e_json)):
-                    logger.warning(f"[GroqProvider] json_object mode failed ({e_json}), retrying without response_format constraint...")
+                    logger.warning(f"[GroqProvider] json_object mode failed ({type(e_json).__name__}), retrying without response_format constraint...")
                     kwargs.pop("response_format", None)
                     chat_completion = client.chat.completions.create(**kwargs)
                 else:
@@ -432,9 +374,8 @@ class GroqProvider(BaseLLMProvider):
 
             latency_ms = int((time.time() - start_time) * 1000)
             
-            prompt_toks = chat_completion.usage.prompt_tokens if chat_completion.usage else 250
-            completion_toks = chat_completion.usage.completion_tokens if chat_completion.usage else 100
-            cost = (prompt_toks * 0.59 / 1_000_000) + (completion_toks * 0.79 / 1_000_000)
+            prompt_toks = chat_completion.usage.prompt_tokens if chat_completion.usage else None
+            completion_toks = chat_completion.usage.completion_tokens if chat_completion.usage else None
             
             metrics = {
                 "llm_provider": "groq",
@@ -442,15 +383,15 @@ class GroqProvider(BaseLLMProvider):
                 "llm_latency": latency_ms,
                 "prompt_tokens": prompt_toks,
                 "completion_tokens": completion_toks,
-                "estimated_cost": cost,
+                "estimated_cost": None,
                 "retries": 0
             }
             return raw_text, metrics
         except Exception as e:
             log_provider_failure("Groq", groq_model, e)
             if "timeout" in str(e).lower() or (time.time() - start_time) >= timeout_seconds:
-                raise LLMTimeoutError(f"Groq provider timed out: {e}")
-            raise LLMProviderError(f"Groq execution failed: {e}")
+                raise LLMTimeoutError(f"Groq provider timed out: {type(e).__name__}")
+            raise LLMProviderError(f"Groq execution failed: {getattr(e, 'status_code', type(e).__name__)}")
 
 
 # =====================================================================
@@ -500,7 +441,7 @@ class ReliableLLMProvider(BaseLLMProvider):
                 call_end_utc = datetime.now(timezone.utc).isoformat()
                 logger.info(
                     f"[PLANNER_LLM_CALL_END] UTC: {call_end_utc} | Provider: Gemini | Model: {gemini_model} | "
-                    f"Latency: {latency_ms}ms | Status: SUCCESS | Plan: {plan}"
+                    f"Latency: {latency_ms}ms | Status: SUCCESS"
                 )
                 metrics["retries"] = retries
                 _set_llm_cache(cache_key, {"plan": plan, "metrics": metrics})
@@ -508,7 +449,7 @@ class ReliableLLMProvider(BaseLLMProvider):
             except Exception as e:
                 end_time = time.time()
                 latency_ms = int((end_time - start_time) * 1000)
-                err_msg = f"Gemini Attempt {attempt + 1} failed (Latency: {latency_ms}ms). Exception: {e}"
+                err_msg = f"Gemini Attempt {attempt + 1} failed (Latency: {latency_ms}ms). Exception: {type(e).__name__}"
                 logger.warning(f"[PLANNER_LLM_ATTEMPT_FAILED] {err_msg}")
                 errors_logged.append(err_msg)
                 
@@ -540,7 +481,7 @@ class ReliableLLMProvider(BaseLLMProvider):
                 call_end_utc = datetime.now(timezone.utc).isoformat()
                 logger.info(
                     f"[PLANNER_LLM_CALL_END] UTC: {call_end_utc} | Provider: Groq | Model: {groq_model} | "
-                    f"Latency: {latency_ms}ms | Status: SUCCESS | Plan: {plan}"
+                    f"Latency: {latency_ms}ms | Status: SUCCESS"
                 )
                 metrics["retries"] = retries
                 _set_llm_cache(cache_key, {"plan": plan, "metrics": metrics})
@@ -548,7 +489,7 @@ class ReliableLLMProvider(BaseLLMProvider):
             except Exception as e:
                 end_time = time.time()
                 latency_ms = int((end_time - start_time) * 1000)
-                err_msg = f"Groq Attempt {attempt + 1} failed (Latency: {latency_ms}ms). Exception: {e}"
+                err_msg = f"Groq Attempt {attempt + 1} failed (Latency: {latency_ms}ms). Exception: {type(e).__name__}"
                 logger.warning(f"[PLANNER_LLM_ATTEMPT_FAILED] {err_msg}")
                 errors_logged.append(err_msg)
                 
@@ -609,7 +550,7 @@ class ReliableLLMProvider(BaseLLMProvider):
                 call_end_utc = datetime.now(timezone.utc).isoformat()
                 logger.info(
                     f"[SYNTHESIS_LLM_CALL_END] UTC: {call_end_utc} | Provider: Gemini | Model: {gemini_model} | "
-                    f"Latency: {latency_ms}ms | Status: SUCCESS | Output Preview: {text[:120]}..."
+                    f"Latency: {latency_ms}ms | Status: SUCCESS"
                 )
                 metrics["retries"] = retries
                 _set_llm_cache(cache_key, {"text": text, "metrics": metrics})
@@ -617,7 +558,7 @@ class ReliableLLMProvider(BaseLLMProvider):
             except Exception as e:
                 end_time = time.time()
                 latency_ms = int((end_time - start_time) * 1000)
-                err_msg = f"Gemini response Attempt {attempt + 1} failed (Latency: {latency_ms}ms). Exception: {e}"
+                err_msg = f"Gemini response Attempt {attempt + 1} failed (Latency: {latency_ms}ms). Exception: {type(e).__name__}"
                 logger.warning(f"[SYNTHESIS_LLM_ATTEMPT_FAILED] {err_msg}")
                 errors_logged.append(err_msg)
                 if is_fatal_error(e):
@@ -643,7 +584,7 @@ class ReliableLLMProvider(BaseLLMProvider):
                 call_end_utc = datetime.now(timezone.utc).isoformat()
                 logger.info(
                     f"[SYNTHESIS_LLM_CALL_END] UTC: {call_end_utc} | Provider: Groq | Model: {groq_model} | "
-                    f"Latency: {latency_ms}ms | Status: SUCCESS | Output Preview: {text[:120]}..."
+                    f"Latency: {latency_ms}ms | Status: SUCCESS"
                 )
                 metrics["retries"] = retries
                 _set_llm_cache(cache_key, {"text": text, "metrics": metrics})
@@ -651,7 +592,7 @@ class ReliableLLMProvider(BaseLLMProvider):
             except Exception as e:
                 end_time = time.time()
                 latency_ms = int((end_time - start_time) * 1000)
-                err_msg = f"Groq response Attempt {attempt + 1} failed (Latency: {latency_ms}ms). Exception: {e}"
+                err_msg = f"Groq response Attempt {attempt + 1} failed (Latency: {latency_ms}ms). Exception: {type(e).__name__}"
                 logger.warning(f"[SYNTHESIS_LLM_ATTEMPT_FAILED] {err_msg}")
                 errors_logged.append(err_msg)
                 if is_fatal_error(e):

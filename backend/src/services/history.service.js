@@ -44,12 +44,21 @@ class HistoryService {
     if (!owner) throw Object.assign(new Error('Authentication required'), { status: 401 });
     const requested = suppliedId || randomUUID();
     return transaction(async db => {
+      if (dto.lease) {
+        const job = await db.query('SELECT id FROM investigation_jobs WHERE id=$1 AND lease=$2 AND lease_until>now() FOR UPDATE', [requestId,dto.lease]);
+        if (!job.rowCount) throw Object.assign(new Error('Job expired'), {status:409});
+      }
+      await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [owner + ':' + requestId]);
       await db.query('SELECT pg_advisory_xact_lock(hashtextextended($1, 0))', [requested]);
       let thread = await this.resolveThread(requested, owner, db);
       const cid = thread?.conversation_id || thread?.id || requested;
       const replay = await db.query('SELECT conversation_id FROM conversations WHERE user_id=$1 AND request_id=$2', [owner, requestId]);
       if (replay.rowCount) return this.resolveThread(replay.rows[0].conversation_id, owner, db);
+      if (dto.expected_thread && thread?.id !== dto.expected_thread)
+        throw Object.assign(new Error('Investigation unavailable'), {status:404});
       if (thread) {
+        const locked = await db.query('SELECT id FROM investigations WHERE id=$1 AND user_id=$2 FOR UPDATE', [thread.id,owner]);
+        if (!locked.rowCount) throw Object.assign(new Error('Investigation unavailable'), {status:404});
         await db.query('UPDATE investigations SET timestamp=now(), ai_response=$1, session=COALESCE($2,session), investigation_metadata=$3, provider_used=$4 WHERE id=$5 AND user_id=$6',
           [response, session, context, provider, thread.id, owner]);
       } else {
@@ -228,6 +237,7 @@ class HistoryService {
     return transaction(async db => {
       const deleted = await db.query('DELETE FROM investigations WHERE (id::text=$1 OR conversation_id=$1) AND user_id=$2 RETURNING id, conversation_id', [id, userId]);
       for (const row of deleted.rows) {
+        await db.query('DELETE FROM investigation_jobs WHERE user_id=$1 AND thread_key=ANY($2)', [userId,[row.id,row.conversation_id]]);
         await db.query('DELETE FROM conversations WHERE conversation_id=ANY($1) AND user_id=$2', [[row.id, row.conversation_id], userId]);
       }
       return deleted.rowCount > 0;

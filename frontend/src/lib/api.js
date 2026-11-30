@@ -1,9 +1,24 @@
+import { beginTurn, finishTurn, clearPendingTurns, pendingTurn, restoreTurn } from "./pendingInvestigations";
+
+async function sessionFetch(url, options = {}) {
+  const authorization = options.headers?.Authorization;
+  const response = await fetch(url, options);
+  if (authorization && "Bearer " + localStorage.getItem("frontwing_token") !== authorization)
+    throw new DOMException("Account changed", "AbortError");
+  return response;
+}
+
 export const getBackendUrl = () => (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "").replace(/\/api$/, "") + "/api";
 
 function clearPrivateInvestigations() {
+  clearPendingTurns();
   for (const key of Object.keys(localStorage)) {
     if (key.startsWith('frontwing_investigation_') || key.startsWith('frontwing_job_')) localStorage.removeItem(key);
   }
+}
+
+for (const name of Object.keys(localStorage)) {
+  if (name.startsWith("frontwing_investigation_")) localStorage.removeItem(name);
 }
 
 export const handleAuthUnauthorized = () => {
@@ -24,55 +39,76 @@ const getAuthHeaders = () => {
   return headers;
 };
 
-export async function submitEngineerQuery(question, conversationId, signal, context = {}) {
-  const backendUrl = getBackendUrl();
-  try {
-    const response = await fetch(`${backendUrl}/engineer/query`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        question,
-        conversation_id: conversationId,
-        session_id: context.session_id,
-        driver_id: context.driver_id,
-        grand_prix: context.grand_prix,
-        season: context.season,
-        drivers: context.drivers,
-        context: context
-      }),
-      signal
-    });
+export async function fetchCurrentJob(workspace, thread) {
+  if (!getCurrentUser()?.id) return null;
+  const query = new URLSearchParams();
+  if (workspace) query.set("workspace", workspace);
+  if (thread) query.set("thread", thread);
+  const response = await sessionFetch(getBackendUrl() + "/jobs/current?" + query, { headers: getAuthHeaders() });
+  if (response.status === 401) handleAuthUnauthorized();
+  if (!response.ok) return null;
+  return (await response.json()).job;
+}
+
+export async function recoverTurn(workspace, thread) {
+  const local = pendingTurn(workspace, thread);
+  if (local) return local;
+  const job = await fetchCurrentJob(workspace, thread);
+  return job ? restoreTurn(workspace, thread, job) : null;
+}
+
+async function submitTurn(workspace, question, thread, context, signal) {
+  const entry = beginTurn(workspace, thread, question, context);
+  const base = getBackendUrl();
+  const headers = getAuthHeaders();
+  const payload = { ...entry.context, question: entry.question, conversation_id: thread,
+    context: entry.context, request_id: entry.id };
+  const deadline = entry.created + 16 * 60 * 1000;
+  const bounded = AbortSignal.timeout(Math.max(1, deadline - Date.now()));
+  const requestSignal = signal ? AbortSignal.any([signal, bounded]) : bounded;
+  async function read(url, options = {}) {
+    const response = await sessionFetch(base + url, { headers, ...options, signal: requestSignal });
     if (response.status === 401) {
       handleAuthUnauthorized();
-      throw new Error("Authentication required. Please sign in to run race intelligence investigations.");
+      throw new Error("Authentication required. Please sign in.");
     }
     if (!response.ok) {
-      const errText = await response.text();
-      console.error(`[API Client] AI Gateway Error details: ${errText}`);
-      if (errText.includes("No timing data") || errText.includes("Telemetry for this session")) {
-        throw new Error("Telemetry for this session has not been ingested yet.");
-      }
-      if (errText.includes("rate limit") || errText.includes("429")) {
-        throw new Error("Rate limit exceeded");
-      }
-      throw new Error("An error occurred while communicating with the AI Race Engineer. Please try again.");
+      if (response.status === 404 || response.status === 409) finishTurn(workspace, thread, entry.id);
+      throw new Error(response.status === 429 ? "Rate limit exceeded. Please try again later." : "The investigation service is unavailable.");
     }
-    return await response.json();
-  } catch (error) {
-    if (error.name === "AbortError") {
-      throw error;
-    }
-    if (error.message.includes("Authentication required") || error.message === "Telemetry for this session has not been ingested yet." || error.message === "An error occurred while communicating with the AI Race Engineer. Please try again." || error.message === "Rate limit exceeded") {
-      throw error;
-    }
-    console.error(`[API Client] Query exception:`, error);
-    const msg = error.message || "";
-    if (msg.includes("No timing data") || msg.includes("Telemetry for this session")) {
-      throw new Error("Telemetry for this session has not been ingested yet.");
-    }
-    throw new Error("An error occurred while communicating with the AI Race Engineer. Please try again.");
+    const data = await response.json();
+    if (headers.Authorization !== getAuthHeaders().Authorization) throw new DOMException("Account changed", "AbortError");
+    return { data, status: response.status };
   }
+  const accepted = entry.accepted ? { data: { job_id: entry.id }, status: 202 } : await read("/" + workspace + "/query", { method: "POST",
+    headers: { ...headers, Prefer: "respond-async" }, body: JSON.stringify(payload) });
+  let result = accepted.data;
+  if (accepted.status === 202) {
+    let interval = 1200;
+    for (;;) {
+      const job = (await read("/jobs/" + encodeURIComponent(accepted.data.job_id))).data;
+      if (job.state === "completed" && job.result) { result = job.result; break; }
+      if (job.state === "failed" || job.state === "completed") {
+        finishTurn(workspace, thread, entry.id);
+        throw new Error(job.error || "This investigation is unavailable.");
+      }
+      await new Promise((resolve, reject) => {
+        requestSignal.throwIfAborted();
+        const cancel = () => { clearTimeout(timer); reject(requestSignal.reason); };
+        const timer = setTimeout(() => { requestSignal.removeEventListener("abort", cancel); resolve(); }, interval);
+        requestSignal.addEventListener("abort", cancel, { once: true });
+      });
+      interval = Math.min(8000, Math.round(interval * 1.5));
+    }
+  }
+  finishTurn(workspace, thread, entry.id);
+  return result;
 }
+
+export function submitEngineerQuery(question, conversationId, signal, context = {}) {
+  return submitTurn("engineer", question, conversationId, context, signal);
+}
+
 export async function fetchHistory(params) {
   const backendUrl = getBackendUrl();
   const queryParams = new URLSearchParams();
@@ -84,7 +120,7 @@ export async function fetchHistory(params) {
   if (params?.session) queryParams.append("session", params.session);
   if (params?.search) queryParams.append("search", params.search);
   const url = `${backendUrl}/history${queryParams.toString() ? `?${queryParams.toString()}` : ""}`;
-  const response = await fetch(url, {
+  const response = await sessionFetch(url, {
     signal: params?.signal,
     method: "GET",
     headers: getAuthHeaders()
@@ -101,7 +137,7 @@ export async function fetchHistory(params) {
 
 export async function fetchInvestigationById(id) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/history/${id}`, {
+  const response = await sessionFetch(`${backendUrl}/history/${id}`, {
     method: "GET",
     headers: getAuthHeaders()
   });
@@ -120,7 +156,7 @@ export async function fetchInvestigationById(id) {
 
 export async function deleteHistory(id) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/history/${id}`, {
+  const response = await sessionFetch(`${backendUrl}/history/${id}`, {
     method: "DELETE",
     headers: getAuthHeaders()
   });
@@ -133,7 +169,7 @@ export async function deleteHistory(id) {
 
 export async function updateInvestigation(id, updates) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/history/${id}`, {
+  const response = await sessionFetch(`${backendUrl}/history/${id}`, {
     method: "PATCH",
     headers: {
       "Content-Type": "application/json",
@@ -153,7 +189,7 @@ export async function updateInvestigation(id, updates) {
 
 export async function fetchGroups() {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/history/groups`, {
+  const response = await sessionFetch(`${backendUrl}/history/groups`, {
     method: "GET",
     headers: getAuthHeaders()
   });
@@ -170,7 +206,7 @@ export async function fetchGroups() {
 
 export async function createGroup(name) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/history/groups`, {
+  const response = await sessionFetch(`${backendUrl}/history/groups`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -192,7 +228,7 @@ export async function createGroup(name) {
 
 export async function deleteGroup(groupId) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/history/groups/${groupId}`, {
+  const response = await sessionFetch(`${backendUrl}/history/groups/${groupId}`, {
     method: "DELETE",
     headers: getAuthHeaders()
   });
@@ -205,7 +241,7 @@ export async function deleteGroup(groupId) {
 
 export async function renameGroup(groupId, name) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/history/groups/${groupId}`, {
+  const response = await sessionFetch(`${backendUrl}/history/groups/${groupId}`, {
     method: "PATCH",
     headers: {
       "Content-Type": "application/json",
@@ -225,10 +261,10 @@ export async function renameGroup(groupId, name) {
   return data.group;
 }
 
-export async function toggleSaveInvestigation(id) {
+export async function setInvestigationSaved(id, saved) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/history/save/${id}`, {
-    method: "POST",
+  const response = await sessionFetch(`${backendUrl}/history/save/${id}`, {
+    method: saved ? "PUT" : "DELETE",
     headers: getAuthHeaders()
   });
   if (response.status === 401) {
@@ -243,7 +279,7 @@ export async function toggleSaveInvestigation(id) {
 
 export async function registerUser(email, password, name) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/auth/register`, {
+  const response = await sessionFetch(`${backendUrl}/auth/register`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password, name })
@@ -265,7 +301,7 @@ export async function registerUser(email, password, name) {
 
 export async function loginUser(email, password) {
   const backendUrl = getBackendUrl();
-  const response = await fetch(`${backendUrl}/auth/login`, {
+  const response = await sessionFetch(`${backendUrl}/auth/login`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ email, password })
@@ -306,7 +342,7 @@ export async function getMe() {
   const token = localStorage.getItem("frontwing_token");
   if (!token) return null;
   try {
-    const response = await fetch(`${backendUrl}/auth/me`, {
+    const response = await sessionFetch(`${backendUrl}/auth/me`, {
       method: "GET",
       headers: getAuthHeaders()
     });
@@ -328,7 +364,7 @@ export async function getMe() {
 export async function fetchBackfillStatus(sessionId) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/sessions/backfill-status/${encodeURIComponent(sessionId)}`, {
+    const response = await sessionFetch(`${backendUrl}/sessions/backfill-status/${encodeURIComponent(sessionId)}`, {
       method: "GET",
       headers: getAuthHeaders()
     });
@@ -340,44 +376,14 @@ export async function fetchBackfillStatus(sessionId) {
   }
 }
 
-export async function submitStrategyQuery(question, conversationId = null, context = {}, signal) {
-  const backendUrl = getBackendUrl();
-  try {
-    const response = await fetch(`${backendUrl}/strategy/query`, {
-      method: "POST",
-      headers: getAuthHeaders(),
-      body: JSON.stringify({
-        question,
-        conversation_id: conversationId,
-        session_id: context?.session_id,
-        driver_id: context?.driver_id,
-        grand_prix: context?.grand_prix,
-        season: context?.season,
-        context: context || {}
-      }),
-      signal
-    });
-    if (response.status === 401) {
-      handleAuthUnauthorized();
-      throw new Error("Authentication required. Please sign in to run strategy simulations.");
-    }
-    if (!response.ok) {
-      const errText = await response.text();
-      console.error(`[API Client] Strategy Gateway Error: ${errText}`);
-      throw new Error(errText || "Strategy query failed");
-    }
-    return await response.json();
-  } catch (error) {
-    if (error.name === "AbortError") throw error;
-    console.error(`[API Client] Strategy query exception:`, error);
-    throw error;
-  }
+export function submitStrategyQuery(question, conversationId, context = {}, signal) {
+  return submitTurn("strategy", question, conversationId, context, signal);
 }
 
 export async function fetchHeroCurrent() {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/hero/current`, { signal: AbortSignal.timeout(30000) });
+    const response = await sessionFetch(`${backendUrl}/hero/current`, { signal: AbortSignal.timeout(30000) });
     if (!response.ok) return null;
     return await response.json();
   } catch (err) {
@@ -389,7 +395,7 @@ export async function fetchHeroCurrent() {
 export async function fetchEditorialCurrent() {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/editorial/current`, { signal: AbortSignal.timeout(10000) });
+    const response = await sessionFetch(`${backendUrl}/editorial/current`, { signal: AbortSignal.timeout(10000) });
     if (!response.ok) return null;
     return await response.json();
   } catch (err) {
@@ -401,7 +407,7 @@ export async function fetchEditorialCurrent() {
 export async function fetchGhostBattleYears() {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/ghost-battle/available-years`, {
+    const response = await sessionFetch(`${backendUrl}/ghost-battle/available-years`, {
       headers: getAuthHeaders()
     });
     if (response.status === 401) {
@@ -419,7 +425,7 @@ export async function fetchGhostBattleYears() {
 export async function fetchGhostBattleGPs(year) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/ghost-battle/available-gps?year=${encodeURIComponent(year)}`, {
+    const response = await sessionFetch(`${backendUrl}/ghost-battle/available-gps?year=${encodeURIComponent(year)}`, {
       headers: getAuthHeaders()
     });
     if (response.status === 401) {
@@ -437,7 +443,7 @@ export async function fetchGhostBattleGPs(year) {
 export async function fetchGhostBattleRoster(sessionId) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/ghost-battle/drivers-teams?session_id=${encodeURIComponent(sessionId)}`, {
+    const response = await sessionFetch(`${backendUrl}/ghost-battle/drivers-teams?session_id=${encodeURIComponent(sessionId)}`, {
       headers: getAuthHeaders()
     });
     if (response.status === 401) {
@@ -455,7 +461,7 @@ export async function fetchGhostBattleRoster(sessionId) {
 export async function fetchGhostBattleData(sessionId, driverIds) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/ghost-battle/data`, {
+    const response = await sessionFetch(`${backendUrl}/ghost-battle/data`, {
       method: "POST",
       headers: getAuthHeaders(),
       body: JSON.stringify({ session_id: sessionId, driver_ids: driverIds })

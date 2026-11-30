@@ -13,7 +13,8 @@ RUN npm ci
 COPY . .
 
 # Build production bundle to /app/dist
-RUN npm run build
+ARG RELEASE_SHA
+RUN RELEASE_SHA="$RELEASE_SHA" npm run build
 
 # Stage 2: Serve compiled static output via hardened Nginx
 FROM nginx:1.27-alpine AS production

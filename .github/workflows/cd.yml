@@ -7,7 +7,7 @@ on:
 
 concurrency:
   group: cd-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -49,6 +49,7 @@ jobs:
         with:
           context: ./backend
           file: ./backend/Dockerfile
+          build-args: RELEASE_SHA=${{ github.sha }}
           push: true
           tags: |
             ${{ steps.repo-name.outputs.image_repo }}/frontwing-backend:latest
@@ -62,6 +63,7 @@ jobs:
         with:
           context: ./ai_services
           file: ./ai_services/Dockerfile
+          build-args: RELEASE_SHA=${{ github.sha }}
           push: true
           tags: |
             ${{ steps.repo-name.outputs.image_repo }}/frontwing-ai-services:latest
@@ -75,6 +77,7 @@ jobs:
         with:
           context: ./frontend
           file: ./frontend/Dockerfile
+          build-args: RELEASE_SHA=${{ github.sha }}
           push: true
           tags: |
             ${{ steps.repo-name.outputs.image_repo }}/frontwing-frontend:latest
@@ -83,55 +86,13 @@ jobs:
           cache-to: type=gha,mode=max
 
   # =========================================================================
-  # 2. DEPLOYMENT & HEALTH CHECK (HOSTING PLATFORM PLACEHOLDER)
-  # =========================================================================
-  deploy-placeholder:
-    name: Deploy to Production & Health Check
-    needs: [publish-images]
+  verify-production:
+    name: Verify deployed FrontWing services
     runs-on: ubuntu-latest
+    timeout-minutes: 18
     steps:
-      - name: Deployment Instructions & Target Documentation
-        run: |
-          echo "================================================================="
-          echo "FRONTWING PRODUCTION DEPLOYMENT PLACEHOLDER"
-          echo "================================================================="
-          echo "Container images have been built and pushed to GitHub Container Registry:"
-          echo " - ${{ needs.publish-images.outputs.image_repo }}/frontwing-backend:latest"
-          echo " - ${{ needs.publish-images.outputs.image_repo }}/frontwing-ai-services:latest"
-          echo " - ${{ needs.publish-images.outputs.image_repo }}/frontwing-frontend:latest"
-          echo ""
-          echo "MANUAL STEPS TO COMPLETE ONCE HOSTING PLATFORM IS CHOSEN:"
-          echo "1. Choose target infrastructure:"
-          echo "   - Option A: Single VM / VPS (DigitalOcean Droplet, AWS EC2, Hetzner)"
-          echo "     * Pull images via docker compose using docker-compose.prod.yml"
-          echo "     * Authenticate server to ghcr.io: echo \$CR_PAT | docker login ghcr.io -u \$USER --password-stdin"
-          echo "   - Option B: Managed PaaS (Render, Railway, Fly.io)"
-          echo "     * Configure service deployment webhook trigger in repository settings"
-          echo "     * Provide GHCR credentials in PaaS project settings"
-          echo "   - Option C: Container Orchestrator (AWS ECS / Fargate, Google Cloud Run)"
-          echo "     * Add aws-actions/amazon-ecs-deploy-task-definition step"
-          echo "2. Populate production secrets in hosting provider vault:"
-          echo "   - POSTGRES_PASSWORD, DATABASE_URL, REDIS_URL"
-          echo "   - JWT_SECRET (generated via 'openssl rand -hex 32')"
-          echo "   - GEMINI_API_KEY, GROQ_API_KEY, LANGCHAIN_API_KEY"
-          echo "3. Wire the real production URL into the health-check step below."
-          echo "================================================================="
-
-      # ---------------------------------------------------------------------
-      # PLACEHOLDER: Post-Deployment Zero-Downtime Health Check
-      # Once hosting URL is provisioned (e.g., https://api.frontwing.racing or
-      # https://app.frontwing.racing), uncomment this step to verify deployment.
-      # ---------------------------------------------------------------------
-      - name: Post-Deployment Health Check (Placeholder)
-        run: |
-          echo "Simulating production health verification..."
-          TARGET_URL="${{ vars.PRODUCTION_HEALTH_URL || 'http://localhost:8000/health' }}"
-          echo "Target Health Check Endpoint: $TARGET_URL"
-          
-          # In live production, execute:
-          # curl --fail --retry 10 --retry-delay 5 --retry-connrefused "$TARGET_URL" || {
-          #   echo "::error::Production health check failed after deployment!";
-          #   exit 1;
-          # }
-          
-          echo "Health check placeholder executed successfully. Wire PRODUCTION_HEALTH_URL secret once hosted."
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify both domains, the gateway and AI service
+        run: python .github/scripts/verify_release.py

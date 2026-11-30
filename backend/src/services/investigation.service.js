@@ -1,10 +1,13 @@
+const jobs = require('./investigation-jobs');
 const { fetchAI } = require('./ai-client');
 const { randomUUID } = require('node:crypto');
 const { HistoryService } = require('./history.service');
 const { CacheService } = require('./cache.service');
 
-async function investigate(workspace, owner, input, requestId) {
+async function investigate(workspace, owner, input, requestId, options = {}) {
   const thread = await HistoryService.resolveThread(input.conversation_id, owner);
+  const replay = await jobs.savedTurn(owner, requestId);
+  if (replay) return replay;
   const history = await HistoryService.contextFor(thread, owner);
   const payload = {
     question: input.question || input.prompt, session_id: input.session_id || input.session || null,
@@ -18,8 +21,9 @@ async function investigate(workspace, owner, input, requestId) {
     const start = Date.now();
     const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
     const response = await fetchAI(`${base}/${workspace}/query`, {
-      method: 'POST', signal: AbortSignal.timeout(120000),
-      headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
+      method: 'POST', signal: AbortSignal.timeout(options.timeoutMs || 120000),
+      headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId,
+        'X-FrontWing-Deadline': String((Date.now() + (options.timeoutMs || 120000)) / 1000) },
       body: JSON.stringify(payload)
     });
     if (!response.ok) throw Object.assign(new Error('Analysis service unavailable'), {status: response.status});
@@ -36,13 +40,18 @@ async function investigate(workspace, owner, input, requestId) {
     ai_response:data, session:context.session_id || (workspace === 'strategy' ? 'Strategy' : null),
     provider_used:data.provider || (workspace === 'strategy' ? 'strategy-planner' : 'unknown'),
     investigation_metadata:context, conversation_id:thread?.id || input.conversation_id,
-    request_id:requestId });
+    request_id:requestId, lease:options.lease, expected_thread:thread?.id });
   return {...data, id:saved.id, conversation_id:saved.conversation_id, cached:Boolean(cached), persistence:'saved'};
 }
 
 async function handleQuery(workspace, req, res) {
   try {
-    return res.json(await investigate(workspace, req.user.id, req.body, req.body.request_id || randomUUID()));
+    const id = req.body.request_id || randomUUID();
+    if (req.get('Prefer') === 'respond-async') {
+      const job = await jobs.enqueue(workspace, req.user.id, req.body, id);
+      return res.status(202).location('/api/jobs/' + job.job_id).json(job);
+    }
+    return res.json(await investigate(workspace, req.user.id, req.body, id));
   } catch (error) {
     const status = error.name === 'TimeoutError' ? 504 : error.status || 503;
     console.error('[Investigation]', workspace, status, error.name);

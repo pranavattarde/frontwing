@@ -12,6 +12,8 @@ export function seoDocuments() {
     apply: 'build',
     configResolved(config) { output = path.resolve(config.root, config.build.outDir); },
     async closeBundle() {
+      const release = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || process.env.RELEASE_SHA || null;
+      await fs.writeFile(path.join(output, 'release.json'), JSON.stringify({ release }));
       const home = await fs.readFile(path.join(output, 'index.html'), 'utf8');
       for (const [route, page] of Object.entries(seoPages)) {
         if (route === '/') continue;
