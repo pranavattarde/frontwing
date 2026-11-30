@@ -7,6 +7,15 @@ const { redisClient } = require('../config/redis');
 const HERO_CACHE_KEY = 'cache:f1_hero_content';
 const HERO_CACHE_TTL = 3600 * 24 * 2; // 2 days in Redis
 
+function publicSnapshot(row) {
+  const age = Date.now() - new Date(row.last_updated || 0).getTime();
+  const status = age < 12 * 3600000 ? 'fresh' : 'stale';
+  if (row.source === 'fastf1_classification_v2') return {...row, freshness: status};
+  // Older workers mixed verified schedule fields with hardcoded classifications and dimensions.
+  return {...row, freshness: status, last_race_results: null, turns: null, track_length_km: null,
+    drs_zones: null, lap_record: null, hero_subheadline: null, source: 'fastf1_schedule'};
+}
+
 class HeroService {
   /**
    * Retrieve current live hero data
@@ -21,7 +30,7 @@ class HeroService {
           const cacheTime = parsed.last_updated ? new Date(parsed.last_updated).getTime() : 0;
           const ageHours = (Date.now() - cacheTime) / (1000 * 60 * 60);
           if (ageHours < 12) {
-            return parsed;
+            return publicSnapshot(parsed);
           }
           console.log(`[HeroService] Redis cache is stale (${ageHours.toFixed(1)}h old), fetching fresh content...`);
         }
@@ -44,7 +53,7 @@ class HeroService {
           season: hero.season,
           circuit_name: hero.circuit_name,
           circuit_key: hero.circuit_key,
-          track_length_km: parseFloat(hero.track_length_km),
+          track_length_km: hero.track_length_km == null ? null : Number(hero.track_length_km),
           turns: hero.turns,
           drs_zones: hero.drs_zones,
           lap_record: hero.lap_record,
@@ -67,7 +76,7 @@ class HeroService {
             await redisClient.setEx(HERO_CACHE_KEY, HERO_CACHE_TTL, JSON.stringify(formatted));
           } catch {}
         }
-        return formatted;
+        return publicSnapshot(formatted);
       }
     } catch (dbErr) {
       console.warn('[HeroService] DB lookup warning:', dbErr.message);
@@ -105,7 +114,7 @@ class HeroService {
               await redisClient.setEx(HERO_CACHE_KEY, HERO_CACHE_TTL, JSON.stringify(heroData));
             } catch {}
           }
-          return heroData;
+          return publicSnapshot(heroData);
         }
       } else {
         console.warn(`[HeroService] Remote AI service returned HTTP ${response.status}`);
@@ -138,7 +147,7 @@ class HeroService {
                     await redisClient.setEx(HERO_CACHE_KEY, HERO_CACHE_TTL, JSON.stringify(parsed));
                   } catch {}
                 }
-                return resolve(parsed);
+                return resolve(publicSnapshot(parsed));
               }
             } catch (pErr) {
               console.warn('[HeroService] JSON parse note:', pErr.message);
@@ -148,10 +157,10 @@ class HeroService {
           try {
             const fallback = await pool.query("SELECT * FROM hero_content WHERE id = 'current'");
             if (fallback.rows.length > 0) {
-              return resolve(fallback.rows[0]);
+              return resolve({...publicSnapshot(fallback.rows[0]), refresh_status: 'stale'});
             }
           } catch {}
-          resolve({ status: 'completed' });
+          resolve({status:'unavailable'});
         });
       });
     }
@@ -166,13 +175,13 @@ class HeroService {
             await redisClient.setEx(HERO_CACHE_KEY, HERO_CACHE_TTL, JSON.stringify(row));
           } catch {}
         }
-        return row;
+        return {...publicSnapshot(row), refresh_status: 'stale'};
       }
     } catch (fallbackDbErr) {
       console.error('[HeroService] Fallback DB query failed:', fallbackDbErr.message);
     }
 
-    return { status: 'fallback', message: 'Hero content unavailable' };
+    throw new Error('Race weekend is unavailable');
   }
 
   /**

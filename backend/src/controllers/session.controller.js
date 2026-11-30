@@ -11,6 +11,7 @@ class SessionController {
 
       const aiServiceUrl = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
       const response = await fetch(`${aiServiceUrl}/sessions/load`, {
+        signal: AbortSignal.timeout(120000),
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -27,10 +28,8 @@ class SessionController {
       const data = await response.json();
 
       // Invalidate stale cached responses for this session so updated data is served immediately
-      if (data && data.session_id) {
+      if (data?.status === 'loaded' && data.session_id) {
         await CacheService.invalidateSessionCache(data.session_id);
-      } else {
-        await CacheService.clearInvestigationCache();
       }
 
       return res.json(data);
@@ -50,6 +49,7 @@ class SessionController {
 
       const aiServiceUrl = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
       const response = await fetch(`${aiServiceUrl}/sessions/backfill-status/${encodeURIComponent(sessionId)}`, {
+        signal: AbortSignal.timeout(120000),
         method: 'GET',
         headers: {
           'Content-Type': 'application/json',

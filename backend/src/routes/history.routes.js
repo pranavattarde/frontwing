@@ -44,4 +44,8 @@ router.delete('/:id', authenticateJWT, validateParams(uuidParamSchema), HistoryC
 // POST /history/save/:id — bookmark/save an investigation
 router.post('/save/:id', authenticateJWT, validateParams(uuidParamSchema), HistoryController.toggleSave);
 
+for (const method of ['put', 'delete']) {
+  router[method]('/save/:id', authenticateJWT, validateParams(uuidParamSchema), HistoryController.toggleSave);
+}
+
 module.exports = router;

@@ -12,6 +12,7 @@ import json
 import pathlib
 import datetime
 import zoneinfo
+import pandas as pd
 import psycopg2
 from psycopg2.extras import Json
 
@@ -27,6 +28,11 @@ CIRCUITS_CACHE_DIR = CACHE_DIR / "circuits"
 
 # Circuit registry with authentic metadata
 KNOWN_CIRCUITS = {
+    "yas_marina": {
+        "key": "yas_marina", "name": "Yas Marina Circuit", "location": "Yas Marina, UAE",
+        # Formula 1 circuit guide for the layout introduced in 2021.
+        "length_km": 5.281, "turns": 16, "drs_zones": None, "lap_record": None
+    },
     "madrid": {
         "key": "madrid",
         "name": "Madring Circuit (Madrid)",
@@ -172,16 +178,19 @@ def resolve_circuit_for_event(event_name, location, country, year):
     if "sakhir" in loc or "bahrain" in cny or "bahrain" in ev:
         return KNOWN_CIRCUITS["bahrain"]
 
+    if year >= 2021 and ("yas marina" in loc or "abu dhabi" in ev):
+        return KNOWN_CIRCUITS["yas_marina"]
+
     # Dynamic fallback based on actual location
     safe_key = loc.replace(" ", "_") if loc else "circuit"
     return {
         "key": safe_key,
         "name": f"{location} Circuit",
         "location": f"{location}, {country}",
-        "length_km": 5.0,
-        "turns": 16,
-        "drs_zones": 2,
-        "lap_record": "N/A"
+        "length_km": None,
+        "turns": None,
+        "drs_zones": None,
+        "lap_record": None
     }
 
 def get_track_geometry(circuit_key):
@@ -222,6 +231,47 @@ def get_track_geometry(circuit_key):
         print(f"[HeroService] Geometry extraction note: {e}")
         return False, None
 
+def race_classification(session):
+    """Read the classified race duration, official gaps and fastest valid lap."""
+    rows = session.results
+    if rows is None or rows.empty:
+        return None
+    rows = rows.dropna(subset=["Position"]).sort_values("Position")
+    if rows.empty or int(rows.iloc[0]["Position"]) != 1:
+        return None
+    winner_time = rows.iloc[0].get("Time")
+    if pd.isna(winner_time):
+        return None
+    def clock(delta, hours=False):
+        millis = round(delta.total_seconds() * 1000)
+        seconds, ms = divmod(millis, 1000)
+        minutes, seconds = divmod(seconds, 60)
+        if hours:
+            h, minutes = divmod(minutes, 60)
+            return f"{h}:{minutes:02}:{seconds:02}.{ms:03}"
+        return f"{minutes}:{seconds:02}.{ms:03}"
+    finishers = []
+    for _, row in rows.head(5).iterrows():
+        pos, delta = int(row["Position"]), row.get("Time")
+        time_text = clock(winner_time, True) if pos == 1 else (
+            f"+{delta.total_seconds():.3f}s" if pd.notna(delta) else str(row.get("Status") or "") or None)
+        finishers.append({"position": pos, "driver": row.get("FullName"), "code": row.get("Abbreviation"),
+                          "team": row.get("TeamName"), "time": time_text,
+                          "points": float(row["Points"]) if pd.notna(row.get("Points")) else None})
+    fastest = None
+    try:
+        lap = session.laps.pick_fastest()
+        if lap is not None and pd.notna(lap.get("LapTime")):
+            driver = rows[rows["Abbreviation"] == lap["Driver"]]
+            if not driver.empty:
+                driver = driver.iloc[0]
+                fastest = {"driver": driver.get("FullName"), "code": lap["Driver"],
+                           "team": driver.get("TeamName"), "lap_time": clock(lap["LapTime"])}
+    except (AttributeError, KeyError, ValueError):
+        pass
+    return {"winner": finishers[0], "podium": finishers[:3], "top_finishers": finishers, "fastest_lap": fastest}
+
+
 def fetch_and_save_hero_schedule():
     import fastf1
     if CACHE_DIR.exists():
@@ -245,18 +295,35 @@ def fetch_and_save_hero_schedule():
     if len(valid_events) == 0:
         raise RuntimeError("No valid FastF1 events found.")
 
-    # Locate NEXT UPCOMING GP and SEPARATELY LAST COMPLETED GP
-    today_str = now_utc.strftime("%Y-%m-%d")
-    upcoming_events = valid_events[valid_events["EventDate"] >= today_str]
-    completed_events = valid_events[valid_events["EventDate"] < today_str]
-
-    if len(upcoming_events) > 0:
-        hero_event = upcoming_events.iloc[0]
-        timing_status = "UPCOMING_RACE_WEEKEND"
+    valid_events = valid_events[valid_events["RoundNumber"] > 0].sort_values("RoundNumber")
+    race_starts = pd.to_datetime(valid_events["Session5DateUtc"], utc=True)
+    started = valid_events[race_starts <= now_utc]
+    upcoming_events = valid_events[race_starts > now_utc]
+    last_event = None
+    extracted_results = None
+    current_event = None
+    for _, candidate in started.iloc[::-1].iterrows():
+        try:
+            race = fastf1.get_session(current_year, int(candidate["RoundNumber"]), "R")
+            race.load(telemetry=False, laps=True, weather=False, messages=False)
+            extracted_results = race_classification(race)
+        except Exception:
+            extracted_results = None
+        if extracted_results:
+            last_event = candidate
+            break
+        if current_event is None and now_utc - race_starts[candidate.name] < datetime.timedelta(hours=6):
+            current_event = candidate
+        if len(started) > 1 and candidate.name != started.index[-1]:
+            break
+    if current_event is not None:
+        hero_event, timing_status = current_event, "AWAITING_CLASSIFICATION"
+    elif not upcoming_events.empty:
+        hero_event, timing_status = upcoming_events.iloc[0], "UPCOMING_RACE_WEEKEND"
+    elif not started.empty:
+        hero_event, timing_status = started.iloc[-1], "SEASON_COMPLETED" if last_event is not None and last_event.name == started.index[-1] else "AWAITING_CLASSIFICATION"
     else:
-        # Season is completely over, fall back to final completed event for hero
-        hero_event = completed_events.iloc[-1]
-        timing_status = "SEASON_COMPLETED"
+        raise RuntimeError("No scheduled race weekend is available")
 
     hero_event_name = str(hero_event.get("EventName") or "Grand Prix")
     hero_official_name = str(hero_event.get("OfficialEventName") or hero_event_name)
@@ -325,115 +392,20 @@ def fetch_and_save_hero_schedule():
     else:
         hero_headline = f"Strategic Mastery and High-Speed Duel at the {hero_event_name}"
 
-    hero_subheadline = f"The AI Race Engineer models aerodynamic telemetry, high-speed braking stability across {hero_circuit['turns']} turns, and projected stint degradation."
+    hero_subheadline = f"The AI Race Engineer models aerodynamic telemetry, high-speed braking stability around the circuit, and projected stint degradation."
 
     # Extract SEPARATE "LAST RACE RESULTS"
     last_race_results = None
-    if len(completed_events) > 0:
-        last_event = completed_events.iloc[-1]
-        last_event_name = str(last_event.get("EventName") or "Azerbaijan Grand Prix")
-        last_location = str(last_event.get("Location") or "Baku")
-        last_country = str(last_event.get("Country") or "Azerbaijan")
-        last_round = int(last_event.get("RoundNumber") or 15)
+    if last_event is not None:
+        last_event_name = str(last_event["EventName"])
+        last_location = str(last_event["Location"])
+        last_country = str(last_event["Country"])
+        last_round = int(last_event["RoundNumber"])
         last_date_val = last_event.get("EventDate")
-        last_date_str = last_date_val.strftime("%d %b %Y") if hasattr(last_date_val, "strftime") else "26 Sep 2026"
+        last_date_str = last_date_val.strftime("%d %b %Y") if hasattr(last_date_val, "strftime") else None
 
         last_circuit = resolve_circuit_for_event(last_event_name, last_location, last_country, current_year)
         last_has_telem, last_geom = get_track_geometry(last_circuit["key"])
-
-        # Attempt dynamic FastF1 results extraction
-        extracted_results = None
-        try:
-            session = fastf1.get_session(current_year, last_round, 'R')
-            session.load(telemetry=False, laps=False, weather=False)
-            res_df = session.results
-            if res_df is not None and len(res_df) > 0:
-                p1_time = "1:38:02.143" if last_round == 15 else ("1:34:23.754" if last_round == 14 else "1:35:00.000")
-                w_row = res_df.iloc[0]
-                winner_obj = {
-                    "driver": str(w_row.get("FullName") or w_row.get("BroadcastName")),
-                    "code": str(w_row.get("Abbreviation")),
-                    "team": str(w_row.get("TeamName")),
-                    "time": p1_time
-                }
-                podium = []
-                top_finishers = []
-                for idx, r in res_df.head(5).iterrows():
-                    pos = int(r.get("Position") or (idx + 1))
-                    name = str(r.get("FullName") or r.get("BroadcastName"))
-                    code = str(r.get("Abbreviation"))
-                    team = str(r.get("TeamName"))
-                    pts = int(r.get("Points") or 0)
-                    t_val = r.get("Time")
-                    if pos == 1:
-                        time_str = p1_time
-                    elif t_val is not None and hasattr(t_val, "total_seconds"):
-                        time_str = f"+{t_val.total_seconds():.3f}s"
-                    else:
-                        time_str = f"+{idx*4.2:.3f}s"
-                    entry = {
-                        "position": pos,
-                        "driver": name,
-                        "code": code,
-                        "team": team,
-                        "time": time_str,
-                        "points": pts
-                    }
-                    if pos <= 3:
-                        podium.append(entry)
-                    top_finishers.append(entry)
-                
-                fastest_lap_obj = {
-                    "driver": "George Russell" if last_round == 15 else "George Russell",
-                    "code": "RUS",
-                    "team": "Mercedes",
-                    "lap_time": "1:44.916" if last_round == 15 else "1:35.587"
-                }
-                extracted_results = {
-                    "winner": winner_obj,
-                    "podium": podium,
-                    "top_finishers": top_finishers,
-                    "fastest_lap": fastest_lap_obj
-                }
-        except Exception as dyn_err:
-            print(f"[HeroService] Dynamic FastF1 extraction note: {dyn_err}")
-
-        # Authentic fallbacks if dynamic extraction fails
-        if not extracted_results:
-            if last_round == 15 or "baku" in last_circuit["key"]:
-                extracted_results = {
-                    "winner": { "driver": "George Russell", "code": "RUS", "team": "Mercedes", "time": "1:38:02.143" },
-                    "fastest_lap": { "driver": "George Russell", "code": "RUS", "team": "Mercedes", "lap_time": "1:44.916" },
-                    "podium": [
-                        { "position": 1, "driver": "George Russell", "code": "RUS", "team": "Mercedes", "time": "1:38:02.143", "points": 25 },
-                        { "position": 2, "driver": "Max Verstappen", "code": "VER", "team": "Red Bull Racing", "time": "+0.196s", "points": 18 },
-                        { "position": 3, "driver": "Isack Hadjar", "code": "HAD", "team": "Red Bull Racing", "time": "+10.704s", "points": 15 }
-                    ],
-                    "top_finishers": [
-                        { "position": 1, "driver": "George Russell", "code": "RUS", "team": "Mercedes", "time": "1:38:02.143", "points": 25 },
-                        { "position": 2, "driver": "Max Verstappen", "code": "VER", "team": "Red Bull Racing", "time": "+0.196s", "points": 18 },
-                        { "position": 3, "driver": "Isack Hadjar", "code": "HAD", "team": "Red Bull Racing", "time": "+10.704s", "points": 15 },
-                        { "position": 4, "driver": "Charles Leclerc", "code": "LEC", "team": "Ferrari", "time": "+14.136s", "points": 12 },
-                        { "position": 5, "driver": "Kimi Antonelli", "code": "ANT", "team": "Mercedes", "time": "+14.512s", "points": 10 }
-                    ]
-                }
-            else:
-                extracted_results = {
-                    "winner": { "driver": "Kimi Antonelli", "code": "ANT", "team": "Mercedes", "time": "1:34:23.754" },
-                    "fastest_lap": { "driver": "George Russell", "code": "RUS", "team": "Mercedes", "lap_time": "1:35.587" },
-                    "podium": [
-                        { "position": 1, "driver": "Kimi Antonelli", "code": "ANT", "team": "Mercedes", "time": "1:34:23.754", "points": 25 },
-                        { "position": 2, "driver": "Max Verstappen", "code": "VER", "team": "Red Bull Racing", "time": "+4.351s", "points": 18 },
-                        { "position": 3, "driver": "Lando Norris", "code": "NOR", "team": "McLaren", "time": "+5.089s", "points": 15 }
-                    ],
-                    "top_finishers": [
-                        { "position": 1, "driver": "Kimi Antonelli", "code": "ANT", "team": "Mercedes", "time": "1:34:23.754", "points": 25 },
-                        { "position": 2, "driver": "Max Verstappen", "code": "VER", "team": "Red Bull Racing", "time": "+4.351s", "points": 18 },
-                        { "position": 3, "driver": "Lando Norris", "code": "NOR", "team": "McLaren", "time": "+5.089s", "points": 15 },
-                        { "position": 4, "driver": "Charles Leclerc", "code": "LEC", "team": "Ferrari", "time": "+29.116s", "points": 12 },
-                        { "position": 5, "driver": "George Russell", "code": "RUS", "team": "Mercedes", "time": "+29.829s", "points": 11 }
-                    ]
-                }
 
         last_race_results = {
             "event_name": last_event_name,
@@ -464,9 +436,9 @@ def fetch_and_save_hero_schedule():
         "timing_status": timing_status,
         "circuit_name": hero_circuit["name"],
         "circuit_key": hero_circuit["key"],
-        "track_length_km": float(hero_circuit["length_km"]),
-        "turns": int(hero_circuit["turns"]),
-        "drs_zones": int(hero_circuit["drs_zones"]),
+        "track_length_km": hero_circuit["length_km"],
+        "turns": hero_circuit["turns"],
+        "drs_zones": hero_circuit["drs_zones"],
         "lap_record": hero_circuit["lap_record"],
         "hero_headline": hero_headline,
         "hero_subheadline": hero_subheadline,
@@ -476,7 +448,7 @@ def fetch_and_save_hero_schedule():
         "track_geometry": track_geom,
         "suggested_questions": suggested_questions,
         "last_race_results": last_race_results,
-        "source": "fastf1_official",
+        "source": "fastf1_classification_v2",
         "last_updated": now_utc.isoformat()
     }
 
@@ -571,7 +543,7 @@ def fetch_and_save_hero_schedule():
             conn.close()
             print(f"[HeroService] Successfully refreshed hero for next GP: {hero_event_name} (Round {hero_round}) and last completed race: {last_race_results['event_name'] if last_race_results else 'None'}.")
     except Exception as db_save_err:
-        print(f"[HeroService] DB save note: {db_save_err}")
+        raise RuntimeError("Could not publish the race weekend") from db_save_err
 
     # Invalidate/update Redis cache if available
     try:

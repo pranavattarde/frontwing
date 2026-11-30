@@ -2,7 +2,7 @@ const https = require('https');
 const { pool } = require('../config/db');
 const { redisClient } = require('../config/redis');
 
-const EDITORIAL_CACHE_KEY = 'cache:f1_editorial_content';
+const EDITORIAL_CACHE_KEY = 'cache:editorial:v2';
 const EDITORIAL_CACHE_TTL = 3600 * 12; // 12 hours in Redis
 
 class EditorialService {
@@ -74,7 +74,7 @@ class EditorialService {
     // 2. Query PostgreSQL
     try {
       const res = await pool.query(
-        "SELECT * FROM editorial_content ORDER BY published_at DESC LIMIT 10"
+        "SELECT id,category,title,summary,source_outlet,source_url,published_at,last_updated FROM editorial_content ORDER BY published_at DESC LIMIT 10"
       );
       if (res.rows.length >= 2) {
         const featured = res.rows
@@ -91,11 +91,7 @@ class EditorialService {
             ...r,
             summary: this.cleanText(r.summary),
             headline: r.headline || r.title,
-            metric: {
-              value: r.metrics?.metric_value || "+0.24s",
-              unit: r.metrics?.metric_unit || "/ LAP",
-              context: r.metrics?.metric_context || "Estimated degradation delta"
-            }
+
           }));
 
         const payload = {
@@ -134,7 +130,7 @@ class EditorialService {
     } catch (fetchErr) {
       console.warn('[EditorialService] RSS fetch error:', fetchErr.message);
       // Fallback: If network fails, return existing DB content with its last timestamp (Fix V requirement 3)
-      const existing = await pool.query("SELECT * FROM editorial_content ORDER BY published_at DESC LIMIT 10");
+      const existing = await pool.query("SELECT id,category,title,summary,source_outlet,source_url,published_at,last_updated FROM editorial_content ORDER BY published_at DESC LIMIT 10");
       if (existing.rows.length > 0) {
         return {
           featured_stories: existing.rows.filter(r => r.category === 'featured_debrief').slice(0, 2),
@@ -189,48 +185,36 @@ class EditorialService {
       }
     }));
 
-    // Curated tactical metrics linked directly to current articles
-    const tacticalInsights = parsedArticles.slice(2, 5).map((a, i) => {
-      let metric = { value: '+0.28s', unit: '/ LAP', context: 'Estimated Tyre Degradation Delta' };
-      if (i === 1) {
-        metric = { value: '2.1s', unit: 'WINDOW', context: 'Undercut Pit Strategy Advantage' };
-      } else if (i === 2) {
-        metric = { value: '18 km/h', unit: 'DELTA', context: 'DRS Speed Advantage in Overtaking Zones' };
+    const tacticalInsights = parsedArticles.slice(2, 5).map(article => ({
+      ...article, category: 'trending_insight', headline: article.title
+    }));
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query("SELECT pg_advisory_xact_lock(hashtext('editorial-refresh'))");
+      await client.query('DELETE FROM editorial_content');
+      for (const item of [...featuredArticles, ...tacticalInsights]) {
+        await client.query(
+          `INSERT INTO editorial_content (
+            category, title, summary, source_outlet, source_url, published_at, metrics, last_updated
+          ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
+          [
+            item.category,
+            item.title,
+            item.summary,
+            item.source_outlet,
+            item.source_url,
+            item.published_at,
+            JSON.stringify(item.metrics || {})
+          ]
+        );
       }
-
-      return {
-        ...a,
-        category: 'trending_insight',
-        headline: a.title,
-        source_outlet: a.source_outlet,
-        source_url: a.source_url,
-        metrics: {
-          metric_value: metric.value,
-          metric_unit: metric.unit,
-          metric_context: metric.context,
-          outlet: a.source_outlet
-        }
-      };
-    });
-
-    // Save into PostgreSQL
-    await pool.query('DELETE FROM editorial_content');
-    
-    for (const item of [...featuredArticles, ...tacticalInsights]) {
-      await pool.query(
-        `INSERT INTO editorial_content (
-          category, title, summary, source_outlet, source_url, published_at, metrics, last_updated
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
-        [
-          item.category,
-          item.title,
-          item.summary,
-          item.source_outlet,
-          item.source_url,
-          item.published_at,
-          JSON.stringify(item.metrics || {})
-        ]
-      );
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
     }
 
     const payload = {

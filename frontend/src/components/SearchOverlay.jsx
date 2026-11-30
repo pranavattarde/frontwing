@@ -80,20 +80,6 @@ export function SearchOverlay({ isOpen, onClose }) {
     input.current?.focus();
     const overflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    let mounted = true;
-    if (signedIn) {
-      setLoading(true);
-      fetchHistory({ limit: 50 })
-        .then((data) => {
-          if (mounted) setHistory(data?.investigations || []);
-        })
-        .catch(() => {
-          if (mounted) setHistoryError(true);
-        })
-        .finally(() => {
-          if (mounted) setLoading(false);
-        });
-    }
     const key = (event) => {
       if (event.key === "Escape") onClose();
       if (event.key !== "Tab") return;
@@ -113,12 +99,29 @@ export function SearchOverlay({ isOpen, onClose }) {
     };
     document.addEventListener("keydown", key);
     return () => {
-      mounted = false;
       document.body.style.overflow = overflow;
       document.removeEventListener("keydown", key);
       previous?.focus();
     };
   }, [isOpen, signedIn, onClose]);
+
+  useEffect(() => {
+    if (!isOpen || !signedIn) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setHistoryError(false);
+    const timer = setTimeout(async () => {
+      try {
+        const data = await fetchHistory({ search: value.trim(), limit: 30, signal: controller.signal });
+        if (!controller.signal.aborted) setHistory(data.investigations);
+      } catch {
+        if (!controller.signal.aborted) setHistoryError(true);
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }, 160);
+    return () => { clearTimeout(timer); controller.abort(); };
+  }, [isOpen, signedIn, value]);
 
   if (!isOpen) return null;
   return (

@@ -5,9 +5,9 @@ from dotenv import load_dotenv
 _base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 _env_path = os.path.join(_base_dir, ".env")
 if os.path.exists(_env_path):
-    load_dotenv(dotenv_path=_env_path, override=True)
+    load_dotenv(dotenv_path=_env_path, override=False)
 else:
-    load_dotenv(override=True)
+    load_dotenv(override=False)
 
 # Synchronize LangSmith and LangChain environment variables
 _ls_key = os.getenv("LANGCHAIN_API_KEY") or os.getenv("LANGSMITH_API_KEY") or ""
@@ -15,7 +15,7 @@ if _ls_key:
     os.environ["LANGCHAIN_API_KEY"] = _ls_key
     os.environ["LANGSMITH_API_KEY"] = _ls_key
 
-_ls_tracing = os.getenv("LANGCHAIN_TRACING_V2") or os.getenv("LANGSMITH_TRACING") or "true"
+_ls_tracing = os.getenv("LANGCHAIN_TRACING_V2") or os.getenv("LANGSMITH_TRACING") or "false"
 if str(_ls_tracing).lower() in ("true", "1", "yes"):
     os.environ["LANGCHAIN_TRACING_V2"] = "true"
     os.environ["LANGSMITH_TRACING"] = "true"

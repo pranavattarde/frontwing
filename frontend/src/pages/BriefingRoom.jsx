@@ -137,7 +137,7 @@ function RaceContext({ race, loading, now, onSchedule, onRetry }) {
             aria-label={`View weekend schedule for ${race.event_name}`}
           >
             <span>
-              <small>This weekend</small>
+              <small>{race.freshness === 'stale' ? 'Last known weekend' : 'This weekend'}</small>
               <strong>{race.event_name}</strong>
               <span>{next ? `${next.name} · ${next.ist}` : race.location}</span>
             </span>
@@ -145,7 +145,7 @@ function RaceContext({ race, loading, now, onSchedule, onRetry }) {
           </button>
           <div className="home-race-desktop">
             <div className="home-context-label">
-              <span>This weekend</span>
+              <span>{race.freshness === 'stale' ? 'Last known weekend' : 'This weekend'}</span>
               <span>
                 {race.season} / R
                 {String(race.round_number || "").padStart(2, "0")}
@@ -225,7 +225,7 @@ export function BriefingRoom() {
       return;
     }
     try {
-      const history = await fetchHistory({ limit: 1 });
+      const history = await fetchHistory({ limit: 1, sort: "recent", preview: true });
       setLatest(history?.investigations?.[0] || null);
     } catch {
       setLatest(null);

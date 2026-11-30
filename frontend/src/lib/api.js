@@ -2,7 +2,14 @@ const getBackendUrl = () => {
   return import.meta.env?.VITE_API_URL || "http://localhost:5000";
 };
 
+function clearPrivateInvestigations() {
+  for (const key of Object.keys(localStorage)) {
+    if (key.startsWith('frontwing_investigation_') || key.startsWith('frontwing_job_')) localStorage.removeItem(key);
+  }
+}
+
 export const handleAuthUnauthorized = () => {
+  clearPrivateInvestigations();
   localStorage.removeItem("frontwing_token");
   localStorage.removeItem("frontwing_user");
   window.dispatchEvent(new CustomEvent("frontwing-auth-unauthorized"));
@@ -21,7 +28,6 @@ const getAuthHeaders = () => {
 
 export async function submitEngineerQuery(question, conversationId, signal, context = {}) {
   const backendUrl = getBackendUrl();
-  console.log(`[API Client] Submitting query to gateway: ${backendUrl}/engineer/query`, { question, conversationId, context });
   try {
     const response = await fetch(`${backendUrl}/engineer/query`, {
       method: "POST",
@@ -74,10 +80,14 @@ export async function fetchHistory(params) {
   const queryParams = new URLSearchParams();
   if (params?.limit) queryParams.append("limit", params.limit.toString());
   if (params?.offset) queryParams.append("offset", params.offset.toString());
+  if (params?.sort) queryParams.set('sort', params.sort);
+  if (params?.preview) queryParams.set('preview', 'true');
+  if (params?.group_id) queryParams.set('group_id', params.group_id);
   if (params?.session) queryParams.append("session", params.session);
   if (params?.search) queryParams.append("search", params.search);
   const url = `${backendUrl}/history${queryParams.toString() ? `?${queryParams.toString()}` : ""}`;
   const response = await fetch(url, {
+    signal: params?.signal,
     method: "GET",
     headers: getAuthHeaders()
   });
@@ -244,6 +254,7 @@ export async function registerUser(email, password, name) {
   if (!response.ok) {
     throw new Error(data.error || "Registration failed");
   }
+  if (data.token && getCurrentUser()?.id !== data.user?.id) clearPrivateInvestigations();
   if (data.token) {
     localStorage.setItem("frontwing_token", data.token);
   }
@@ -265,6 +276,7 @@ export async function loginUser(email, password) {
   if (!response.ok) {
     throw new Error(data.error || "Login failed");
   }
+  if (data.token && getCurrentUser()?.id !== data.user?.id) clearPrivateInvestigations();
   if (data.token) {
     localStorage.setItem("frontwing_token", data.token);
   }
@@ -276,6 +288,7 @@ export async function loginUser(email, password) {
 }
 
 export function logoutUser() {
+  clearPrivateInvestigations();
   localStorage.removeItem("frontwing_token");
   localStorage.removeItem("frontwing_user");
   window.dispatchEvent(new CustomEvent("frontwing-auth-changed", { detail: null }));
@@ -331,7 +344,6 @@ export async function fetchBackfillStatus(sessionId) {
 
 export async function submitStrategyQuery(question, conversationId = null, context = {}, signal) {
   const backendUrl = getBackendUrl();
-  console.log(`[API Client] Submitting strategy query: ${backendUrl}/strategy/query`, { question, conversationId, context });
   try {
     const response = await fetch(`${backendUrl}/strategy/query`, {
       method: "POST",

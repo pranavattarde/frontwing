@@ -111,7 +111,9 @@ const engineerQuerySchema = z.object({
   grand_prix: z.string().trim().max(100).optional().nullable(),
   season: z.union([z.number(), z.string()]).optional().nullable(),
   conversation_id: z.string().trim().max(100).optional().nullable(),
-  context: z.record(z.any()).optional()
+  request_id: z.string().uuid().optional(),
+  drivers: z.array(z.string().max(64)).max(24).optional(),
+  context: z.record(z.string(), z.any()).optional()
 }).refine(data => {
   const q = data.question || data.prompt;
   return typeof q === 'string' && q.trim().length >= 2;
@@ -146,7 +148,9 @@ const strategyQuerySchema = z.object({
   grand_prix: z.string().trim().max(100).optional().nullable(),
   season: z.union([z.number(), z.string()]).optional().nullable(),
   conversation_id: z.string().trim().max(100).optional().nullable(),
-  context: z.record(z.any()).optional()
+  request_id: z.string().uuid().optional(),
+  drivers: z.array(z.string().max(64)).max(24).optional(),
+  context: z.record(z.string(), z.any()).optional()
 });
 
 const ghostBattleDataSchema = z.object({

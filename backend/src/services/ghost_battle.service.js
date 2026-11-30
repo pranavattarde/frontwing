@@ -1,3 +1,4 @@
+const { CacheService } = require('./cache.service');
 const path = require('path');
 const { execFile } = require('child_process');
 const { redisClient } = require('../config/redis');
@@ -147,7 +148,8 @@ class GhostBattleService {
    */
   static async getDriversAndTeams(sessionId) {
     if (!sessionId) throw new Error('session_id is required');
-    const cacheKey = `cache:ghost_battle:roster:${sessionId}`;
+    const revision = await CacheService.revision(sessionId);
+    const cacheKey = `cache:ghost_battle:roster:${sessionId}:${revision}`;
     try {
       if (redisClient.isOpen) {
         const cached = await redisClient.get(cacheKey);
@@ -186,7 +188,8 @@ class GhostBattleService {
 
     // Clean and sort driver IDs for consistent cache key
     const cleanedDrivers = driverIds.map(d => String(d).trim().toUpperCase()).sort();
-    const hashKey = `${sessionId}:${cleanedDrivers.join(',')}`;
+    const revision = await CacheService.revision(sessionId);
+    const hashKey = `${sessionId}:${revision}:${cleanedDrivers.join(',')}`;
     const cacheKey = `cache:ghost_battle:data:${hashKey}`;
 
     try {

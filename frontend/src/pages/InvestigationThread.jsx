@@ -253,56 +253,6 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
   return messages;
 }
 
-function getLoadingStagesForQuery(queryText = "") {
-  const q = (queryText || "").toLowerCase();
-  if (q.includes("telemetry") || q.includes("speed") || q.includes("throttle") || q.includes("corner") || q.includes("braking") || q.includes("trace")) {
-    return [
-      { stage: "parsing", detail: "Analyzing telemetry query parameters and targeted channels..." },
-      { stage: "loading_data", detail: "Querying high-frequency speed traces, braking points, and throttle profiles..." },
-      { stage: "computing", detail: "Aligning lap distances and calculating micro-sector speed deltas..." },
-      { stage: "generating", detail: "Synthesizing cornering telemetry breakdown and tactical insights..." }
-    ];
-  }
-  if (q.includes("pit") || q.includes("undercut") || q.includes("strategy") || q.includes("stint") || q.includes("tire") || q.includes("tyre") || q.includes("degradation") || q.includes("compound")) {
-    return [
-      { stage: "parsing", detail: "Evaluating strategy parameters, pit windows, and tire degradation models..." },
-      { stage: "loading_data", detail: "Fetching historical stint lengths, tire compound wear rates, and pit loss times..." },
-      { stage: "computing", detail: "Simulating undercut viability and projecting track re-entry gaps..." },
-      { stage: "generating", detail: "Compiling strategic debrief and pit stop recommendations..." }
-    ];
-  }
-  if (q.includes("driver") || q.includes("score") || q.includes("rating") || q.includes("rank") || q.includes("performance") || q.includes("grade")) {
-    return [
-      { stage: "parsing", detail: "Parsing driver evaluation criteria and session scope..." },
-      { stage: "loading_data", detail: "Querying lap-by-lap pace consistency and teammate delta matrices..." },
-      { stage: "computing", detail: "Calculating composite driver ratings across race craft and tire management..." },
-      { stage: "generating", detail: "Generating comprehensive driver debrief scorecard..." }
-    ];
-  }
-  if (q.includes("result") || q.includes("who won") || q.includes("podium") || q.includes("winner") || q.includes("standings") || q.includes("finish") || q.includes("order")) {
-    return [
-      { stage: "parsing", detail: "Identifying Grand Prix session and classification criteria..." },
-      { stage: "loading_data", detail: "Retrieving official race classifications, intervals, and pit stop logs..." },
-      { stage: "computing", detail: "Validating position changes, fastest lap honors, and safety car impacts..." },
-      { stage: "generating", detail: "Synthesizing race outcome report and finishing order..." }
-    ];
-  }
-  if (q.includes("rule") || q.includes("regulation") || q.includes("technical") || q.includes("engine") || q.includes("aero") || q.includes("penalty") || q.includes("steward")) {
-    return [
-      { stage: "parsing", detail: "Parsing technical topic and regulatory scope..." },
-      { stage: "loading_data", detail: "Searching FIA technical regulations and historical steward precedents..." },
-      { stage: "computing", detail: "Cross-referencing telemetry evidence with rulebook specifications..." },
-      { stage: "generating", detail: "Formulating regulatory assessment and engineering debrief..." }
-    ];
-  }
-  return [
-    { stage: "parsing", detail: "Interpreting engineering question and setting up data models..." },
-    { stage: "loading_data", detail: "Querying session timing matrices and official race logs..." },
-    { stage: "computing", detail: "Calculating statistical race pace and tactical models..." },
-    { stage: "generating", detail: "Synthesizing engineering summary and strategic debrief..." }
-  ];
-}
-
 export function InvestigationThread() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -375,19 +325,6 @@ export function InvestigationThread() {
   ];
   const activeReasoningSteps = reasoningSteps.length > 0 ? reasoningSteps : defaultReasoningSteps;
   useEffect(() => {
-    if (!isLoading) return;
-    const stages = getLoadingStagesForQuery(questionTitle);
-    let idx = 0;
-    setLoadingStage(stages[0].stage);
-    setLoadingDetail(stages[0].detail);
-    const interval = setInterval(() => {
-      idx = (idx + 1) % stages.length;
-      setLoadingStage(stages[idx].stage);
-      setLoadingDetail(stages[idx].detail);
-    }, 1400);
-    return () => clearInterval(interval);
-  }, [isLoading, questionTitle]);
-  useEffect(() => {
     if (!id) return;
     initInvestigation(id);
   }, [id]);
@@ -423,8 +360,8 @@ export function InvestigationThread() {
             setCurrentResponse(lastEx.response);
             setMessages(allMsgs);
             const trace = lastEx.response?.intelligence_trace || {};
-            const elapsed = trace.llm_latency ? (trace.llm_latency / 1e3).toFixed(1) : "2.1";
-            setLatency(parseFloat(elapsed));
+            const elapsed = trace.llm_latency ? (trace.llm_latency / 1e3).toFixed(1) : null;
+            setLatency(elapsed === null ? null : Number(elapsed));
             setIsLoading(false);
             setErrorMsg(null);
             return;
@@ -436,8 +373,8 @@ export function InvestigationThread() {
               const msgs = mapResponseToMessages(targetId, lastEx.response, lastEx.timestamp || Date.now(), true);
               setMessages(msgs);
               const trace = lastEx.response.intelligence_trace || {};
-              const elapsed = trace.llm_latency ? (trace.llm_latency / 1e3).toFixed(1) : "2.1";
-              setLatency(parseFloat(elapsed));
+              const elapsed = trace.llm_latency ? (trace.llm_latency / 1e3).toFixed(1) : null;
+              setLatency(elapsed === null ? null : Number(elapsed));
               setIsLoading(false);
               setErrorMsg(null);
               return;
@@ -519,23 +456,6 @@ export function InvestigationThread() {
     setIsLoading(false);
     setErrorMsg("Investigation thread not found. Please submit a question from the home screen.");
   };
-  const getInitialLoadingDetail = (text) => {
-    const q = (text || "").toLowerCase();
-    if (q.includes("telemetry") || q.includes("speed") || q.includes("throttle") || q.includes("brake") || q.includes("corner") || q.includes("sector")) {
-      return "Loading telemetry streams & sector timing...";
-    }
-    if (q.includes("strategy") || q.includes("pit") || q.includes("stint") || q.includes("tire") || q.includes("tyre") || q.includes("undercut")) {
-      return "Analyzing pit strategy & tyre degradation...";
-    }
-    if (q.includes("result") || q.includes("who won") || q.includes("position") || q.includes("podium") || q.includes("standings")) {
-      return "Retrieving official race results & classifications...";
-    }
-    if (q.includes("score") || q.includes("rate") || q.includes("performance")) {
-      return "Computing driver performance metrics...";
-    }
-    return "Searching knowledge base & race records...";
-  };
-
   const executeQuery = async (queryText, currentId, contextData = {}, isFollowUp = false) => {
     const startTime = Date.now();
     const activeId = currentId || id || generateId();
@@ -544,7 +464,7 @@ export function InvestigationThread() {
     setIsLoading(true);
     setErrorMsg(null);
     setLoadingStage("parsing");
-    setLoadingDetail(getInitialLoadingDetail(queryText));
+    setLoadingDetail("Waiting for the race engineer.");
     if (!isFollowUp) {
       setQuestionTitle(queryText);
     }

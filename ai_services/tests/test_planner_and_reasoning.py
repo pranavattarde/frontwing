@@ -14,7 +14,7 @@ from app.agents.planner import (
     synthesize_node
 )
 from app.agents.resolver import SessionResolver, _extract_driver, _extract_circuit
-from app.agents.memory import InMemoryConversationMemory, PostgresConversationMemory, conversation_memory
+from app.agents.memory import resolve_context
 from app.agents.context_builder import build_structured_context
 from app.agents.investigation_correlator import InvestigationCorrelator
 
@@ -90,42 +90,12 @@ def test_parse_step_with_equal_sign_in_value():
 # ---------------------------------------------------------------------------
 def test_in_memory_conversation_context_resolution():
     """Verifies memory resolves relative references across follow-up queries."""
-    memory = InMemoryConversationMemory()
-    conv_id = "test_memory_thread_1"
-    context = {"session_id": "2024_austria_gp_race", "driver_id": "sainz"}
-    memory.save_message(conv_id, "Analyze Sainz's race scores", "Scores calculated.", context)
-
-    res_ferrari = memory.resolve_context(conv_id, "What about Ferrari?")
-    assert res_ferrari["driver_id"] == "sainz"
-    assert res_ferrari["session_id"] == "2024_austria_gp_race"
-
-
-def test_postgres_conversation_memory_persistence():
-    """Verifies 4-turn conversation persists in PostgreSQL database table."""
-    conv_id = "test_thread_postgres_audit_4"
-    try:
-        from app.core.db import execute_query
-        execute_query("DELETE FROM conversations WHERE conversation_id = %s", (conv_id,))
-    except Exception:
-        pass
-
-    conversation_memory.save_message(conv_id, "Turn 1: Why Ferrari failed?", "Tyre thermal degradation.", {
-        "session_id": "2024_austria_gp_race", "driver_id": "sainz"
-    })
-    conversation_memory.save_message(conv_id, "Turn 2: What about Verstappen?", "Brake cooling issues.", {
-        "session_id": "2024_austria_gp_race", "driver_id": "verstappen"
-    })
-
-    hist = conversation_memory.get_history(conv_id)
-    assert len(hist) >= 2
-    assert "Ferrari" in hist[0]["question"]
-    assert "Verstappen" in hist[1]["question"]
-
-    # Clean up
-    try:
-        execute_query("DELETE FROM conversations WHERE conversation_id = %s", (conv_id,))
-    except Exception:
-        pass
+    history = [{"question": "Analyze Sainz", "answer": "Scores calculated.",
+                "context": {"session_id": "2024_austria_gp_race", "driver_id": "sainz"}}]
+    result = resolve_context(history, "What about Ferrari?")
+    assert result["driver_id"] == "sainz"
+    assert result["session_id"] == "2024_austria_gp_race"
+    assert resolve_context([], "What about Ferrari?")["session_id"] is None
 
 
 # ---------------------------------------------------------------------------

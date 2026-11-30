@@ -535,7 +535,6 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     
     from datetime import datetime, timezone
     plan_start_utc = datetime.now(timezone.utc).isoformat()
-    logger.info(f"[PLANNER_START] UTC: {plan_start_utc} | Question: \"{question}\"")
         
     # STAGE 1-6 NLP SEMANTIC PARSER INTEGRATION
     from app.agents.nlp_parser import parse_semantic_query
@@ -588,7 +587,6 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     conf = adaptive_plan["confidence"]
     tools = adaptive_plan["tools"]
     
-    logger.info(f"[Chief Race Engineer] Generating structured plan for question: '{question}' | Classified Intent: '{intent_norm}' | Metric: '{semantic_contract.get('requested_metric')}'")
 
 
     

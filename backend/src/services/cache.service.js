@@ -4,14 +4,21 @@ const crypto = require('crypto');
 class CacheService {
   static DEFAULT_TTL = 86400; // 24 hours in seconds
 
-  static generateCacheKey(question, session) {
-    const cleanQuestion = question.trim().toLowerCase();
-    const cleanSession = (session || 'global').trim().toLowerCase();
-    const hash = crypto
-      .createHash('sha256')
-      .update(`${cleanSession}:${cleanQuestion}`)
-      .digest('hex');
-    return `cache:investigation:${hash}`;
+  static async revision(session) {
+    if (!redisClient.isReady) return null;
+    try {
+      return await redisClient.get('revision:' + session) || '0';
+    } catch {
+      return null;
+    }
+  }
+
+  static async key(workspace, owner, payload) {
+    if (!payload.session_id || payload.history.length) return null;
+    const revision = await this.revision(payload.session_id);
+    if (revision === null) return null;
+    const digest = crypto.createHash('sha256').update(JSON.stringify([workspace, owner, revision, payload])).digest('hex');
+    return 'answer:v2:' + digest;
   }
 
   static isErrorResponse(response) {
@@ -33,114 +40,23 @@ class CacheService {
     return false;
   }
 
-  static async getCachedResponse(question, session) {
-    if (!redisClient.isOpen) {
-      return null;
-    }
-
+  static async get(key) {
+    if (!key || !redisClient.isReady) return null;
     try {
-      const key = this.generateCacheKey(question, session);
-      const cached = await redisClient.get(key);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (this.isErrorResponse(parsed)) {
-          console.log(`[Cache Invalidation] Purging cached error response for question: "${question.substring(0, 50)}..."`);
-          await redisClient.del(key);
-          return null;
-        }
-        console.log(`[Cache Hit] Serving cached response for question: "${question.substring(0, 50)}..."`);
-        return {
-          ...parsed,
-          _cached: true,
-        };
-      }
-    } catch (err) {
-      console.warn('[Cache Warning] Failed to read from Redis:', err.message);
-    }
-    return null;
+      const value = await redisClient.get(key);
+      return value ? JSON.parse(value) : null;
+    } catch { return null; }
   }
 
-  static async setCachedResponse(
-    question,
-    response,
-    session,
-    ttl = CacheService.DEFAULT_TTL
-  ) {
-    if (!redisClient.isOpen) {
-      return;
-    }
-
-    if (this.isErrorResponse(response)) {
-      console.warn(`[Cache Warning] Refusing to cache error response for question: "${question.substring(0, 50)}..."`);
-      return;
-    }
-
-    try {
-      const key = this.generateCacheKey(question, session);
-      await redisClient.set(key, JSON.stringify(response), {
-        EX: ttl,
-      });
-      console.log(`[Cache Set] Cached response for question: "${question.substring(0, 50)}..." (TTL: ${ttl}s)`);
-
-      // Index cache key by session to enable targeted invalidation on re-ingestion
-      if (session && session !== 'global') {
-        const cleanSession = session.trim().toLowerCase();
-        await redisClient.sAdd(`cache:session_keys:${cleanSession}`, key);
-        await redisClient.expire(`cache:session_keys:${cleanSession}`, ttl);
-      }
-    } catch (err) {
-      console.warn('[Cache Warning] Failed to set Redis cache:', err.message);
-    }
+  static async set(key, data) {
+    if (!key || !redisClient.isReady || this.isErrorResponse(data)) return;
+    try { await redisClient.setEx(key, this.DEFAULT_TTL, JSON.stringify(data)); }
+    catch { /* The database remains authoritative. */ }
   }
 
-  static async invalidateSessionCache(sessionId) {
-    if (!redisClient.isOpen || !sessionId) {
-      return 0;
-    }
-    try {
-      const cleanSession = sessionId.trim().toLowerCase();
-      const sessionKeys = await redisClient.sMembers(`cache:session_keys:${cleanSession}`);
-      let count = 0;
-      if (sessionKeys && sessionKeys.length > 0) {
-        await redisClient.del(sessionKeys);
-        await redisClient.del(`cache:session_keys:${cleanSession}`);
-        count += sessionKeys.length;
-      }
-      // Invalidate Ghost Battle cached roster and telemetry data for this session
-      const ghostBattleKeys = await redisClient.keys(`*ghost_battle*${cleanSession}*`);
-      if (ghostBattleKeys && ghostBattleKeys.length > 0) {
-        await redisClient.del(ghostBattleKeys);
-        count += ghostBattleKeys.length;
-      }
-      console.log(`[Cache Invalidation] Purged ${count} cached items for session "${cleanSession}".`);
-      return count;
-    } catch (err) {
-      console.warn(`[Cache Warning] Failed to invalidate cache for session ${sessionId}:`, err.message);
-      return 0;
-    }
-  }
-
-  static async clearInvestigationCache() {
-    if (!redisClient.isOpen) {
-      return;
-    }
-    try {
-      const keys = await redisClient.keys('cache:investigation:*');
-      if (keys && keys.length > 0) {
-        await redisClient.del(keys);
-        console.log(`[Cache Invalidation] Flushed ${keys.length} investigation cache keys.`);
-      }
-      const sessionIndexKeys = await redisClient.keys('cache:session_keys:*');
-      if (sessionIndexKeys && sessionIndexKeys.length > 0) {
-        await redisClient.del(sessionIndexKeys);
-      }
-    } catch (err) {
-      console.warn('[Cache Warning] Failed to clear investigation cache:', err.message);
-    }
+  static async invalidateSessionCache(session) {
+    if (session && redisClient.isReady) await redisClient.incr('revision:' + session);
   }
 }
 
-module.exports = {
-  CacheService
-};
-
+module.exports = { CacheService };

@@ -23,7 +23,7 @@ from app.scoring.aggregator import calculate_race_scores
 from app.simulation.simulation_engine import run_strategy_simulation
 from app.agents.planner import run_ai_race_engineer
 from app.agents.strategy_planner import run_strategy_planner
-from app.agents.memory import conversation_memory
+from app.agents.memory import resolve_context
 from app.core.logger import logger
 
 is_production = os.getenv("ENVIRONMENT", "").lower() == "production" or os.getenv("NODE_ENV", "").lower() == "production"
@@ -164,6 +164,7 @@ class QueryRequest(BaseModel):
     session_id: Optional[str] = None
     driver_id: Optional[str] = None
     conversation_id: Optional[str] = None
+    history: Optional[List[Dict[str, Any]]] = None
     grand_prix: Optional[str] = None
     season: Optional[int] = None
     drivers: Optional[List[str]] = None
@@ -177,24 +178,18 @@ def engineer_query(req: QueryRequest):
     logger.info(
         f"\n======================================================\n"
         f"[REQUEST_RECEIVED] UTC: {req_start_utc}\n"
-        f"Question: \"{req.question}\"\n"
         f"Caller Session ID: {req.session_id} | Caller Driver ID: {req.driver_id} | Grand Prix: {req.grand_prix} | Drivers: {req.drivers} | Conversation ID: {req.conversation_id}\n"
         f"======================================================"
     )
     try:
         session_id = req.session_id
         driver_id = req.driver_id
-        history = []
-        
-        # Load and resolve memory context if conversation_id is supplied
-        if req.conversation_id:
-            resolved = conversation_memory.resolve_context(req.conversation_id, req.question)
-            if not session_id:
-                session_id = resolved.get("session_id")
-            if not driver_id:
-                driver_id = resolved.get("driver_id")
-            history = conversation_memory.get_history(req.conversation_id)
-            
+        history = req.history or []
+        if history:
+            resolved = resolve_context(history, req.question)
+            session_id = session_id or resolved.get("session_id")
+            driver_id = driver_id or resolved.get("driver_id")
+
         # Build composite context object
         req_context = req.context or {}
         if req.grand_prix and "grand_prix" not in req_context:
@@ -217,28 +212,13 @@ def engineer_query(req: QueryRequest):
             context=req_context
         )
         
-        # Save output exchange back to memory if conversation_id is supplied
-        if req.conversation_id:
-            context = {
-                "session_id": session_id or (response.get("evidence") or {}).get("session_id"),
-                "driver_id": driver_id or (response.get("evidence") or {}).get("driver_id")
-            }
-            conversation_memory.save_message(
-                req.conversation_id,
-                req.question,
-                response.get("final_answer", ""),
-                context=context
-            )
-            
         total_duration_ms = int((time.time() - req_start_time) * 1000)
         req_end_utc = datetime.now(timezone.utc).isoformat()
         logger.info(
             f"\n======================================================\n"
             f"[RESPONSE_SENT] UTC: {req_end_utc}\n"
-            f"Question: \"{req.question}\"\n"
             f"Total End-to-End Latency: {total_duration_ms}ms\n"
             f"Tools Used: {response.get('tools_used', [])}\n"
-            f"Final Answer Preview: {str(response.get('final_answer', ''))[:100]}...\n"
             f"======================================================"
         )
         return response
@@ -288,6 +268,7 @@ class StrategyQueryRequest(BaseModel):
     grand_prix: Optional[str] = None
     season: Optional[int] = None
     conversation_id: Optional[str] = None
+    history: Optional[List[Dict[str, Any]]] = None
     context: Optional[Dict[str, Any]] = None
 
 
@@ -299,7 +280,6 @@ def strategy_query(req: StrategyQueryRequest):
     logger.info(
         f"\n======================================================\n"
         f"[STRATEGY_REQUEST_RECEIVED] UTC: {req_start_utc}\n"
-        f"Question: \"{req.question}\"\n"
         f"Caller Session ID: {req.session_id} | Caller Driver ID: {req.driver_id} | Grand Prix: {req.grand_prix} | Season: {req.season} | Conv: {req.conversation_id}\n"
         f"======================================================"
     )
@@ -319,6 +299,7 @@ def strategy_query(req: StrategyQueryRequest):
             session_id=req.session_id,
             driver_id=req.driver_id,
             conversation_id=req.conversation_id,
+            history=req.history,
             context=req_context
         )
         total_duration_ms = int((time.time() - req_start_time) * 1000)
@@ -326,7 +307,6 @@ def strategy_query(req: StrategyQueryRequest):
         logger.info(
             f"\n======================================================\n"
             f"[STRATEGY_RESPONSE_SENT] UTC: {req_end_utc}\n"
-            f"Question: \"{req.question}\"\n"
             f"Total Strategy Latency: {total_duration_ms}ms\n"
             f"Query Type: {response.get('query_type')}\n"
             f"======================================================"

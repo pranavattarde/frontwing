@@ -901,6 +901,7 @@ def run_strategy_planner(
     session_id: Optional[str] = None,
     driver_id: Optional[str] = None,
     conversation_id: Optional[str] = None,
+    history: Optional[list] = None,
     context: Optional[dict] = None
 ) -> Dict[str, Any]:
     """
@@ -909,28 +910,16 @@ def run_strategy_planner(
     Supports multi-turn conversation memory via conversation_id.
     """
     start_time = time.time()
-    logger.info(f"[StrategyPlanner] Received query: \"{question}\" (session: {session_id}, driver: {driver_id}, conv: {conversation_id})")
 
     ctx = dict(context or {})
 
-    # Multi-turn memory resolution
-    if conversation_id:
-        try:
-            from app.agents.memory import conversation_memory
-            history = conversation_memory.get_history(conversation_id)
-            if history:
-                logger.info(f"[StrategyPlanner] Recovered {len(history)} previous turn(s) for conversation '{conversation_id}'")
-                for past_turn in reversed(history):
-                    p_ctx = past_turn.get("context", {})
-                    if not driver_id and p_ctx.get("driver_id"):
-                        driver_id = p_ctx["driver_id"]
-                    if not session_id and p_ctx.get("session_id"):
-                        session_id = p_ctx["session_id"]
-                    for k in ("grand_prix", "season", "driver_name", "driver_id", "session_id"):
-                        if k in p_ctx and k not in ctx:
-                            ctx[k] = p_ctx[k]
-        except Exception as mem_err:
-            logger.warning(f"[StrategyPlanner] Error retrieving conversation history: {mem_err}")
+    for turn in reversed(history or []):
+        previous = turn.get("context") or {}
+        driver_id = driver_id or previous.get("driver_id")
+        session_id = session_id or previous.get("session_id")
+        for key in ("grand_prix", "season", "driver_name", "driver_id", "session_id"):
+            if previous.get(key) is not None:
+                ctx.setdefault(key, previous[key])
 
     # 0. Fast-path check for unmodeled physical variables in what-if scenarios
     query_type = classify_strategy_query(question)
@@ -967,27 +956,6 @@ def run_strategy_planner(
                 "conversation_id": conversation_id,
                 "latency_ms": int((time.time() - start_time) * 1000)
             }
-            if conversation_id:
-                try:
-                    from app.agents.memory import conversation_memory
-                    u_id = ctx.get("user_id")
-                    conversation_memory.save_message(
-                        conversation_id=conversation_id,
-                        question=question,
-                        answer=res.get("executive_summary") or "",
-                        context={
-                            "session_id": session_id,
-                            "driver_id": driver_id,
-                            "driver_name": ctx.get("driver_name"),
-                            "grand_prix": ctx.get("grand_prix"),
-                            "season": ctx.get("season"),
-                            "query_type": "strategy_whatif",
-                            "user_id": u_id
-                        },
-                        user_id=u_id
-                    )
-                except Exception:
-                    pass
             return res
 
     # 1. Resolve Driver (with context fallback for pronouns like 'he' / 'his')
@@ -1040,28 +1008,5 @@ def run_strategy_planner(
     res["latency_ms"] = int((time.time() - start_time) * 1000)
     res["status"] = "success"
     res["conversation_id"] = conversation_id
-
-    # Persist turn into conversation memory
-    if conversation_id:
-        try:
-            from app.agents.memory import conversation_memory
-            u_id = ctx.get("user_id")
-            conversation_memory.save_message(
-                conversation_id=conversation_id,
-                question=question,
-                answer=res.get("executive_summary") or "",
-                context={
-                    "session_id": res.get("session_id"),
-                    "driver_id": res.get("driver_id"),
-                    "driver_name": res.get("driver_name"),
-                    "grand_prix": res.get("grand_prix"),
-                    "season": res.get("season"),
-                    "query_type": res.get("query_type"),
-                    "user_id": u_id
-                },
-                user_id=u_id
-            )
-        except Exception as save_err:
-            logger.warning(f"[StrategyPlanner] Error saving message to conversation memory: {save_err}")
 
     return res

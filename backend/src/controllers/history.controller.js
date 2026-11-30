@@ -12,6 +12,9 @@ class HistoryController {
 
       const limit = req.query.limit ? parseInt(req.query.limit, 10) : 50;
       const offset = req.query.offset ? parseInt(req.query.offset, 10) : 0;
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100 || !Number.isSafeInteger(offset) || offset < 0) {
+        return res.status(400).json({ error: 'Invalid pagination' });
+      }
       const session = req.query.session ? req.query.session : undefined;
       const search = req.query.search ? req.query.search : undefined;
       const groupId = req.query.group_id ? req.query.group_id : undefined;
@@ -22,6 +25,9 @@ class HistoryController {
         session,
         search,
         group_id: groupId,
+        recent: req.query.sort === 'recent',
+        preview: req.query.preview === 'true',
+        saved: req.path.endsWith('/bookmarks'),
       });
 
       return res.json(result);
@@ -125,7 +131,8 @@ class HistoryController {
         return res.status(400).json({ error: 'Valid investigation UUID is required' });
       }
 
-      const result = await HistoryService.toggleSaveInvestigation(userId, id);
+      const result = await HistoryService.toggleSaveInvestigation(userId, id, req.method === 'PUT' ? true : req.method === 'DELETE' ? false : undefined);
+      if (!result) return res.status(404).json({error: 'Investigation not found'});
       return res.json(result);
     } catch (err) {
       console.error('[HistoryController.toggleSave] Error:', err.message, err.stack);

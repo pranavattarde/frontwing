@@ -14,6 +14,7 @@ class HeroController {
   static async refresh(req, res) {
     try {
       const data = await HeroService.refreshHero();
+      if (!data.event_name || data.refresh_status === 'stale') return res.status(503).json({status:'stale', data});
       return res.json({ status: 'refreshed', data });
     } catch (err) {
       console.error('[HeroController] Failed to refresh hero data:', err.message, err.stack);
