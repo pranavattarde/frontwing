@@ -195,11 +195,14 @@ jobs:
 
       - name: Exercise archive edits through a browser and the real gateway
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/frontwing
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/frontwing_browser
+          PGPASSWORD: postgres
           JWT_SECRET: ci_test_jwt_secret_key_32_characters_long_min
           REDIS_URL: redis://localhost:6379/0
           VITE_API_URL: http://127.0.0.1:5000/api
         run: |
+          createdb -h localhost -U postgres frontwing_browser
+          node backend/src/config/migrate.js
           npm ci --prefix frontend
           python -m pip install playwright==1.55.0
           python -m playwright install --with-deps chromium
