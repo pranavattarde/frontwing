@@ -76,7 +76,7 @@ class EditorialService {
       const res = await pool.query(
         "SELECT id,category,title,summary,source_outlet,source_url,published_at,last_updated FROM editorial_content ORDER BY published_at DESC LIMIT 10"
       );
-      if (res.rows.length >= 2) {
+      if (res.rows.length) {
         const featured = res.rows
           .filter(r => r.category === 'featured_debrief')
           .slice(0, 2)
@@ -112,8 +112,7 @@ class EditorialService {
       console.warn('[EditorialService] DB lookup note:', dbErr.message);
     }
 
-    // 3. Trigger refresh on-demand
-    return await this.refreshEditorial();
+    return null;
   }
 
   /**

@@ -4,6 +4,7 @@ class HeroController {
   static async getCurrent(req, res) {
     try {
       const data = await HeroService.getCurrentHero();
+      if (!data) return res.status(503).json({ status: 'unavailable' });
       return res.json(data);
     } catch (err) {
       console.error('[HeroController] Failed to get hero data:', err.message);

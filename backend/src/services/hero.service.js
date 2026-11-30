@@ -22,6 +22,7 @@ class HeroService {
    * Retrieve current live hero data
    */
   static async getCurrentHero() {
+    let staleSnapshot = null;
     // 1. Try Redis Cache (only if fresh within 12 hours)
     try {
       if (redisClient.isOpen) {
@@ -33,7 +34,7 @@ class HeroService {
           if (ageHours < 12) {
             return publicSnapshot(parsed);
           }
-          console.log(`[HeroService] Redis cache is stale (${ageHours.toFixed(1)}h old), fetching fresh content...`);
+          staleSnapshot = publicSnapshot(parsed);
         }
       }
     } catch (err) {
@@ -83,8 +84,7 @@ class HeroService {
       console.warn('[HeroService] DB lookup warning:', dbErr.message);
     }
 
-    // 3. Fallback: Trigger refresh on-demand
-    return await this.refreshHero();
+    return staleSnapshot;
   }
 
   /**

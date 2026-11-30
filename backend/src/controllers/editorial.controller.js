@@ -4,6 +4,7 @@ class EditorialController {
   static async getCurrent(req, res) {
     try {
       const data = await EditorialService.getCurrentEditorial();
+      if (!data) return res.status(503).json({ status: 'unavailable' });
       return res.json(data);
     } catch (err) {
       console.error('[EditorialController] Failed to get editorial data:', err.message);
