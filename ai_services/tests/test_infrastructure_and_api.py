@@ -74,11 +74,28 @@ def test_async_backfill_deduplication():
     from uuid import uuid4
     key = "test_" + str(uuid4())
     try:
-        first = start_async_backfill(key, ["norris"])
-        second = start_async_backfill(key, ["hamilton"])
+        first = start_async_backfill(key, ["norris"], [("norris", 12)])
+        second = start_async_backfill(key, ["hamilton"], [("hamilton", 8)])
         assert first["session_id"] == second["session_id"] == key
-        rows = execute_query("SELECT required_drivers FROM telemetry_jobs WHERE session_id=%s", (key,), fetch=True)
+        rows = execute_query("SELECT required_drivers,required_samples FROM telemetry_jobs WHERE session_id=%s", (key,), fetch=True)
         assert len(rows) == 1
+        assert set(rows[0]["required_samples"]) == {"norris:12", "hamilton:8"}
         assert set(rows[0]["required_drivers"]) == {"hamilton", "norris"}
     finally:
         execute_query("DELETE FROM telemetry_jobs WHERE session_id=%s", (key,))
+
+
+def test_new_trace_only_publishes_measured_channels(tmp_path, monkeypatch):
+    import json
+    import pandas as pd
+    from app.ingestion import fastf1_collector as collector
+    measured = []
+    monkeypatch.setattr(collector, "execute_query", lambda sql, args: measured.append(args))
+    instance = object.__new__(collector.FastF1Collector)
+    instance.cache_dir = str(tmp_path)
+    (tmp_path / "telemetry").mkdir()
+    samples = pd.DataFrame({"Distance": [10, 20], "Speed": [200, 170], "Brake": [None, False]})
+    instance._downsample_and_save_telemetry("session", "driver", 5, samples)
+    points = json.loads(measured[0][-2])
+    assert points == [{"distanceM": 10, "speed": 200}, {"distanceM": 20, "speed": 170, "brake": False}]
+    assert set(measured[0][-1]) == {"distanceM", "speed", "brake"}

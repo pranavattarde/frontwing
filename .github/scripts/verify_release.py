@@ -38,6 +38,10 @@ def verify():
     ready = get(GATEWAY + "/ready")
     if ready.get("status") != "healthy" or not matches(ready.get("release"), "backend"):
         raise ValueError("Gateway release pending")
+    artifact_tree = subprocess.check_output(["git", "rev-parse", "HEAD:ai_services/cache/telemetry"], cwd=ROOT, text=True).strip()
+    hosted_cache = get("https://huggingface.co/api/spaces/pranav722/frontwing-ai-services/tree/main/cache")
+    if not any(entry["path"] == "cache/telemetry" and entry["oid"] == artifact_tree for entry in hosted_cache):
+        raise ValueError("AI telemetry bundle revision pending")
     if get(AI + "/ready").get("revision") != source_revision():
         raise ValueError("AI service release pending")
 

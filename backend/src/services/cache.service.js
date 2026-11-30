@@ -1,5 +1,6 @@
 const { redisClient } = require('../config/redis');
 const crypto = require('crypto');
+const bundled = require('../../database/telemetry-manifest.json');
 const { pool } = require('../config/db');
 
 class CacheService {
@@ -9,7 +10,7 @@ class CacheService {
     if (!redisClient.isReady) return null;
     try {
       const { rows } = await pool.query("SELECT data_revision FROM sessions WHERE id=$1", [session]);
-      return (rows[0]?.data_revision || 0) + ":" + (await redisClient.get("revision:" + session) || "0");
+      return (bundled[session]?.sha256 || 'unbundled') + ":" + (rows[0]?.data_revision || 0) + ":" + (await redisClient.get("revision:" + session) || "0");
     } catch {
       return null;
     }

@@ -313,7 +313,7 @@ export function InvestigationThread() {
       title: `Step ${idx + 1}: ${cleanToolName}`,
       description: `Dispatched ${cleanToolName} with parameters: ${rawParams || "Default"}. Analyzed timing metrics and strategist inputs.`,
       dataReference: `Chief Race Engineer execution plan`,
-      confidence: lastResponse?.confidence || 87
+      confidence: lastResponse?.confidence
     };
   });
   const defaultReasoningSteps = [
@@ -321,7 +321,7 @@ export function InvestigationThread() {
       title: "Executing Race Engineer Plan",
       description: lastResponse?.final_answer?.slice(0, 150) || "Analyzing race data...",
       dataReference: "Chief Race Engineer execution plan",
-      confidence: lastResponse?.confidence || 80
+      confidence: lastResponse?.confidence
     }
   ];
   const activeReasoningSteps = reasoningSteps.length > 0 ? reasoningSteps : defaultReasoningSteps;
@@ -783,7 +783,7 @@ export function InvestigationThread() {
       return <VerdictBlock
         key={msg.id}
         verdict={msg.content}
-        confidence={lastResponse?.confidence || 87}
+        confidence={lastResponse?.confidence}
         className="animate-slide-up"
       />;
     }

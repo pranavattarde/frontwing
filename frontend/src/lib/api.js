@@ -2,10 +2,22 @@ import { beginTurn, finishTurn, clearPendingTurns, pendingTurn, restoreTurn } fr
 
 async function sessionFetch(url, options = {}) {
   const authorization = options.headers?.Authorization;
+  const ensureSameAccount = () => {
+    if (authorization && authorization !== "Bearer " + localStorage.getItem("frontwing_token")) {
+      throw new DOMException("Account changed", "AbortError");
+    }
+  };
   const response = await fetch(url, options);
-  if (authorization && "Bearer " + localStorage.getItem("frontwing_token") !== authorization)
-    throw new DOMException("Account changed", "AbortError");
-  return response;
+  ensureSameAccount();
+  return {
+    ok: response.ok,
+    status: response.status,
+    async json() {
+      const data = await response.json();
+      ensureSameAccount();
+      return data;
+    }
+  };
 }
 
 export const getBackendUrl = () => (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "").replace(/\/api$/, "") + "/api";

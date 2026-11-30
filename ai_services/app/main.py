@@ -26,6 +26,7 @@ from app.agents.planner import run_ai_race_engineer
 from app.agents.strategy_planner import run_strategy_planner
 from app.agents.memory import resolve_context
 from app.core.logger import logger
+from app.core.usage import summary
 
 is_production = os.getenv("ENVIRONMENT", "").lower() == "production" or os.getenv("NODE_ENV", "").lower() == "production"
 
@@ -74,7 +75,7 @@ def startup_event():
 def readiness():
     from app.core.db import execute_query
     try:
-        execute_query("SELECT session_id FROM telemetry_jobs LIMIT 0", fetch=True)
+        execute_query("SELECT t.session_id,t.required_samples,s.data_revision,g.singleton FROM telemetry_jobs t, sessions s, gateway_identity g LIMIT 0", fetch=True)
         from app.core.release import source_revision
         return {"ready": True, "revision": source_revision()}
     except Exception:
@@ -154,10 +155,14 @@ def load_session(req: SessionLoadRequest):
         from app.ingestion.fastf1_collector import FastF1Collector
         collector = FastF1Collector()
         result = collector.load_session(req.year, req.gp, req.session)
+        if result.get("status") == "error":
+            raise HTTPException(status_code=422, detail="Requested session data is unavailable")
         return result
-    except Exception as e:
-        logger.error(f"Error loading session: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.error("Session load unavailable: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Session storage or upstream service unavailable") from exc
 
 class QueryRequest(BaseModel):
     question: str
@@ -221,7 +226,7 @@ def engineer_query(req: QueryRequest):
             f"Tools Used: {response.get('tools_used', [])}\n"
             f"======================================================"
         )
-        return response
+        return {**response, "provider_usage": summary()}
     except Exception as e:
         total_duration_ms = int((time.time() - req_start_time) * 1000)
         req_end_utc = datetime.now(timezone.utc).isoformat()
@@ -298,7 +303,7 @@ def strategy_query(req: StrategyQueryRequest):
             f"Query Type: {response.get('query_type')}\n"
             f"======================================================"
         )
-        return response
+        return {**response, "provider_usage": summary()}
     except Exception as e:
         total_duration_ms = int((time.time() - req_start_time) * 1000)
         req_end_utc = datetime.now(timezone.utc).isoformat()

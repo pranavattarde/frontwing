@@ -11,8 +11,6 @@ services:
       POSTGRES_DB: frontwing
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database/migrations:/docker-entrypoint-initdb.d:ro
-      - ./database/seeds/race_fixture.sql:/docker-entrypoint-initdb.d/99_race_fixture.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d frontwing"]
       interval: 5s
@@ -21,6 +19,28 @@ services:
       start_period: 20s
     networks:
       - frontwing-network
+
+  migrate:
+    build: ./backend
+    command: ["node", "src/config/migrate.js"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/frontwing
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [frontwing-network]
+
+  seed:
+    image: postgres:17-alpine
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "postgres", "-d", "frontwing", "-f", "/seeds/seed_if_empty.sql"]
+    environment:
+      PGPASSWORD: postgres
+    volumes:
+      - ./database/seeds:/seeds:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [frontwing-network]
 
   redis:
     image: redis:7-alpine
@@ -61,8 +81,8 @@ services:
     volumes:
       - fastf1_cache:/app/cache
     depends_on:
-      postgres:
-        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     healthcheck:
@@ -94,8 +114,8 @@ services:
       LOG_LEVEL: info
       ALLOWED_ORIGINS: http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1,http://127.0.0.1:80,http://127.0.0.1:5173
     depends_on:
-      postgres:
-        condition: service_healthy
+      seed:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
     healthcheck:

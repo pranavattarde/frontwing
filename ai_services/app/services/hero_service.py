@@ -13,6 +13,7 @@ import pathlib
 import datetime
 import zoneinfo
 import pandas as pd
+from app.services.published_results import published_classification
 import psycopg2
 from psycopg2.extras import Json
 
@@ -273,25 +274,7 @@ def race_classification(session):
             "winner": finishers[0], "podium": finishers[:3], "top_finishers": finishers, "fastest_lap": fastest}
 
 
-def fetch_and_save_hero_schedule():
-    import fastf1
-    if CACHE_DIR.exists():
-        try:
-            fastf1.Cache.enable_cache(CACHE_DIR)
-        except Exception:
-            pass
-
-    now_utc = datetime.datetime.now(datetime.timezone.utc)
-    ist_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
-    
-    current_year = now_utc.year
-    try:
-        schedule = fastf1.get_event_schedule(current_year)
-    except Exception as e:
-        print(f"[HeroService] Warning: Could not fetch {current_year} schedule ({e}), trying previous year...")
-        current_year = current_year - 1
-        schedule = fastf1.get_event_schedule(current_year)
-        
+def select_weekend(schedule, now_utc, classification_for):
     valid_events = schedule[schedule["EventDate"].notna()].copy()
     if len(valid_events) == 0:
         raise RuntimeError("No valid FastF1 events found.")
@@ -305,9 +288,7 @@ def fetch_and_save_hero_schedule():
     current_event = None
     for _, candidate in started.iloc[::-1].iterrows():
         try:
-            race = fastf1.get_session(current_year, int(candidate["RoundNumber"]), "R")
-            race.load(telemetry=False, laps=True, weather=False, messages=False)
-            extracted_results = race_classification(race)
+            extracted_results = classification_for(int(candidate["RoundNumber"]))
         except Exception:
             extracted_results = None
         if extracted_results:
@@ -325,6 +306,42 @@ def fetch_and_save_hero_schedule():
         hero_event, timing_status = started.iloc[-1], "SEASON_COMPLETED" if last_event is not None and last_event.name == started.index[-1] else "AWAITING_CLASSIFICATION"
     else:
         raise RuntimeError("No scheduled race weekend is available")
+
+    return hero_event, timing_status, last_event, extracted_results
+
+
+def fetch_and_save_hero_schedule():
+    import fastf1
+    if CACHE_DIR.exists():
+        try:
+            fastf1.Cache.enable_cache(CACHE_DIR)
+        except Exception:
+            pass
+
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    ist_tz = zoneinfo.ZoneInfo("Asia/Kolkata")
+
+    current_year = now_utc.year
+    try:
+        schedule = fastf1.get_event_schedule(current_year)
+    except Exception as e:
+        print(f"[HeroService] Warning: Could not fetch {current_year} schedule ({e}), trying previous year...")
+        current_year = current_year - 1
+        schedule = fastf1.get_event_schedule(current_year)
+
+    def classification_for(round_number):
+        event = schedule.loc[schedule["RoundNumber"] == round_number].iloc[0]
+        try:
+            recorded = published_classification(current_year, round_number, event["EventDate"].strftime("%Y-%m-%d"))
+            if recorded:
+                return recorded
+        except (ValueError, KeyError, OSError):
+            pass
+        race = fastf1.get_session(current_year, round_number, "R")
+        race.load(telemetry=False, laps=True, weather=False, messages=False)
+        return race_classification(race)
+
+    hero_event, timing_status, last_event, extracted_results = select_weekend(schedule, now_utc, classification_for)
 
     hero_event_name = str(hero_event.get("EventName") or "Grand Prix")
     hero_official_name = str(hero_event.get("OfficialEventName") or hero_event_name)
@@ -422,6 +439,8 @@ def fetch_and_save_hero_schedule():
             "has_telemetry": last_has_telem,
             "track_geometry": last_geom,
             "timing_note": extracted_results["timing_note"],
+            "source": extracted_results.get("source", "FastF1"),
+            "source_url": extracted_results.get("source_url"),
             "winner": extracted_results["winner"],
             "fastest_lap": extracted_results["fastest_lap"],
             "podium": extracted_results["podium"],

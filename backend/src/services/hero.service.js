@@ -134,7 +134,7 @@ class HeroService {
 
     if (fs.existsSync(pythonExe) && fs.existsSync(scriptPath)) {
       return new Promise((resolve) => {
-        execFile(pythonExe, [scriptPath], { cwd: projectRoot, timeout: 60000 }, async (error, stdout) => {
+        execFile(pythonExe, ['-m', 'app.services.hero_service'], { cwd: path.join(projectRoot, 'ai_services'), timeout: 60000 }, async (error, stdout) => {
           if (error) {
             console.warn('[HeroService] Local Python execution note:', error.message);
           } else {

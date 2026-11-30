@@ -5,7 +5,7 @@ from threading import Lock
 import redis
 from psycopg2.extensions import TRANSACTION_STATUS_INERROR
 from psycopg2 import DatabaseError
-from psycopg2.extras import RealDictCursor
+from psycopg2.extras import RealDictCursor, execute_values
 from psycopg2.pool import ThreadedConnectionPool
 
 from app.core.config import settings
@@ -48,6 +48,11 @@ def execute_query(query: str, params=None, fetch: bool = False):
     with transaction() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
         cur.execute(query, params)
         return cur.fetchall() if fetch else None
+
+def write_rows(query, rows):
+    with transaction() as conn, conn.cursor() as cursor:
+        execute_values(cursor, query, rows, page_size=100)
+
 
 redis_pool = redis.ConnectionPool.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
 redis_client = redis.Redis(connection_pool=redis_pool)

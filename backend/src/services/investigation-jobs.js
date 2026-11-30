@@ -16,11 +16,11 @@ async function enqueue(workspace, owner, input, id) {
 }
 
 async function savedTurn(owner, id) {
-  const { rows } = await pool.query(`SELECT i.id,c.conversation_id,c.response FROM conversations c
+  const { rows } = await pool.query(`SELECT i.id,c.conversation_id,c.response,c.context->>'cached' AS cached FROM conversations c
     JOIN investigations i ON i.user_id=c.user_id AND (i.conversation_id=c.conversation_id OR i.id::text=c.conversation_id)
     WHERE c.user_id=$1 AND c.request_id=$2 LIMIT 1`, [owner, id]);
   const turn = rows[0];
-  return turn ? { ...turn.response, id: turn.id, conversation_id: turn.conversation_id, persistence: 'saved' } : null;
+  return turn ? { ...turn.response, cached: turn.cached === 'true', id: turn.id, conversation_id: turn.conversation_id, persistence: 'saved' } : null;
 }
 
 async function currentJob(req, res, next) {
@@ -69,6 +69,7 @@ async function runOne(investigate) {
   let message = null;
   let prerequisite = null;
   let delay = 5;
+  let report = null;
   try {
     const deadline = job.created_at.getTime() + 15 * 60 * 1000;
     const remaining = deadline - Date.now();
@@ -79,10 +80,12 @@ async function runOne(investigate) {
       if (status === 'failed') throw Object.assign(new Error(), { status: 422 });
       if (['running', 'queued'].includes(status)) prerequisite = job.prerequisite;
     }
-    if (!prerequisite && !(await savedTurn(job.user_id, job.id))) {
+    report = await savedTurn(job.user_id, job.id);
+    if (!prerequisite && !report) {
       const result = await investigate(job.workspace, job.user_id, job.request, job.id, {
         timeoutMs: Math.min(120000, remaining), lease
       });
+      report = result;
       if (['backfilling','in_progress','backfill_in_progress'].includes(result.status)) {
         prerequisite = result.session_id || result.job?.session_id;
         if (!prerequisite) throw Object.assign(new Error(), { status: 422 });
@@ -95,8 +98,9 @@ async function runOne(investigate) {
     message = retry ? null : (error.status === 408 ? 'Investigation deadline reached' : 'Investigation could not be completed');
   }
   await pool.query(`UPDATE investigation_jobs SET state=$3,error=$4,prerequisite=$5,
-    next_run=now()+make_interval(secs=>$6),lease=NULL,lease_until=NULL,updated_at=now()
-    WHERE id=$1 AND lease=$2`, [job.id, lease, state, message, prerequisite, delay]);
+    answer_cached=$7,provider_cost_usd=$8,next_run=now()+make_interval(secs=>$6),lease=NULL,lease_until=NULL,updated_at=now()
+    WHERE id=$1 AND lease=$2`, [job.id, lease, state, message, prerequisite, delay,
+    report?.cached ?? null, report?.provider_usage?.estimated_cost_usd ?? null]);
   console.info(JSON.stringify({ event: 'investigation_job', trace_id: job.trace_id, state, attempts: job.attempts,
     elapsed_ms: Date.now()-job.created_at.getTime() }));
   return true;

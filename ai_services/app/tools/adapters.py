@@ -1,3 +1,4 @@
+import psycopg2
 import os
 import time
 from datetime import datetime, timezone
@@ -84,6 +85,8 @@ class ScoringTool(BaseF1Tool):
                 tool_end_time = time.time()
                 logger.info(f"[SCORING_TOOL_CACHE_HIT_DB] Found pre-calculated scoring_results in DB. Duration: {int((tool_end_time - tool_start_time) * 1000)}ms | Result: {res}")
                 return res
+        except psycopg2.Error:
+            raise
         except Exception as pre_ex:
             logger.debug(f"[ScoringTool] pre-calc lookup skipped: {pre_ex}")
 
@@ -140,6 +143,8 @@ class ScoringTool(BaseF1Tool):
                 else:
                     grid_median_deg[comp] = 0.080 if comp == "MEDIUM" else (0.050 if comp == "HARD" else 0.120)
             return grid_median_deg
+        except psycopg2.Error:
+            raise
         except Exception as ex:
             logger.error(f"[ScoringTool] Error computing grid median deg for session {session_id}: {ex}", exc_info=True)
             return {"MEDIUM": 0.080, "HARD": 0.050, "SOFT": 0.120}
@@ -321,6 +326,8 @@ class ScoringTool(BaseF1Tool):
                 "p_start": p_start,
                 "p_finish": p_finish
             }
+        except psycopg2.Error:
+            raise
         except Exception as e:
             logger.error(f"[ScoringTool] DB query error for session {session_id}, driver {driver_id}: {e}", exc_info=True)
             return {"status": "missing_data", "required_session": session_id}
@@ -413,6 +420,8 @@ class SimulationTool(BaseF1Tool):
                 )
                 if not drv_chk:
                     return {"status": "missing_data", "required_session": session_id}
+        except psycopg2.Error:
+            raise
         except Exception as ex:
             logger.error(f"[SimulationTool] DB pre-check failed for session {session_id}, driver {driver_id}: {ex}", exc_info=True)
             return {"status": "missing_data", "required_session": session_id}
@@ -425,6 +434,8 @@ class SimulationTool(BaseF1Tool):
                 target_compound=target_compound,
                 save_to_db=False
             )
+        except psycopg2.Error:
+            raise
         except Exception as e:
             logger.error(f"[SimulationTool] Strategy simulation error for session {session_id}, driver {driver_id}: {e}", exc_info=True)
             return {"status": "missing_data", "required_session": session_id}
@@ -532,6 +543,8 @@ class StrategyTool(SimulationTool):
                         "compound_out": next_stint["compound"],
                         "compound": next_stint["compound"]
                     })
+            except psycopg2.Error:
+                raise
             except Exception as st_ex:
                 logger.warning(f"[StrategyTool] Failed to query actual stints: {st_ex}")
 
@@ -1001,7 +1014,9 @@ class TelemetryTool(BaseF1Tool):
                 chk = execute_query("SELECT 1 FROM sessions WHERE id = %s", (session_id,), fetch=True)
                 if not chk:
                     return {"status": "missing_data", "required_session": session_id}
-        except Exception:
+        except psycopg2.Error:
+            raise
+        except ValueError:
             return {"status": "missing_data", "required_session": session_id}
             
         sess_meta = execute_query(
@@ -1020,12 +1035,12 @@ class TelemetryTool(BaseF1Tool):
 
         if not telemetry_a or (comp_driver_id and not telemetry_b):
             from app.ingestion.jobs import start_async_backfill
-            missing_drivers = []
+            missing_samples = []
             if not telemetry_a:
-                missing_drivers.append(driver_id)
+                missing_samples.append((driver_id, lap_number))
             if comp_driver_id and not telemetry_b:
-                missing_drivers.append(comp_driver_id)
-            job = start_async_backfill(session_id, missing_drivers)
+                missing_samples.append((comp_driver_id, comp_lap_number))
+            job = start_async_backfill(session_id, [driver for driver, _ in missing_samples], missing_samples)
             if job["status"] == "in_progress":
                 return {
                     "status": "backfilling",
@@ -1036,6 +1051,9 @@ class TelemetryTool(BaseF1Tool):
                     "stage": job["stage"]
                 }
 
+        if comp_driver_id and not telemetry_b:
+            return {"status": "missing_data", "session_id": session_id, "driver_id": comp_driver_id,
+                    "lap_number": comp_lap_number, "message": "The requested comparison lap has no recorded trace."}
         if not lap_info_a and not telemetry_a:
             return {
                 "status": "missing_data",
@@ -1520,14 +1538,6 @@ class TelemetryTool(BaseF1Tool):
             if meta and meta[0].get("storage_path"):
                 found_path = self._resolve_storage_file(meta[0]["storage_path"])
 
-            if not found_path and not (meta and meta[0].get("sample_data")):
-                # Fallback to closest available lap for this driver in telemetry_metadata
-                meta = execute_query(
-                    """SELECT storage_path, lap_number, driver_id, sample_data FROM telemetry_metadata
-                       WHERE session_id = %s AND driver_id = ANY(%s)
-                       ORDER BY ABS(lap_number - %s) ASC LIMIT 1""",
-                    (session_id, candidates, lap_number), fetch=True
-                )
             if not found_path:
                 # Direct lookup in telemetry cache directory by filename pattern
                 for c_drv in candidates:
@@ -1556,17 +1566,12 @@ class TelemetryTool(BaseF1Tool):
                    WHERE session_id = %s AND (driver_id = ANY(%s)) AND lap_number = %s""",
                 (session_id, candidates, matched_lap), fetch=True
             )
-            if not laps_res:
-                laps_res = execute_query(
-                    """SELECT lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound, is_pit_out_lap FROM laps 
-                       WHERE session_id = %s AND (driver_id = ANY(%s)) 
-                       ORDER BY ABS(lap_number - %s) ASC LIMIT 1""",
-                    (session_id, candidates, matched_lap), fetch=True
-                )
             if laps_res and len(laps_res) > 0:
                 lap_info = laps_res[0]
 
-        except Exception as e:
+        except psycopg2.Error:
+            raise
+        except (ValueError, OSError) as e:
             logger.error(
                 f"[TelemetryTool] DB telemetry fetch FAILED for session={session_id} "
                 f"driver={driver_id} lap={lap_number}: {e}",
@@ -1973,6 +1978,8 @@ class InvestigationTool(BaseF1Tool):
                 "evidence": evidence_data,
                 "confidence": 0.95
             }
+        except psycopg2.Error:
+            raise
         except Exception as e:
             logger.warning(f"[InvestigationTool] DB exception for session {session_id}: {e}")
             return {"status": "missing_data", "session_id": session_id, "required_session": session_id}
@@ -2151,6 +2158,8 @@ class RaceResultsTool(BaseF1Tool):
                 "retirements": retirements,
                 "session": session_id
             }
+        except psycopg2.Error:
+            raise
         except Exception as e:
             logger.warning(f"[RaceResultsTool] Exception for session {session_id}: {e}")
             return {"status": "DATA_UNAVAILABLE", "message": "No verified race data exists for this request."}

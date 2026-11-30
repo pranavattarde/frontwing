@@ -2,7 +2,7 @@ const https = require('https');
 const { pool } = require('../config/db');
 const { redisClient } = require('../config/redis');
 
-const EDITORIAL_CACHE_KEY = 'cache:editorial:v2';
+const EDITORIAL_CACHE_KEY = 'cache:editorial:v3';
 const EDITORIAL_CACHE_TTL = 3600 * 12; // 12 hours in Redis
 
 class EditorialService {
@@ -175,14 +175,8 @@ class EditorialService {
       throw new Error('No articles parsed from RSS feed');
     }
 
-    // Assign top 2 as Featured Debriefs, next 3 as Trending Insights with tactical metrics
-    const featuredArticles = parsedArticles.slice(0, 2).map((a, i) => ({
-      ...a,
-      category: 'featured_debrief',
-      metrics: {
-        feature_type: i === 0 ? 'GRAND_PRIX_STRATEGY_DEBRIEF' : 'TACTICAL_RACE_ANALYSIS',
-        outlet: a.source_outlet
-      }
+    const featuredArticles = parsedArticles.slice(0, 2).map(article => ({
+      ...article, category: 'featured_debrief'
     }));
 
     const tacticalInsights = parsedArticles.slice(2, 5).map(article => ({
@@ -196,16 +190,15 @@ class EditorialService {
       for (const item of [...featuredArticles, ...tacticalInsights]) {
         await client.query(
           `INSERT INTO editorial_content (
-            category, title, summary, source_outlet, source_url, published_at, metrics, last_updated
-          ) VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())`,
+            category, title, summary, source_outlet, source_url, published_at, last_updated
+          ) VALUES ($1, $2, $3, $4, $5, $6, NOW())`,
           [
             item.category,
             item.title,
             item.summary,
             item.source_outlet,
             item.source_url,
-            item.published_at,
-            JSON.stringify(item.metrics || {})
+            item.published_at
           ]
         );
       }

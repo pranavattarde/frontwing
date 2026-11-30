@@ -1,5 +1,7 @@
 const { pool } = require('../config/db');
 
+const bundled = require('../../database/telemetry-manifest.json');
+
 async function sessionBriefing(key) {
   const { rows } = await pool.query(`
     SELECT s.id, s.type, s.status, s.date::text AS date, s.data_revision AS revision,
@@ -28,7 +30,11 @@ async function sessionBriefing(key) {
     LEFT JOIN results r USING(driver_id) LEFT JOIN constructors c ON c.id=r.constructor_id
     LEFT JOIN timing t USING(driver_id) LEFT JOIN tyres y USING(driver_id)
     ORDER BY r.position NULLS LAST, d.code`, [session.id]);
-  return { ...session, drivers: participants.rows };
+  const { rows: [coverage] } = await pool.query(`SELECT count(*)::int AS catalogued_laps,
+    count(*) FILTER (WHERE sample_data IS NOT NULL)::int AS shared_laps,
+    max(captured_at) AS last_capture, array_agg(DISTINCT source) FILTER (WHERE source IS NOT NULL) AS sources
+    FROM telemetry_metadata WHERE session_id=$1`, [session.id]);
+  return { ...session, drivers: participants.rows, telemetry: { ...coverage, bundled: bundled[session.id] || null } };
 }
 
 module.exports = { sessionBriefing };

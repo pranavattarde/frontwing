@@ -136,17 +136,9 @@ def run_startup_health_checks() -> Dict[str, Any]:
         cur.execute("SELECT 1;")
         db_connected = True
         
-        # Query counts
-        try:
-            cur.execute("SELECT COUNT(*) FROM sessions;")
-            sessions_count = cur.fetchone()[0]
-            cur.execute("SELECT COUNT(*) FROM drivers;")
-            drivers_count = cur.fetchone()[0]
-            cur.execute("SELECT COUNT(*) FROM telemetry_metadata;")
-            telemetry_count = cur.fetchone()[0]
-        except Exception:
-            pass # ignore count lookup errors on fresh/empty schema
-            
+        cur.execute("""SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM drivers),
+                           (SELECT count(*) FROM telemetry_metadata)""")
+        sessions_count, drivers_count, telemetry_count = cur.fetchone()
         cur.close()
         conn.close()
         print("[OK] PostgreSQL reachable")

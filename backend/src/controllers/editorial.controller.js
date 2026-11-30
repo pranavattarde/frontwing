@@ -14,6 +14,7 @@ class EditorialController {
   static async refresh(req, res) {
     try {
       const data = await EditorialService.refreshEditorial();
+      if (data.status === 'cached_fallback') return res.status(503).json({ status: 'stale', data });
       return res.json({ status: 'refreshed', data });
     } catch (err) {
       console.error('[EditorialController] Failed to refresh editorial data:', err.message, err.stack);

@@ -152,7 +152,7 @@ class GhostBattleService {
     const revision = await CacheService.revision(sessionId);
     const cacheKey = `cache:ghost_battle:roster:${sessionId}:${revision}`;
     try {
-      if (redisClient.isOpen) {
+      if (revision !== null && redisClient.isReady) {
         const cached = await redisClient.get(cacheKey);
         if (cached) return JSON.parse(cached);
       }
@@ -194,7 +194,7 @@ class GhostBattleService {
     const cacheKey = `cache:ghost_battle:data:${hashKey}`;
 
     try {
-      if (redisClient.isOpen) {
+      if (revision !== null && redisClient.isReady) {
         const cached = await redisClient.get(cacheKey);
         if (cached) return JSON.parse(cached);
       }

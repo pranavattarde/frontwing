@@ -7,6 +7,7 @@ from abc import ABC, abstractmethod
 from typing import Dict, Any, Tuple, Optional
 from app.core.logger import logger
 from app.core.service_auth import remaining_timeout
+from app.core.usage import record_call, usage
 from app.core.config import settings
 
 # Try importing LLM SDKs
@@ -182,6 +183,7 @@ class GeminiProvider(BaseLLMProvider):
                 "estimated_cost": None,
                 "retries": 0
             }
+            record_call(metrics)
             return parsed, metrics
         except Exception as e:
             log_provider_failure("Gemini", model_name, e)
@@ -231,6 +233,7 @@ class GeminiProvider(BaseLLMProvider):
                 "estimated_cost": None,
                 "retries": 0
             }
+            record_call(metrics)
             return raw_text, metrics
         except Exception as e:
             log_provider_failure("Gemini", model_name, e)
@@ -315,6 +318,7 @@ class GroqProvider(BaseLLMProvider):
                 "estimated_cost": None,
                 "retries": 0
             }
+            record_call(metrics)
             return parsed, metrics
         except Exception as e:
             log_provider_failure("Groq", groq_model, e)
@@ -386,6 +390,7 @@ class GroqProvider(BaseLLMProvider):
                 "estimated_cost": None,
                 "retries": 0
             }
+            record_call(metrics)
             return raw_text, metrics
         except Exception as e:
             log_provider_failure("Groq", groq_model, e)
@@ -419,13 +424,16 @@ class ReliableLLMProvider(BaseLLMProvider):
         
         # 0. Check Redis cache if enabled
         cache_key = f"cache:llm:plan:{hashlib.sha256((system_instruction + '||' + contents).encode('utf-8')).hexdigest()}"
+        cache_start = time.monotonic()
         cached = _get_llm_cache(cache_key)
         if cached and isinstance(cached, dict) and "plan" in cached:
             logger.info(f"[PLANNER_LLM_CACHE_HIT] UTC: {call_start_utc} | Key: {cache_key[:35]}...")
             plan_res = cached["plan"]
             met_res = cached.get("metrics", {})
             met_res["cached"] = True
-            met_res["llm_latency"] = 1
+            met_res["llm_latency"] = round((time.monotonic() - cache_start) * 1000)
+            if usage.get() is not None:
+                usage.get()["model_cache_hits"] += 1
             return plan_res, met_res
         
         # 1. Attempt Gemini (up to 2 retries)
@@ -529,13 +537,16 @@ class ReliableLLMProvider(BaseLLMProvider):
         
         # 0. Check Redis cache if enabled
         cache_key = f"cache:llm:resp:{hashlib.sha256((system_instruction + '||' + contents + '||' + response_mime_type).encode('utf-8')).hexdigest()}"
+        cache_start = time.monotonic()
         cached = _get_llm_cache(cache_key)
         if cached and isinstance(cached, dict) and "text" in cached:
             logger.info(f"[SYNTHESIS_LLM_CACHE_HIT] UTC: {call_start_utc} | Key: {cache_key[:35]}...")
             text_res = cached["text"]
             met_res = cached.get("metrics", {})
             met_res["cached"] = True
-            met_res["llm_latency"] = 1
+            met_res["llm_latency"] = round((time.monotonic() - cache_start) * 1000)
+            if usage.get() is not None:
+                usage.get()["model_cache_hits"] += 1
             return text_res, met_res
         
         gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")

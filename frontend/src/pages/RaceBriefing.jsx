@@ -12,6 +12,10 @@ function Classification({ session }) {
         <p className="text-sm mt-1">{session.drivers.length} drivers in the session archive</p></div>
       <Link className="border border-accent-primary px-4 py-2 text-accent-primary" to={"/strategy/" + encodeURIComponent(session.id)}>Model a pit stop</Link>
     </div>
+    {session.telemetry && <details className="mb-5 text-sm"><summary>Telemetry coverage</summary>
+      <p className="mt-2">{session.telemetry.shared_laps} shared lap traces · {session.telemetry.bundled?.laps ?? 0} bundled lap traces</p>
+      {session.telemetry.last_capture && <p>Latest capture {new Date(session.telemetry.last_capture).toLocaleDateString()}</p>}
+    </details>}
     {teams.length > 0 && <label className="flex flex-wrap items-center gap-3 mb-4">Constructor
       <select className="bg-surface-base p-2 max-w-full min-w-0" value={team} onChange={e => setTeam(e.target.value)}><option value="">All teams</option>
         {teams.map(name => <option key={name}>{name}</option>)}</select></label>}

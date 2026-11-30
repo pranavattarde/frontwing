@@ -1,6 +1,6 @@
 # PROJECT STATE -- FrontWing
 
-Last updated: 2026-10-24, homepage UX rebuild. Source branch: `codex/homepage-ux-rebuild`.
+Last updated 2026-11-30 on `main`.
 
 ## Current design direction
 
@@ -17,7 +17,7 @@ The homepage now has a single investigation workspace with a visible field label
 - Dialogs have accessible names, focus traps, Escape support, body scroll locking and focus restoration. Existing motion pause and reduced-motion preferences are honored.
 - Keep the original exclusions, including no hover animation, gradients, shadows, soft cards, Lucide or team-car advertising on the homepage.
 
-## Verified in this session
+## Homepage UX checks from October 2026
 
 - Production Vite build passes: 1,045 modules. The lazy Three.js vendor size warning remains unchanged.
 - Targeted ESLint checks pass with zero errors.
@@ -32,11 +32,13 @@ Screenshots: `docs/ui-redesign/ux-rebuild-desktop.jpg`, `ux-rebuild-mobile.jpg`,
 
 ## Release and infrastructure
 
-Prior release main commit: `ad6e361`. The existing Vercel project serves both `https://frontwing.pancred.space/` and `https://frontwing.pranavattarde.in/`; its Git integration deploys main. Gateway: `https://frontwing-backend.onrender.com`. Keep the exact custom-domain CORS entry added in `b9bc483`.
+Both custom domains follow main through Vercel. The Express gateway runs on Render and the FastAPI worker runs on Hugging Face Spaces. CD checks both frontend revisions, archive PATCH preflights, gateway readiness and the worker source fingerprint. The independent daily workflow uses GitHub OIDC to publish and verify the schedule and news feed.
 
-The user authorized push, merge and deployment to both domains earlier in this same task. The UX rebuild is ready for merge and production verification. Record final deployment evidence here after release.
+Express owns private history and stores investigation jobs in PostgreSQL. A retry uses the original request ID. A worker lease can expire after the turn commits, so recovery checks for that saved turn before dispatching work again. The frontend can recover active work from the gateway after a reload or device change. Redis stores reusable data and the browser keeps the pending draft for the signed-in session.
 
-Local preview uses port 4175 and the public gateway. No local Docker/AI stack was started for this revision. Browser testing reuses one temporary tab.
+The gateway migration CLI serializes schema upgrades. Compose loads the race fixture only for an empty installation. CI applies migrations twice, verifies the fixture and checks telemetry file hashes against the session manifest. Session briefings expose sample coverage and its revision. Backfills record the requested drivers and lap numbers durably.
+
+The PostgreSQL view `investigation_job_metrics` reports 24-hour job totals, p95 elapsed time, oldest pending age, repeat dispatches and known provider costs, grouped by workspace, state and gateway cache use. Configure `MODEL_RATES_USD_PER_MILLION` in the worker with model IDs mapped to numeric `input` and `output` prices. Calls without a configured rate have unknown cost. An investigation that used only cached evidence incurs zero new provider cost.
 
 ## Maintenance and evidence limits
 

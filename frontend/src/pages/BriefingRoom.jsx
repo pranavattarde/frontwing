@@ -155,6 +155,7 @@ function RaceContext({ race, loading, now, onSchedule, onRetry }) {
             </div>
             <h2>{race.event_name}</h2>
             <p className="home-context-location">{race.location}</p>
+            {race.freshness === "stale" && <p role="status">Last verified {race.last_updated ? new Date(race.last_updated).toLocaleString() : "at an earlier refresh"}</p>}
             <div className="home-next-session">
               <span className="home-kicker">UP NEXT</span>
               <h3>{next?.name || "Weekend timetable"}</h3>

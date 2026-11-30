@@ -10,7 +10,7 @@ from typing import Dict, Any, List, Optional
 from datetime import datetime
 from .base import BaseCollector
 from ..core.logger import logger
-from ..core.db import execute_query, transaction
+from ..core.db import execute_query, transaction, write_rows
 
 
 
@@ -80,7 +80,8 @@ class FastF1Collector(BaseCollector):
         session_type: str = "R",
         load_telemetry: bool = False,
         force_telemetry: bool = False,
-        progress_callback = None
+        progress_callback=None,
+        required_samples=()
     ) -> Dict[str, Any]:
         """Loads an F1 session on demand, checking cache first to avoid downloading twice.
         If load_telemetry=False, ingests laps/stints/results/weather fast without heavy telemetry traces.
@@ -130,13 +131,18 @@ class FastF1Collector(BaseCollector):
             if progress_callback:
                 progress_callback(45, "Session package downloaded. Ingesting timing matrices into database...")
             with transaction():
-                session_id = self.process_and_save(session, load_telemetry=should_fetch_telem, progress_callback=progress_callback)
+                session_id = self.process_and_save(session, load_telemetry=should_fetch_telem, progress_callback=progress_callback, required_samples=required_samples)
+                counts = execute_query("SELECT count(*) AS n FROM laps WHERE session_id=%s AND lap_time_ms>0", (session_id,), fetch=True)
+                if not counts[0]["n"]:
+                    raise ValueError("No timed laps could be verified for this session")
                 execute_query("UPDATE sessions SET data_revision=data_revision+1 WHERE id=%s", (session_id,))
             return {
                 "status": "loaded",
                 "session_id": session_id,
                 "message": f"Session data successfully fetched from FastF1 and ingested into PostgreSQL (telemetry={should_fetch_telem})."
             }
+        except psycopg2.Error:
+            raise
         except Exception as e:
             logger.error(
                 f"[{self.name}] FastF1 fetch/load FAILED for {year} {gp_name} ({session_type}): {e}. "
@@ -149,7 +155,7 @@ class FastF1Collector(BaseCollector):
                 "message": f"FastF1 ingestion failed for {year} {gp_name} ({session_type}): {e}"
             }
 
-    def backfill_telemetry(self, session_id: str, progress_callback=None) -> bool:
+    def backfill_telemetry(self, session_id: str, progress_callback=None, required_samples=()) -> bool:
         """Backfills telemetry metadata and JSON cache for an existing session that lacks telemetry."""
         logger.info(f"[{self.name}] Backfilling telemetry for session: {session_id}")
         if progress_callback:
@@ -185,7 +191,7 @@ class FastF1Collector(BaseCollector):
         if progress_callback:
             progress_callback(20, f"Connecting to FastF1 timing servers for {year} {gp_name}...")
 
-        res = self.load_session(year, gp_name, session_type=stype, load_telemetry=True, force_telemetry=True, progress_callback=progress_callback)
+        res = self.load_session(year, gp_name, session_type=stype, load_telemetry=True, force_telemetry=True, progress_callback=progress_callback, required_samples=required_samples)
         if res.get("status") in ("loaded", "cached"):
             cnt_chk = execute_query(
                 "SELECT COUNT(*) as cnt FROM telemetry_metadata WHERE session_id = %s",
@@ -208,7 +214,7 @@ class FastF1Collector(BaseCollector):
             return False
         return True
 
-    def process_and_save(self, session: fastf1.core.Session, load_telemetry: bool = False, progress_callback=None) -> str:
+    def process_and_save(self, session: fastf1.core.Session, load_telemetry: bool = False, progress_callback=None, required_samples=()) -> str:
         """Extracts sessions, drivers, laps, stints, weather, race_results, and optionally telemetry_metadata into PostgreSQL."""
         year = int(session.event.get("Season") or session.date.year)
         round_num = int(session.event.get('RoundNumber', getattr(session.event, 'round', 1))) if hasattr(session.event, 'get') else int(getattr(session.event, 'round', 1))
@@ -316,6 +322,7 @@ class FastF1Collector(BaseCollector):
                         INSERT INTO race_results (session_id, driver_id, constructor_id, grid_position, position, points, status)
                         VALUES (%s, %s, %s, %s, %s, %s, %s)
                         ON CONFLICT (session_id, driver_id) DO UPDATE SET
+                            constructor_id = EXCLUDED.constructor_id, grid_position = EXCLUDED.grid_position,
                             position = EXCLUDED.position,
                             points = EXCLUDED.points,
                             status = EXCLUDED.status
@@ -390,22 +397,13 @@ class FastF1Collector(BaseCollector):
                     INSERT INTO stints (session_id, driver_id, stint_number, compound, start_lap, end_lap, stint_length, is_new)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                     ON CONFLICT (session_id, driver_id, stint_number) DO UPDATE SET
-                        end_lap = EXCLUDED.end_lap,
+                        compound = EXCLUDED.compound, start_lap = EXCLUDED.start_lap, end_lap = EXCLUDED.end_lap,
                         stint_length = EXCLUDED.stint_length
                     """,
                     (session_id, drv_id, stint_num, compound, start_lap, end_lap, stint_len, True)
                 )
 
-            # Determine fastest lap number for this driver to guarantee its telemetry is stored
-            fastest_lap_num = None
-            try:
-                fl = drv_laps.pick_fastest()
-                if fl is not None and 'LapNumber' in fl and not pandas_is_null(fl['LapNumber']):
-                    fastest_lap_num = int(fl['LapNumber'])
-            except Exception:
-                fastest_lap_num = None
-
-            # 1. Persist ALL laps for this driver into PostgreSQL laps table (NEVER downsample the relational laps table)
+            lap_rows = {}
             for _, lap_row in drv_laps.iterrows():
                 lap_num = int(lap_row['LapNumber'])
                 lap_time_ms = int(lap_row['LapTime'].total_seconds() * 1000) if not pandas_is_null(lap_row['LapTime']) else None
@@ -417,10 +415,10 @@ class FastF1Collector(BaseCollector):
                 is_pit_out = bool(lap_row.get('PitOutTime')) if 'PitOutTime' in lap_row and not pandas_is_null(lap_row.get('PitOutTime')) else False
                 is_valid = bool(lap_row.get('IsValid', True)) if 'IsValid' in lap_row and not pandas_is_null(lap_row.get('IsValid')) else True
 
-                execute_query(
-                    """
+                lap_rows[lap_num] = (session_id, drv_id, lap_num, lap_time_ms, s1_ms, s2_ms, s3_ms, compound, is_pit_out, is_valid)
+            write_rows("""
                     INSERT INTO laps (session_id, driver_id, lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound, is_pit_out_lap, is_valid)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                    VALUES %s
                     ON CONFLICT (session_id, driver_id, lap_number) DO UPDATE SET
                         lap_time_ms = EXCLUDED.lap_time_ms,
                         sector_1_ms = EXCLUDED.sector_1_ms,
@@ -429,9 +427,7 @@ class FastF1Collector(BaseCollector):
                         compound = EXCLUDED.compound,
                         is_pit_out_lap = EXCLUDED.is_pit_out_lap,
                         is_valid = EXCLUDED.is_valid
-                    """,
-                    (session_id, drv_id, lap_num, lap_time_ms, s1_ms, s2_ms, s3_ms, compound, is_pit_out, is_valid)
-                )
+                    """, list(lap_rows.values()))
 
             # 2. Persist telemetry profiles into PostgreSQL telemetry_metadata and JSON cache only if load_telemetry is True
             if load_telemetry:
@@ -444,15 +440,14 @@ class FastF1Collector(BaseCollector):
                 except Exception:
                     fastest_lap_num = None
 
-                # Downsampled telemetry selection (every 3rd lap + guaranteed personal fastest lap)
-                laps_to_telem = list(drv_laps.iloc[::3].iterrows())
+                wanted = set(drv_laps.iloc[::3]["LapNumber"].dropna().astype(int))
                 if fastest_lap_num is not None:
-                    already_in = any(int(r['LapNumber']) == fastest_lap_num for _, r in laps_to_telem)
-                    if not already_in:
-                        fl_rows = drv_laps[drv_laps['LapNumber'] == fastest_lap_num]
-                        if len(fl_rows) > 0:
-                            laps_to_telem.append((fl_rows.index[0], fl_rows.iloc[0]))
-
+                    wanted.add(fastest_lap_num)
+                for sample in required_samples:
+                    driver, lap = sample.rsplit(":", 1)
+                    if driver in (drv_id.lower(), str(drv_code).lower()):
+                        wanted.add(int(lap))
+                laps_to_telem = drv_laps[drv_laps["LapNumber"].isin(wanted)].iterrows()
                 for _, lap_row in laps_to_telem:
                     lap_num = int(lap_row['LapNumber'])
                     try:
@@ -483,48 +478,37 @@ class FastF1Collector(BaseCollector):
 
     def _downsample_and_save_telemetry(self, session_id: str, driver_id: str, lap_number: int, df):
         """Downsamples telemetry data to 50 significant points and caches JSON."""
-        distances = df['Distance'].values if 'Distance' in df else np.linspace(0, 5800, len(df))
-        speeds = df['Speed'].values if 'Speed' in df else np.zeros(len(df))
-        rpms = df['RPM'].values if 'RPM' in df else np.zeros(len(df))
-        
-        gear_col = None
-        for g_cand in ['nGear', 'Gear', 'gear', 'n_gear']:
-            if g_cand in df and not df[g_cand].isna().all():
-                gear_col = g_cand
-                break
-        gears = df[gear_col].values if gear_col else None
-        throttles = df['Throttle'].values if 'Throttle' in df else np.zeros(len(df))
-        brakes = df['Brake'].values.astype(bool) if 'Brake' in df else np.zeros(len(df), dtype=bool)
-        
-        total_points = len(df)
-        bucket_size = max(1, total_points // 50)
-        
+        # Position and speed are required to publish a distance-indexed telemetry trace.
+        if not {"Distance", "Speed"}.issubset(df.columns):
+            raise ValueError("Speed or distance channel unavailable")
+        df = df.replace([np.inf, -np.inf], np.nan).dropna(subset=["Distance", "Speed"])
+        if df.empty:
+            raise ValueError("No measured speed and distance samples")
+        gear = next((name for name in ("nGear", "Gear", "gear", "n_gear")
+                     if name in df and df[name].notna().any()), None)
+        columns = {"rpm": "RPM", "throttle": "Throttle", "brake": "Brake", "gear": gear}
+        optional = {key: df[col].to_numpy(dtype=float, na_value=np.nan) for key, col in columns.items()
+                    if col in df and df[col].notna().any()}
+        distances = df["Distance"].to_numpy()
+        speeds = df["Speed"].to_numpy()
+        bucket_size = max(1, len(df) // 50)
         downsampled = []
-        for i in range(0, total_points, bucket_size):
-            chunk_dist = distances[i : i + bucket_size]
-            chunk_speed = speeds[i : i + bucket_size]
-            chunk_rpm = rpms[i : i + bucket_size]
-            chunk_gear = gears[i : i + bucket_size] if gears is not None else None
-            chunk_throttle = throttles[i : i + bucket_size]
-            chunk_brake = brakes[i : i + bucket_size]
-            
-            s_val = int(np.mean(chunk_speed)) if len(chunk_speed) > 0 else 0
-            
-            # Extract real gear - NEVER fabricate from speed
-            if chunk_gear is not None and len(chunk_gear) > 0:
-                valid_gears = [int(round(g)) for g in chunk_gear if not np.isnan(g)]
-                g_calc = int(np.round(np.mean(valid_gears))) if valid_gears else 0
-            else:
-                g_calc = 0
-            
-            downsampled.append({
-                "distanceM": round(float(np.mean(chunk_dist)), 1) if len(chunk_dist) > 0 else 0.0,
-                "speed": s_val,
-                "rpm": int(np.mean(chunk_rpm)) if len(chunk_rpm) > 0 else 0,
-                "gear": g_calc,
-                "throttle": int(np.mean(chunk_throttle)) if len(chunk_throttle) > 0 else 0,
-                "brake": bool(np.any(chunk_brake)) if len(chunk_brake) > 0 else False
-            })
+        for offset in range(0, len(df), bucket_size):
+            bucket = slice(offset, offset + bucket_size)
+            point = {"distanceM": round(float(np.mean(distances[bucket])), 1),
+                     "speed": int(np.mean(speeds[bucket]))}
+            for key, values in optional.items():
+                data = values[bucket]
+                measured = data[np.isfinite(data)]
+                if not len(measured):
+                    continue
+                if key == "brake":
+                    point[key] = bool(np.any(measured))
+                elif key == "gear":
+                    point[key] = int(np.rint(measured.mean()))
+                else:
+                    point[key] = int(measured.mean())
+            downsampled.append(point)
 
         storage_filename = f"{session_id}_{driver_id}_{lap_number}.json"
         storage_path = os.path.join(self.cache_dir, "telemetry", storage_filename)
@@ -545,7 +529,7 @@ class FastF1Collector(BaseCollector):
                 storage_path = EXCLUDED.storage_path, checksum=EXCLUDED.checksum, sample_data=EXCLUDED.sample_data,
                 source=EXCLUDED.source, channels=EXCLUDED.channels, captured_at=now()
             """,
-            (session_id, driver_id, lap_number, len(downsampled), storage_filename, redis_key, checksum, payload, [name for name, column in (("distanceM", "Distance"), ("speed", "Speed"), ("rpm", "RPM"), ("gear", gear_col), ("throttle", "Throttle"), ("brake", "Brake")) if column in df and df[column].notna().any()])
+            (session_id, driver_id, lap_number, len(downsampled), storage_filename, redis_key, checksum, payload, ["distanceM", "speed", *optional])
         )
 
 

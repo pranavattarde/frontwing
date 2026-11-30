@@ -37,6 +37,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install flake8
 
+      - name: Verify bundled telemetry coverage and checksums
+        run: python database/seeds/telemetry_manifest.py --check
+
       - name: Run Flake8 linter
         run: |
           flake8 --config=ai_services/.flake8 ai_services/app
@@ -155,17 +158,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client
 
-      - name: Migrate empty database and load race fixtures
-        env:
-          PGPASSWORD: postgres
-        run: |
-          for file in database/migrations/*.sql database/seeds/race_fixture.sql; do
-            psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d frontwing -f "$file" > /dev/null
-          done
-
       - name: Install dependencies
         working-directory: backend
         run: npm ci
+
+      - name: Apply gateway migrations and load race fixtures
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/frontwing
+          PGPASSWORD: postgres
+        run: |
+          diff -qr database/migrations backend/database/migrations --exclude=.gitkeep
+          node backend/src/config/migrate.js
+          node backend/src/config/migrate.js
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d frontwing -f database/seeds/race_fixture.sql > /dev/null
 
       - name: Run Security Verification Suite
         working-directory: backend
@@ -184,8 +189,28 @@ jobs:
         run: |
           node tests/multiturn_thread_integrity.test.js
           node tests/history_management.test.js
+          node tests/investigation_jobs.test.js
           node tests/circuit_geometry.test.js
           node tests/hero_cadence.test.js
+
+      - name: Exercise archive edits through a browser and the real gateway
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/frontwing
+          JWT_SECRET: ci_test_jwt_secret_key_32_characters_long_min
+          REDIS_URL: redis://localhost:6379/0
+          VITE_API_URL: http://127.0.0.1:5000/api
+        run: |
+          npm ci --prefix frontend
+          python -m pip install playwright==1.55.0
+          python -m playwright install --with-deps chromium
+          node -e "require('./backend/src/index').app.listen(5000,'127.0.0.1')" &
+          gateway=$!
+          npm --prefix frontend run dev -- --host 127.0.0.1 --port 5173 --strictPort &
+          ui=$!
+          trap 'kill "$gateway" "$ui" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:5173/ >/dev/null
+          curl -fsS --retry 15 --retry-all-errors --retry-delay 1 http://127.0.0.1:5000/ready >/dev/null
+          python .github/scripts/browser_archive.py
 
   # =========================================================================
   # 4. AI SERVICES PYTEST SUITE
@@ -220,6 +245,10 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
       - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
@@ -232,13 +261,19 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client
 
-      - name: Migrate empty database and load race fixtures
+      - name: Install dependencies
+        working-directory: backend
+        run: npm ci
+
+      - name: Apply gateway migrations and load race fixtures
         env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/frontwing
           PGPASSWORD: postgres
         run: |
-          for file in database/migrations/*.sql database/seeds/race_fixture.sql; do
-            psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d frontwing -f "$file" > /dev/null
-          done
+          diff -qr database/migrations backend/database/migrations --exclude=.gitkeep
+          node backend/src/config/migrate.js
+          node backend/src/config/migrate.js
+          psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d frontwing -f database/seeds/race_fixture.sql > /dev/null
 
       - name: Install Python dependencies
         run: |

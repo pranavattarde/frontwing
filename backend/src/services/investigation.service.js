@@ -16,7 +16,7 @@ async function investigate(workspace, owner, input, requestId, options = {}) {
   };
   const key = await CacheService.key(workspace, owner, payload);
   const cached = await CacheService.get(key);
-  let data = cached;
+  let data = cached ? { ...cached, provider_usage: { trace_id:requestId, calls:[], model_cache_hits:0, estimated_cost_usd:0 } } : null;
   if (!data) {
     const start = Date.now();
     const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
@@ -35,7 +35,7 @@ async function investigate(workspace, owner, input, requestId, options = {}) {
   const context = { ...payload.context, session_id: data.session_id || payload.session_id,
     driver_id: data.driver_id || payload.driver_id, driver_name: data.driver_name,
     season: data.season || payload.season, grand_prix: data.grand_prix || payload.grand_prix,
-    query_type: data.query_type, type:workspace };
+    query_type: data.query_type, type:workspace, cached: Boolean(cached) };
   const saved = await HistoryService.saveInvestigation({ user_id: owner, question:payload.question,
     ai_response:data, session:context.session_id || (workspace === 'strategy' ? 'Strategy' : null),
     provider_used:data.provider || (workspace === 'strategy' ? 'strategy-planner' : 'unknown'),

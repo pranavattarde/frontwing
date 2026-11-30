@@ -1,3 +1,10 @@
+## 2026-11-30 · Investigation reliability and race-data provenance
+
+- Made the gateway the owner of investigation history, with durable jobs, bounded retries and per-user archive operations. A signed-in browser test cleared its pending draft during a job, recovered the result after reload and edited the single saved turn.
+- Switched race and strategy routes to session-specific evidence. Added exact-lap telemetry requests, bundled sample checksums and published classifications with source attribution.
+- Replaced bootstrap with race-only fixtures, added migration and release checks, and carried trace IDs, provider measurements and cache status through investigation jobs.
+- Batched lap inserts. A local PostgreSQL comparison for 1,426 identical Dutch GP rows took 0.318 seconds individually and 0.028 seconds in 20 batches. This measurement covers SQL writes only.
+
 ## Session 055 -- 2026-10-24 -- Rebuild homepage around the investigation workflow
 > Source branch: `codex/homepage-ux-rebuild`.
 

@@ -14,17 +14,20 @@ def get_backfill_job(session_id):
     return dict(rows[0]) if rows else None
 
 
-def start_async_backfill(session_id, drivers=None):
+def start_async_backfill(session_id, drivers=None, laps=None):
     requested = sorted({str(driver).lower() for driver in drivers or []})
+    samples = sorted({f"{driver.lower()}:{int(lap)}" for driver, lap in laps or []})
     with transaction():
         execute_query("""INSERT INTO telemetry_jobs(session_id, required_drivers) VALUES (%s,%s)
             ON CONFLICT(session_id) DO NOTHING""", (session_id, requested))
         execute_query("""UPDATE telemetry_jobs SET state='queued', attempts=0, stage='Queued', progress_pct=0,
             error=NULL, updated_at=now() WHERE session_id=%s AND state IN ('failed','completed')
-            AND (NOT required_drivers @> %s::text[] OR updated_at < now()-interval '15 minutes')""", (session_id, requested))
+            AND (NOT required_drivers @> %s::text[] OR NOT required_samples @> %s::text[] OR updated_at < now()-interval '15 minutes')""", (session_id, requested, samples))
         execute_query("""UPDATE telemetry_jobs SET required_drivers=ARRAY(
             SELECT DISTINCT unnest(required_drivers || %s::text[])) WHERE session_id=%s
             AND NOT required_drivers @> %s::text[]""", (requested, session_id, requested))
+        execute_query("""UPDATE telemetry_jobs SET required_samples=ARRAY(SELECT DISTINCT unnest(required_samples || %s::text[]))
+            WHERE session_id=%s AND NOT required_samples @> %s::text[]""", (samples, session_id, samples))
     return get_backfill_job(session_id)
 
 
@@ -35,7 +38,7 @@ def run_one():
         lease_until=now()+interval '5 minutes', stage='Fetching session', updated_at=now()
         WHERE session_id=(SELECT session_id FROM telemetry_jobs WHERE state='queued'
         OR (state='running' AND lease_until<now()) ORDER BY updated_at FOR UPDATE SKIP LOCKED LIMIT 1)
-        RETURNING session_id, required_drivers, attempts""", (token,), fetch=True)
+        RETURNING session_id, required_drivers, required_samples, attempts""", (token,), fetch=True)
     if not rows:
         return False
     job = rows[0]
@@ -49,19 +52,27 @@ def run_one():
     try:
         if job["attempts"] > 3:
             raise RuntimeError("Worker retry limit reached")
-        ok = FastF1Collector().backfill_telemetry(job["session_id"], progress)
+        ok = FastF1Collector().backfill_telemetry(job["session_id"], progress, job["required_samples"])
         if not ok:
             raise ValueError("Session could not be loaded")
         # Bind the finish transition to the current driver requirements under a row lock.
         with transaction():
-            current = execute_query("SELECT required_drivers FROM telemetry_jobs WHERE session_id=%s AND lease=%s FOR UPDATE",
+            current = execute_query("SELECT required_drivers, required_samples FROM telemetry_jobs WHERE session_id=%s AND lease=%s FOR UPDATE",
                                     (job["session_id"], token), fetch=True)
             if not current:
                 return True
             coverage = execute_query("""SELECT DISTINCT lower(t.driver_id) AS id, lower(d.code) AS code,
-                lower(d.last_name) AS surname FROM telemetry_metadata t JOIN drivers d ON d.id=t.driver_id
+                lower(d.last_name) AS surname,t.lap_number FROM telemetry_metadata t JOIN drivers d ON d.id=t.driver_id
                 WHERE t.session_id=%s AND t.data_points_count>0 AND t.sample_data IS NOT NULL""", (job["session_id"],), fetch=True)
-            covered = {name for row in coverage for name in row.values() if name}
+            covered = {row[field] for row in coverage for field in ("id", "code", "surname") if row[field]}
+            available = {f"{row[field]}:{row['lap_number']}" for row in coverage for field in ("id", "code", "surname") if row[field]}
+            missing = set(current[0]["required_samples"]) - available
+            if missing - set(job["required_samples"]):
+                execute_query("""UPDATE telemetry_jobs SET state='queued', stage='Additional laps requested', attempts=0,
+                    lease=NULL,lease_until=NULL,updated_at=now() WHERE session_id=%s AND lease=%s""", (job["session_id"], token))
+                return True
+            if missing:
+                raise ValueError("Requested lap unavailable")
             if not covered or not set(current[0]["required_drivers"]).issubset(covered):
                 raise ValueError("Requested drivers unavailable")
             execute_query("""UPDATE telemetry_jobs SET state='completed', stage='Telemetry available',

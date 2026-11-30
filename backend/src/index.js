@@ -106,7 +106,7 @@ app.get('/live', (_req, res) => res.json({ live: true }));
 app.get(['/health', '/ready'], async (req, res) => {
   try {
     // Ping PostgreSQL
-    await pool.query('SELECT data_revision FROM sessions LIMIT 0');
+    await pool.query('SELECT state, priced_answers FROM investigation_job_metrics LIMIT 0');
     const dbStatus = 'connected';
     
     // Ping Redis

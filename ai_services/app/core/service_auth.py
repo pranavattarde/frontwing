@@ -2,6 +2,8 @@ import hashlib
 import hmac
 import time
 from contextvars import ContextVar
+from uuid import UUID, uuid4
+from app.core.usage import usage
 
 from starlette.concurrency import run_in_threadpool
 from fastapi import HTTPException, Request
@@ -43,8 +45,14 @@ async def require_gateway(request: Request):
         raise HTTPException(status_code=400, detail="Invalid deadline")
     if deadline <= time.time():
         raise HTTPException(status_code=408, detail="Investigation deadline reached")
+    try:
+        trace = str(UUID(request.headers.get("x-request-id", "")))
+    except ValueError:
+        trace = str(uuid4())
+    measurements = usage.set({"trace_id": trace, "calls": [], "model_cache_hits": 0})
     token = _deadline.set(deadline)
     try:
         yield
     finally:
         _deadline.reset(token)
+        usage.reset(measurements)

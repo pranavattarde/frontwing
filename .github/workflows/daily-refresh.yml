@@ -11,8 +11,15 @@ jobs:
     name: Refresh Hero Content & Race Debrief
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       id-token: write
     steps:
+      - uses: actions/checkout@v4
+      - name: Check the Qatar 2026 classification against the recorded official result
+        env:
+          PYTHONPATH: ai_services
+        run: python .github/scripts/check_classification.py
+
       - name: Refresh and verify the published schedule
         shell: bash
         run: |
@@ -21,3 +28,5 @@ jobs:
           echo "::add-mask::$TOKEN"
           curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/hero/refresh \
             | jq -e '.status == "refreshed" and .data.freshness == "fresh" and .data.source == "fastf1_classification_v2"'
+          curl -fsS --max-time 35 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/editorial/refresh \
+            | jq -e '.status == "refreshed" and ([.data.featured_stories[], .data.trending_insights[]] | length > 0 and all(.source_url and .source_outlet))'
