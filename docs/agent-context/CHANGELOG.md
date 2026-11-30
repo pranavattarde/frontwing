@@ -1,3 +1,9 @@
+## 2026-11-30 · Published races and 3D replay
+
+- Added scheduled ingestion of the latest classified race, including lap timing and a stored replay for its first two finishers. Upcoming sessions become selectable for replay after results are published.
+- Fixed Ghost Battle for missing FastF1 position feeds. Recorded OpenF1 samples support the same lap comparison. Drivers without a complete trace are identified in the result.
+- Verified Dutch race substitutions and three measured laps on both production domains. A browser test advances the calendar on an open page and verifies manual historical selection.
+
 ## 2026-11-30 · Investigation reliability and race-data provenance
 
 - Made the gateway the owner of investigation history, with durable jobs, bounded retries and per-user archive operations. A signed-in browser test cleared its pending draft during a job, recovered the result after reload and edited the single saved turn.
