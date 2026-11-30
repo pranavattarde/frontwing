@@ -155,14 +155,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client
 
-      - name: Hydrate Database from Backup & Apply Migrations
+      - name: Migrate empty database and load race fixtures
+        env:
+          PGPASSWORD: postgres
         run: |
-          echo "Hydrating database from baseline SQL dump..."
-          PGPASSWORD=postgres psql -h localhost -p 5432 -U postgres -d frontwing -f database/backup_frontwing_pre_clean.sql
-          echo "Applying all incremental migrations..."
-          for file in database/migrations/*.sql; do
-            echo "Applying $file..."
-            PGPASSWORD=postgres psql -h localhost -p 5432 -U postgres -d frontwing -f "$file"
+          for file in database/migrations/*.sql database/seeds/race_fixture.sql; do
+            psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d frontwing -f "$file" > /dev/null
           done
 
       - name: Install dependencies
@@ -230,11 +228,12 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y postgresql-client
 
-      - name: Hydrate Database from Baseline SQL Dump
+      - name: Migrate empty database and load race fixtures
+        env:
+          PGPASSWORD: postgres
         run: |
-          PGPASSWORD=postgres psql -h localhost -p 5432 -U postgres -d frontwing -f database/backup_frontwing_pre_clean.sql || true
-          for file in database/migrations/*.sql; do
-            PGPASSWORD=postgres psql -h localhost -p 5432 -U postgres -d frontwing -f "$file"
+          for file in database/migrations/*.sql database/seeds/race_fixture.sql; do
+            psql -v ON_ERROR_STOP=1 -h localhost -U postgres -d frontwing -f "$file" > /dev/null
           done
 
       - name: Install Python dependencies

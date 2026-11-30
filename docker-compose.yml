@@ -11,7 +11,8 @@ services:
       POSTGRES_DB: frontwing
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./database/backup_frontwing_pre_clean.sql:/docker-entrypoint-initdb.d/00_init_database.sql:ro
+      - ./database/migrations:/docker-entrypoint-initdb.d:ro
+      - ./database/seeds/race_fixture.sql:/docker-entrypoint-initdb.d/99_race_fixture.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d frontwing"]
       interval: 5s
@@ -87,7 +88,7 @@ services:
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/frontwing
       REDIS_URL: redis://redis:6379/0
       AI_SERVICE_URL: http://ai_services:8000
-      JWT_SECRET: ${JWT_SECRET:-f1_frontwing_super_secret_jwt_key_2026_telemetry_secure}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in the deployment environment}
       JWT_EXPIRES_IN: 7d
       LOG_LEVEL: info
       ALLOWED_ORIGINS: http://localhost,http://localhost:80,http://localhost:5173,http://127.0.0.1,http://127.0.0.1:80,http://127.0.0.1:5173

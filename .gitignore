@@ -52,3 +52,6 @@ ai_services/cache/*.sqlite
 logs/
 *.log
 *.sqlite
+
+# Private database backups
+database/backup*.sql*
