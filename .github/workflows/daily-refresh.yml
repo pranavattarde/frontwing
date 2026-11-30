@@ -2,9 +2,14 @@ name: Daily F1 Schedule & Results Refresh
 
 on:
   schedule:
-    # Run everyday at 00:00 UTC and 12:00 UTC
-    - cron: '0 0,12 * * *'
+    # Check every 15 minutes Friday to Sunday and hourly Monday to Thursday (UTC).
+    - cron: '7,22,37,52 * * * 0,5,6'
+    - cron: '7 * * * 1-4'
   workflow_dispatch:
+
+concurrency:
+  group: publish-race-data
+  cancel-in-progress: false
 
 jobs:
   refresh-hero:
@@ -28,5 +33,9 @@ jobs:
           echo "::add-mask::$TOKEN"
           curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/hero/refresh \
             | jq -e '.status == "refreshed" and .data.freshness == "fresh" and .data.source == "fastf1_classification_v2"'
-          curl -fsS --max-time 35 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/editorial/refresh \
+          curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/sync-latest \
+            | jq -e '(.status == "published" or .status == "current") and (.session_id | length > 0) or .status == "awaiting_classification"'
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" || "$(date -u +%H)" =~ ^(00|12)$ && "$(date -u +%M)" -lt 22 ]]; then
+            curl -fsS --max-time 35 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/editorial/refresh \
             | jq -e '.status == "refreshed" and ([.data.featured_stories[], .data.trending_insights[]] | length > 0 and all(.source_url and .source_outlet))'
+          fi

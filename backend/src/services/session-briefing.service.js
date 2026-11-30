@@ -5,8 +5,10 @@ const bundled = require('../../database/telemetry-manifest.json');
 async function sessionBriefing(key) {
   const { rows } = await pool.query(`
     SELECT s.id, s.type, s.status, s.date::text AS date, s.data_revision AS revision,
-           r.name, r.year, r.round, c.name AS circuit, c.country
+           r.name, r.year, r.round, c.name AS circuit, c.country,
+           sync.source AS timing_source, sync.checked_at AS timing_checked_at
     FROM sessions s JOIN races r ON r.id=s.race_id LEFT JOIN circuits c ON c.id=r.circuit_id
+    LEFT JOIN published_race_sync sync ON sync.session_id=s.id
     WHERE s.id=$1 OR (s.race_id=$1 AND lower(s.type)='race')
        OR ($1='aut-2024' AND r.year=2024 AND lower(r.name)='austrian grand prix' AND lower(s.type)='race')
     ORDER BY (s.id=$1) DESC, s.id LIMIT 1`, [key]);

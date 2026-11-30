@@ -14,6 +14,10 @@ import logging
 from pathlib import Path
 import numpy as np
 import fastf1
+from fastf1.exceptions import DataNotLoadedError
+import pandas as pd
+from requests import RequestException
+from app.services.replay_archive import ArchiveBusy, ReplayArchive, ReplayUnavailable, measured_points, team_label
 
 logger = logging.getLogger(__name__)
 
@@ -95,29 +99,9 @@ def get_available_years():
     FastF1 supports rich telemetry for 2018 through current season.
     """
     now = datetime.datetime.now(datetime.timezone.utc)
-    now_naive = now.replace(tzinfo=None)
     current_year = now.year
-    
-    # Check current season: does it have at least one completed event?
-    years = []
-    for y in range(current_year, 2017, -1):
-        try:
-            schedule = fastf1.get_event_schedule(y, include_testing=False)
-            if schedule is not None and not schedule.empty:
-                # Check if at least one event has passed
-                # Use timezone-naive datetime for pandas EventDate compatibility
-                past_events = schedule[schedule['EventDate'] <= now_naive]
-                if not past_events.empty:
-                    years.append(y)
-        except Exception:
-            # If current year schedule fails, fallback to standard verified years
-            if y <= 2026:
-                years.append(y)
-    
-    if not years:
-        years = [2026, 2025, 2024, 2023, 2022, 2021, 2020, 2019, 2018]
-    
-    return sorted(list(set(years)), reverse=True)
+    newest = current_year if get_available_gps(current_year) else current_year - 1
+    return list(range(newest, 2017, -1))
 
 
 def get_available_gps(year: int):
@@ -127,6 +111,8 @@ def get_available_gps(year: int):
     now = datetime.datetime.now(datetime.timezone.utc)
     schedule = fastf1.get_event_schedule(year, include_testing=False)
     
+    from app.services.published_results import published_rounds
+    published = published_rounds(year) if year >= now.year else None
     completed_events = []
     if schedule is not None and not schedule.empty:
         for _, row in schedule.iterrows():
@@ -135,11 +121,10 @@ def get_available_gps(year: int):
             if hasattr(event_date, 'tzinfo') and event_date.tzinfo is None:
                 event_date = event_date.replace(tzinfo=datetime.timezone.utc)
             
-            # Race is completed if date + 1 day is past now
-            is_past = event_date < (now + datetime.timedelta(days=1))
+            start = pd.to_datetime(row.get("Session5DateUtc"), utc=True)
             round_num = int(row['RoundNumber']) if 'RoundNumber' in row and str(row['RoundNumber']).isdigit() else 0
             
-            if round_num > 0 and is_past:
+            if round_num > 0 and pd.notna(start) and start <= now and (published is None or round_num in published):
                 event_name = str(row.get('EventName', ''))
                 location = str(row.get('Location', ''))
                 country = str(row.get('Country', ''))
@@ -187,11 +172,26 @@ def get_drivers_teams(session_id: str):
     results = None
     event_name = f"{gp_name} Grand Prix"
     official_event_name = f"Formula 1 {gp_name} Grand Prix {year}"
+    source = "FastF1"
     
     try:
         session = fastf1.get_session(year, gp_name, 'R')
-        session.load(telemetry=False, laps=False, weather=False)
-        results = session.results
+        if year == datetime.datetime.now(datetime.timezone.utc).year:
+            from app.services.published_results import race_entry_results
+            try:
+                recorded = race_entry_results(year, int(session.event["RoundNumber"]), session.date.strftime("%Y-%m-%d"))
+            except (OSError, ValueError, KeyError):
+                recorded = None
+            if recorded:
+                results = pd.DataFrame([{
+                    "Abbreviation": r["Driver"]["code"], "DriverNumber": r["number"], "FirstName": r["Driver"]["givenName"],
+                    "LastName": r["Driver"]["familyName"], "TeamName": r["Constructor"]["name"],
+                    "GridPosition": r["grid"], "Position": r["position"]
+                } for r in recorded[1]])
+                source = "Jolpica F1 classification"
+        if results is None:
+            session.load(telemetry=False, laps=False, weather=False, messages=False)
+            results = session.results
         if session.event is not None and 'EventName' in session.event:
             event_name = session.event['EventName']
             official_event_name = getattr(session.event, 'OfficialEventName', event_name)
@@ -212,7 +212,7 @@ def get_drivers_teams(session_id: str):
             last_name = str(row.get('LastName', '')).strip()
             full_name = f"{first_name} {last_name}".strip() or str(row.get('FullName', driver_code))
             
-            team_name = str(row.get('TeamName', 'Unknown Team')).strip()
+            team_name = team_label(str(row.get('TeamName', 'Unknown Team')).strip(), year)
             raw_color = str(row.get('TeamColor', '')).strip()
             team_color = get_team_color(team_name, raw_color)
             
@@ -229,8 +229,8 @@ def get_drivers_teams(session_id: str):
                 'team_id': team_id,
                 'team_name': team_name,
                 'team_color': team_color,
-                'grid_position': int(row.get('GridPosition', 0)) if str(row.get('GridPosition', '')).isdigit() else 0,
-                'position': int(row.get('Position', 0)) if str(row.get('Position', '')).isdigit() else 0
+                'grid_position': int(row.get('GridPosition', 0)) if pd.notna(row.get('GridPosition')) else 0,
+                'position': int(row.get('Position', 0)) if pd.notna(row.get('Position')) else 0
             }
             
             drivers_list.append(driver_obj)
@@ -247,6 +247,7 @@ def get_drivers_teams(session_id: str):
             teams_dict[team_id]['drivers'].append(driver_obj)
     else:
         # Fallback to database race_results + drivers + constructors
+        source = "FrontWing session archive"
         from app.core.db import execute_query
         db_rows = execute_query('''
             SELECT rr.driver_id, d.code as driver_code, d.driver_number as driver_num, 
@@ -271,7 +272,7 @@ def get_drivers_teams(session_id: str):
             first_name = str(row.get('first_name') or '').strip()
             last_name = str(row.get('last_name') or '').strip()
             full_name = f"{first_name} {last_name}".strip() or driver_code
-            team_name = str(row.get('team_name') or 'Unknown Team').strip()
+            team_name = team_label(str(row.get('team_name') or 'Unknown Team').strip(), year)
             team_color = get_team_color(team_name)
             team_id = str(row.get('constructor_id') or team_name).lower().replace(' ', '_').replace('-', '_')
             driver_id = str(row.get('driver_id') or driver_code).lower()
@@ -312,6 +313,7 @@ def get_drivers_teams(session_id: str):
         'grand_prix': event_name,
         'official_name': official_event_name,
         'total_drivers': len(drivers_list),
+        'source': source,
         'teams': teams_list,
         'drivers': sorted(drivers_list, key=lambda d: (d['position'] if d['position'] > 0 else 99))
     }
@@ -369,128 +371,66 @@ def get_ghost_battle_data(session_id: str, driver_ids: list):
     year, gp_name = parse_session_identifier(session_id)
     
     session = fastf1.get_session(year, gp_name, 'R')
-    session.load(telemetry=True, laps=True, weather=False)
-    
-    circuit_name = session.event.get('Location', gp_name)
+    session.load(telemetry=True, laps=True, weather=False, messages=False)
     circuit_key = gp_name.lower().replace(' ', '_')
-    
-    # Normalize requested driver codes
-    target_drivers = [str(d).strip().upper() for d in driver_ids]
-    
+    archive = ReplayArchive(CACHE_DIR, session.date) if year >= 2023 else None
+    try:
+        laps = session.laps
+    except DataNotLoadedError:
+        laps = None
+    results = session.results
     processed_drivers = []
+    unavailable = []
     raw_centerline_points = None
-    
-    # Find quickest overall lap across the session to identify circuit centerline
-    overall_fastest = session.laps.pick_fastest()
-    if overall_fastest is not None and not overall_fastest.empty:
-        try:
-            overall_telem = overall_fastest.get_telemetry()
-            if 'X' in overall_telem.columns and 'Y' in overall_telem.columns and 'Z' in overall_telem.columns:
-                step = max(1, len(overall_telem) // 600)
-                sub_telem = overall_telem.iloc[::step]
-                raw_centerline_points = [[float(r['X']), float(r['Y']), float(r['Z'])] for _, r in sub_telem.iterrows()]
-        except Exception as e:
-            pass
-
-    # Extract for each target driver
-    for code in target_drivers:
-        # Find driver in results for metadata
-        drv_result = session.results[session.results['Abbreviation'] == code]
-        driver_name = code
-        team_name = "Formula 1 Team"
-        raw_color = ""
-        if not drv_result.empty:
-            row = drv_result.iloc[0]
-            first_name = str(row.get('FirstName', ''))
-            last_name = str(row.get('LastName', ''))
-            driver_name = f"{first_name} {last_name}".strip() or str(row.get('FullName', code))
-            team_name = str(row.get('TeamName', 'Formula 1 Team'))
-            raw_color = str(row.get('TeamColor', ''))
-            
-        team_color = get_team_color(team_name, raw_color)
-        
-        # Pick driver fastest lap
-        try:
-            drv_laps = session.laps.pick_driver(code).pick_quicklaps()
-            if drv_laps.empty:
-                drv_laps = session.laps.pick_driver(code)
-        except Exception:
-            drv_laps = session.laps[session.laps['Driver'] == code]
-            
-        if drv_laps.empty:
+    for code in dict.fromkeys(str(d).strip().upper() for d in driver_ids):
+        rows = results[results["Abbreviation"] == code]
+        if rows.empty:
+            unavailable.append(code)
             continue
-            
-        fastest_lap = drv_laps.pick_fastest()
-        if fastest_lap is None or fastest_lap.empty:
-            continue
-            
-        lap_time_s = float(fastest_lap['LapTime'].total_seconds())
-        lap_num = int(fastest_lap['LapNumber'])
-        
-        # Sector times
-        def fmt_sec(val):
-            if val is None or (hasattr(val, 'total_seconds') and np.isnan(val.total_seconds())):
-                return "—"
-            return f"{val.total_seconds():.3f}s"
-            
-        s1_str = fmt_sec(fastest_lap.get('Sector1Time'))
-        s2_str = fmt_sec(fastest_lap.get('Sector2Time'))
-        s3_str = fmt_sec(fastest_lap.get('Sector3Time'))
-        
-        # Format mm:ss.sss
-        mins = int(lap_time_s // 60)
-        secs = lap_time_s % 60
-        lap_time_str = f"{mins}:{secs:06.3f}"
-        
-        # Telemetry
-        telem = fastest_lap.get_telemetry()
-        top_speed = float(telem['Speed'].max()) if 'Speed' in telem.columns else 300.0
-        avg_speed = float(telem['Speed'].mean()) if 'Speed' in telem.columns else 220.0
-        
-        if raw_centerline_points is None and 'X' in telem.columns and 'Y' in telem.columns and 'Z' in telem.columns:
-            step = max(1, len(telem) // 600)
-            sub_telem = telem.iloc[::step]
-            raw_centerline_points = [[float(r['X']), float(r['Y']), float(r['Z'])] for _, r in sub_telem.iterrows()]
-
-        # Downsample telemetry for 3D transmission (~600 points per lap)
-        step = max(1, len(telem) // 600)
-        sampled = telem.iloc[::step]
-        
+        driver = rows.iloc[0]
         points = []
-        for _, pt in sampled.iterrows():
-            t_sec = pt['Time'].total_seconds() if hasattr(pt['Time'], 'total_seconds') else 0.0
-            points.append({
-                't': round(float(t_sec), 3),
-                'd': round(float(pt.get('Distance', 0)), 1),
-                's': round(float(pt.get('Speed', 0)), 1),
-                'th': int(pt.get('Throttle', 0)),
-                'br': 1 if pt.get('Brake', False) else 0,
-                'g': int(pt.get('nGear', 0)) if str(pt.get('nGear', '')).isdigit() else 0,
-                'raw_x': float(pt.get('X', 0)),
-                'raw_y': float(pt.get('Y', 0)),
-                'raw_z': float(pt.get('Z', 0))
-            })
-            
+        number = None
+        if laps is not None and not laps.empty:
+            subset = laps[laps["Driver"] == code]
+            lap = subset.pick_fastest() if not subset.empty else None
+            if lap is not None and pd.notna(lap.get("LapTime")):
+                number = int(lap["LapNumber"])
+                duration = lap["LapTime"].total_seconds()
+                sectors = [lap.get(f"Sector{i}Time") for i in (1, 2, 3)]
+                sectors = [v.total_seconds() if pd.notna(v) else None for v in sectors]
+                try:
+                    points = measured_points(lap.get_telemetry(), duration)
+                except (KeyError, ValueError, AttributeError, DataNotLoadedError):
+                    pass
+        source = "FastF1"
+        if not points and archive is not None:
+            try:
+                trace = archive.trace(int(driver["DriverNumber"]), number)
+            except RequestException as exc:
+                raise ArchiveBusy("The position archive could not be reached. Try again shortly.") from exc
+            if trace:
+                number, duration, sectors, samples = trace
+                points = measured_points(samples, duration)
+                source = "OpenF1"
+        if not points:
+            unavailable.append(code)
+            continue
+        if raw_centerline_points is None:
+            raw_centerline_points = [[p["raw_x"], p["raw_y"], p["raw_z"]] for p in points]
+        speeds = [p["s"] for p in points]
+        sector_times = [f"{v:.3f}s" if pd.notna(v) else None for v in sectors]
+        team = team_label(str(driver["TeamName"]), year)
         processed_drivers.append({
-            'driver_id': code.lower(),
-            'code': code,
-            'name': driver_name,
-            'team_name': team_name,
-            'team_color': team_color,
-            'lap_time_s': round(lap_time_s, 3),
-            'lap_time_str': lap_time_str,
-            'lap_number': lap_num,
-            'sector_1': s1_str,
-            'sector_2': s2_str,
-            'sector_3': s3_str,
-            'top_speed': round(top_speed, 1),
-            'avg_speed': round(avg_speed, 1),
-            'telemetry': points
+            "driver_id": code.lower(), "code": code, "name": str(driver.get("FullName") or code),
+            "team_name": team, "team_color": get_team_color(team, driver.get("TeamColor")),
+            "lap_time_s": round(duration, 3), "lap_time_str": f"{int(duration // 60)}:{duration % 60:06.3f}",
+            "lap_number": number, "sector_1": sector_times[0], "sector_2": sector_times[1],
+            "sector_3": sector_times[2], "top_speed": round(max(speeds), 1),
+            "avg_speed": round(sum(speeds) / len(speeds), 1), "telemetry": points, "source": source
         })
-        
     if len(processed_drivers) < 2:
-        raise ValueError(f"Only found valid telemetry for {len(processed_drivers)} of the selected drivers. Minimum 2 required.")
-        
+        missing = ", ".join(unavailable)
+        raise ReplayUnavailable(f"No complete timed lap with position data for {missing}. Select two drivers with recorded laps.")
     # Sort drivers by lap time ascending (P1 first)
     processed_drivers = sorted(processed_drivers, key=lambda d: d['lap_time_s'])
     fastest_time = processed_drivers[0]['lap_time_s']
@@ -523,7 +463,7 @@ def get_ghost_battle_data(session_id: str, driver_ids: list):
             with open(circuit_cache_file, 'w', encoding='utf-8') as f:
                 json.dump({
                     'circuit_key': circuit_key,
-                    'circuit_name': circuit_name,
+                    'circuit_name': session.event.get("Location", gp_name),
                     'points': normalized_centerline
                 }, f)
         except Exception:
@@ -541,6 +481,8 @@ def get_ghost_battle_data(session_id: str, driver_ids: list):
             'total_points': len(normalized_centerline)
         },
         'fastest_lap_time_s': fastest_time,
+        'unavailable_drivers': unavailable,
+        'fetched_at': datetime.datetime.now(datetime.timezone.utc).isoformat(),
         'drivers': processed_drivers
     }
 

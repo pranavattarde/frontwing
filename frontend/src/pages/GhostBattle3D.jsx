@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { BriefingHeader } from "@/components/BriefingHeader";
 import { CircuitCanvas3D } from "@/components/ghost-battle/CircuitCanvas3D";
 import { GhostBattleControls } from "@/components/ghost-battle/GhostBattleControls";
@@ -22,16 +22,19 @@ export function GhostBattle3D() {
   const querySession = searchParams.get("session") || searchParams.get("gp");
   const queryDrivers = searchParams.get("drivers");
 
-  // Step 1: Available Years
-  const [years, setYears] = useState([]);
-  const [selectedYear, setSelectedYear] = useState(2024);
+const [years, setYears] = useState([]);
   const [isLoadingYears, setIsLoadingYears] = useState(true);
-
-  // Step 2: Available Completed GPs
-  const [gps, setGps] = useState([]);
-  const [selectedSessionId, setSelectedSessionId] = useState("");
-  const [selectedGpName, setSelectedGpName] = useState("");
+  const [calendar, setCalendar] = useState(null);
   const [isLoadingGPs, setIsLoadingGPs] = useState(false);
+  const [refreshTick, setRefreshTick] = useState(0);
+  const requestedYear = Number(querySession?.split("_")[0]) || Number(queryYear);
+  const selectedYear = years.includes(requestedYear) ? requestedYear : years[0];
+  const gps = calendar?.year === selectedYear ? calendar.gps : [];
+  const gp = querySession
+    ? gps.find(r => r.session_id === querySession || r.name.toLowerCase() === querySession.toLowerCase())
+    : gps.at(-1);
+  const selectedSessionId = gp?.session_id || "";
+  const selectedGpName = gp?.name || "";
 
   // Step 3: Roster (Teams and Drivers)
   const [roster, setRoster] = useState(null);
@@ -42,8 +45,8 @@ export function GhostBattle3D() {
   const [battleData, setBattleData] = useState(null);
   const [isLoadingBattle, setIsLoadingBattle] = useState(false);
   const [battleError, setBattleError] = useState("");
-  // Publishing the current selection to the URL must not discard its loaded replay.
-  const generatedBattleRef = useRef(null);
+  const requestGeneration = useRef(0);
+  const selectionContext = useRef(null);
   const [authRevision, setAuthRevision] = useState(0);
 
   // Playback State
@@ -55,7 +58,7 @@ export function GhostBattle3D() {
 
   useEffect(() => {
     const authChanged = () => {
-      generatedBattleRef.current = null;
+      requestGeneration.current++;
       setBattleData(null);
       setBattleError("");
       setIsPlaying(false);
@@ -72,141 +75,66 @@ export function GhostBattle3D() {
     };
   }, []);
 
-  // Load Years on Mount
+useEffect(() => {
+    const refresh = () => { if (!document.hidden) setRefreshTick(n => n + 1); };
+    const timer = setInterval(refresh, 5 * 60_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+  }, []);
+
   useEffect(() => {
-    if (generatedBattleRef.current?.session === querySession) return;
-    async function loadYears() {
-      try {
-        setIsLoadingYears(true);
-        const data = await fetchGhostBattleYears();
-        if (data && Array.isArray(data.years) && data.years.length > 0) {
-          setYears(data.years);
-          const detectedYear =
-            querySession && querySession.split("_")[0].length === 4
-              ? parseInt(querySession.split("_")[0])
-              : null;
+    let active = true;
+    fetchGhostBattleYears().then(data => {
+      if (active) setYears(data.years);
+    }).catch(() => {
+      if (active) setBattleError("The season calendar could not be refreshed.");
+    }).finally(() => { if (active) setIsLoadingYears(false); });
+    return () => { active = false; };
+  }, [authRevision, refreshTick]);
 
-          if (detectedYear && data.years.includes(detectedYear)) {
-            setSelectedYear(detectedYear);
-          } else if (queryYear && data.years.includes(parseInt(queryYear))) {
-            setSelectedYear(parseInt(queryYear));
-          } else if (data.years.includes(2024)) {
-            setSelectedYear(2024);
-          } else {
-            setSelectedYear(data.years[0]);
-          }
-        }
-      } catch (err) {
-        console.warn("[GhostBattle3D] Years load warning:", err.message);
-        setYears([]);
-        setBattleError(
-          err.message ||
-            "Available seasons could not be loaded. Please retry or sign in.",
-        );
-      } finally {
-        setIsLoadingYears(false);
-      }
-    }
-    loadYears();
-  }, [querySession, queryYear, authRevision]);
-
-  // Load Completed GPs when Year changes
   useEffect(() => {
     if (!selectedYear) return;
-    if (
-      generatedBattleRef.current?.session === querySession &&
-      generatedBattleRef.current?.year === selectedYear
-    )
-      return;
-    async function loadGPs() {
-      try {
-        setIsLoadingGPs(true);
-        setGps([]);
-        setRoster(null);
-        setSelectedDriverCodes([]);
-        setBattleData(null);
+    let active = true;
+    setIsLoadingGPs(true);
+    fetchGhostBattleGPs(selectedYear).then(data => {
+      if (active) setCalendar({ year: selectedYear, gps: data.gps });
+    }).catch(() => {
+      if (active) setBattleError("The race calendar could not be refreshed.");
+    }).finally(() => { if (active) setIsLoadingGPs(false); });
+    return () => { active = false; };
+  }, [selectedYear, refreshTick, authRevision]);
 
-        const data = await fetchGhostBattleGPs(selectedYear);
-        if (data && Array.isArray(data.gps) && data.gps.length > 0) {
-          setGps(data.gps);
-          // Check if URL specifies a session
-          let matchedGp = null;
-          if (querySession) {
-            matchedGp = data.gps.find(
-              (g) =>
-                g.session_id === querySession ||
-                g.session_id
-                  .toLowerCase()
-                  .includes(querySession.toLowerCase()) ||
-                g.name.toLowerCase().includes(querySession.toLowerCase()),
-            );
-          }
-          if (!matchedGp) {
-            matchedGp =
-              data.gps.find((g) => g.session_id.includes("british")) ||
-              data.gps[0];
-          }
-          setSelectedSessionId(matchedGp.session_id);
-          setSelectedGpName(matchedGp.name);
-        }
-      } catch (err) {
-        console.warn("[GhostBattle3D] GPs load warning:", err.message);
-      } finally {
-        setIsLoadingGPs(false);
-      }
-    }
-    loadGPs();
-  }, [selectedYear, querySession, authRevision]);
+  useEffect(() => {
+    setRoster(null);
+    setBattleData(null);
+    setIsPlaying(false);
+    setSelectedDriverCodes([]);
+    setBattleError("");
+    requestGeneration.current++;
+    setIsLoadingBattle(false);
+  }, [selectedSessionId, authRevision]);
 
-  // Load Roster when Session changes
   useEffect(() => {
     if (!selectedSessionId) return;
-    if (
-      generatedBattleRef.current?.session === selectedSessionId &&
-      generatedBattleRef.current?.drivers === queryDrivers
-    )
-      return;
-    async function loadRoster() {
-      try {
-        setIsLoadingRoster(true);
-        setRoster(null);
-        setSelectedDriverCodes([]);
-        setBattleData(null);
-        setBattleError("");
-
-        const data = await fetchGhostBattleRoster(selectedSessionId);
-        if (data && data.drivers) {
-          setRoster(data);
-          // If queryDrivers is specified, use that
-          if (queryDrivers) {
-            const requested = queryDrivers
-              .split(",")
-              .map((c) => c.trim().toUpperCase())
-              .filter((c) => data.drivers.some((d) => d.code === c));
-            if (requested.length >= 2) {
-              setSelectedDriverCodes(requested.slice(0, 22));
-              return;
-            }
-          }
-          // Default to first two drivers
-          if (data.drivers.length >= 2) {
-            setSelectedDriverCodes([
-              data.drivers[0].code,
-              data.drivers[1].code,
-            ]);
-          }
-        }
-      } catch (err) {
-        console.warn("[GhostBattle3D] Roster load warning:", err.message);
-        setBattleError(
-          "Failed to fetch session driver roster. Please sign in or check your connection.",
-        );
-      } finally {
-        setIsLoadingRoster(false);
-      }
-    }
-    loadRoster();
-  }, [selectedSessionId, queryDrivers, authRevision]);
+    let active = true;
+    setIsLoadingRoster(true);
+    fetchGhostBattleRoster(selectedSessionId).then(data => {
+      if (!active) return;
+      setRoster(data);
+      const eligible = new Set(data.drivers.map(d => d.code));
+      const context = [selectedSessionId, queryDrivers, authRevision].join(":");
+      const restore = selectionContext.current !== context;
+      selectionContext.current = context;
+      setSelectedDriverCodes(previous => {
+        const fromLink = queryDrivers?.split(",").map(code => code.trim().toUpperCase());
+        const defaults = data.drivers.slice(0, 2).map(d => d.code);
+        return (restore ? fromLink || defaults : previous).filter(code => eligible.has(code));
+      });
+    }).catch(() => {
+      if (active) setBattleError("The race entry list could not be refreshed.");
+    }).finally(() => { if (active) setIsLoadingRoster(false); });
+    return () => { active = false; };
+  }, [selectedSessionId, queryDrivers, refreshTick, authRevision]);
 
   // Handle Driver Toggle
   const handleToggleDriver = (code) => {
@@ -245,6 +173,7 @@ export function GhostBattle3D() {
 
   // Step 4: Generate 3D Ghost Battle
   const handleGenerateBattle = async () => {
+    const generation = ++requestGeneration.current;
     if (!selectedSessionId) {
       setBattleError("Please select a completed Grand Prix session.");
       return;
@@ -266,14 +195,9 @@ export function GhostBattle3D() {
         selectedSessionId,
         selectedDriverCodes,
       );
-      if (data && data.drivers) {
+      if (generation === requestGeneration.current && data?.drivers?.length >= 2) {
         setBattleData(data);
         setIsPlaying(document.documentElement.dataset.motion !== "paused");
-        generatedBattleRef.current = {
-          session: selectedSessionId,
-          drivers: selectedDriverCodes.join(","),
-          year: selectedYear,
-        };
         setSearchParams({
           session: selectedSessionId,
           drivers: selectedDriverCodes.join(","),
@@ -287,9 +211,9 @@ export function GhostBattle3D() {
       }
     } catch (err) {
       console.error("[GhostBattle3D] Battle load error:", err);
-      setBattleError(err.message || "Failed to generate 3D ghost battle.");
+      if (generation === requestGeneration.current) setBattleError(err.message || "Failed to generate 3D ghost battle.");
     } finally {
-      setIsLoadingBattle(false);
+      if (generation === requestGeneration.current) setIsLoadingBattle(false);
     }
   };
 
@@ -401,26 +325,17 @@ export function GhostBattle3D() {
                 className="text-badge font-mono uppercase text-text-muted flex items-center justify-between"
               >
                 <span>Step 1: Select Season</span>
-                {selectedYear === 2026 && (
-                  <span className="text-[9px] font-mono text-accent-primary px-1.5 py-0.5 rounded-badge bg-accent-primary/10 border border-accent-primary/30 font-bold">
-                    2026 Grid Active
-                  </span>
-                )}
               </label>
               <F1Dropdown
                 id="year-select"
                 value={selectedYear}
-                onChange={(val) => setSelectedYear(parseInt(val))}
+                onChange={(val) => setSearchParams({ year: String(val) })}
                 disabled={isLoadingYears || isLoadingBattle}
                 placeholder="Select Season..."
                 accentColor="red"
                 options={years.map((y) => ({
                   value: y,
                   label: `${y} Season`,
-                  sublabel:
-                    y === 2026
-                      ? "Authentic 2026 Regulations Grid & Lineups"
-                      : "Official Session Telemetry",
                 }))}
               />
             </div>
@@ -442,9 +357,7 @@ export function GhostBattle3D() {
                 id="gp-select"
                 value={selectedSessionId}
                 onChange={(val) => {
-                  setSelectedSessionId(val);
-                  const found = gps.find((g) => g.session_id === val);
-                  if (found) setSelectedGpName(found.name);
+                  setSearchParams({ session: val });
                 }}
                 disabled={isLoadingGPs || gps.length === 0 || isLoadingBattle}
                 placeholder={
@@ -490,6 +403,10 @@ export function GhostBattle3D() {
           </div>
 
           {/* Error Banner if any */}
+          {battleData && <p className="text-sm" role="status">
+            Recorded lap data from {[...new Set(battleData.drivers.map(d => d.source).filter(Boolean))].join(" and ")}.
+            {battleData.unavailable_drivers?.length > 0 && ` No complete position trace for ${battleData.unavailable_drivers.join(", ")}.`}
+          </p>}
           {battleError && (
             <div className="p-3 rounded-card bg-accent-danger/10 border border-accent-danger/40 text-accent-danger text-xs font-mono">
               {battleError}

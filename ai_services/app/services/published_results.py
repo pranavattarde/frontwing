@@ -2,7 +2,14 @@ import json
 from urllib.request import Request, urlopen
 
 
-def published_classification(year, round_number, event_date):
+def published_rounds(year):
+    url = f"https://api.jolpi.ca/ergast/f1/{int(year)}/results/1.json?limit=100"
+    with urlopen(Request(url, headers={"User-Agent": "FrontWing race calendar"}), timeout=10) as response:
+        races = json.load(response)["MRData"]["RaceTable"]["Races"]
+    return {int(r["round"]) for r in races if int(r["season"]) == year and r.get("Results")}
+
+
+def race_entry_results(year, round_number, event_date):
     """Read the published race classification and verify its season, round and date."""
     url = f"https://api.jolpi.ca/ergast/f1/{int(year)}/{int(round_number)}/results.json"
     with urlopen(Request(url, headers={"User-Agent": "FrontWing race classification"}), timeout=10) as response:
@@ -15,6 +22,14 @@ def published_classification(year, round_number, event_date):
     rows = sorted(race.get("Results", []), key=lambda row: int(row["position"]))
     if not rows or rows[0]["position"] != "1":
         return None
+    return url, rows
+
+
+def published_classification(year, round_number, event_date):
+    recorded = race_entry_results(year, round_number, event_date)
+    if not recorded:
+        return None
+    url, rows = recorded
 
     def driver(row):
         person = row["Driver"]

@@ -167,6 +167,16 @@ app.use('/api/sessions', sessionRoutes);
 app.use('/sessions', sessionRoutes);
 
 const { requireMaintenance } = require('./middleware/maintenance');
+const { fetchAI } = require('./services/ai-client');
+
+app.post('/api/sessions/sync-latest', requireMaintenance, async (_req, res, next) => {
+  try {
+    const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
+    const reply = await fetchAI(base + '/sessions/sync-latest', { method: 'POST', signal: AbortSignal.timeout(150000) });
+    if (!reply.ok) return res.status(503).json({ error: 'Published timing could not be synchronized' });
+    return res.json(await reply.json());
+  } catch (error) { next(error); }
+});
 
 // Live Hero Schedule & Editorial Pipelines (Fixes T & V)
 app.get(['/api/hero/current', '/hero/current'], HeroController.getCurrent);

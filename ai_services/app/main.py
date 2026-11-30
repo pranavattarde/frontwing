@@ -107,6 +107,22 @@ def refresh_hero_endpoint():
         logger.error(f"Error refreshing hero schedule: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail=safe_error_detail(e))
 
+@app.post("/sessions/sync-latest")
+def sync_latest_session():
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+    try:
+        completed = subprocess.run([sys.executable, "-m", "app.ingestion.published_race"],
+                                   cwd=Path(__file__).resolve().parents[1], capture_output=True,
+                                   text=True, check=True, timeout=140)
+        return json.loads(completed.stdout.splitlines()[-1])
+    except Exception as exc:
+        logger.error("Latest race synchronization failed: %s", type(exc).__name__, exc_info=True)
+        raise HTTPException(status_code=503, detail="Published timing could not be synchronized") from exc
+
+
 @app.post("/score")
 def score_driver(req: ScoreRequest):
     """Calculates and aggregates race performance scores for a driver."""
@@ -358,10 +374,15 @@ def ghost_battle_roster(session_id: str):
 @app.post("/ghost-battle/data")
 def ghost_battle_telemetry_data(req: GhostBattleDataRequest):
     """Generates 3D coordinates, speed, throttle, brake, and deltas for multi-driver ghost battle."""
+    from app.services.replay_archive import ArchiveBusy, ReplayUnavailable
     try:
         from app.services.ghost_battle_service import get_ghost_battle_data
         data = get_ghost_battle_data(req.session_id, req.driver_ids)
         return data
+    except ReplayUnavailable as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except ArchiveBusy as exc:
+        raise HTTPException(status_code=503, detail=str(exc), headers={"Retry-After": "30"}) from exc
     except Exception as e:
         logger.error(f"Error generating ghost battle telemetry data: {e}")
         raise HTTPException(status_code=500, detail=safe_error_detail(e))

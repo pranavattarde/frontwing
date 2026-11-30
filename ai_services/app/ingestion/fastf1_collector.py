@@ -279,6 +279,7 @@ class FastF1Collector(BaseCollector):
         )
 
         # 2. Process drivers & constructors & race_results (2. drivers & 6. race_results tables)
+        race_driver_ids = {}
         if hasattr(session, 'results') and session.results is not None and len(session.results) > 0:
             for _, r_row in session.results.iterrows():
                 try:
@@ -286,6 +287,7 @@ class FastF1Collector(BaseCollector):
                     drv_id = str(r_row.get('DriverId', '')).lower()
                     if not drv_id or drv_id == 'nan':
                         drv_id = str(r_row.get('LastName', code)).lower()
+                    race_driver_ids[code] = drv_id
                     
                     team_name = str(r_row.get('TeamName', 'Unknown Team'))
                     constructor_id = team_name.lower().replace(' ', '_')
@@ -373,7 +375,7 @@ class FastF1Collector(BaseCollector):
                 progress_callback(drv_pct, f"Extracting telemetry traces for driver {drv_code} ({idx_drv+1}/{len(drivers_list)})...")
 
             drv_rows = execute_query("SELECT id FROM drivers WHERE code = %s", (drv_code,), fetch=True)
-            drv_id = drv_rows[0]['id'] if (drv_rows and isinstance(drv_rows, list)) else drv_code.lower()
+            drv_id = race_driver_ids.get(drv_code) or (drv_rows[0]['id'] if drv_rows else drv_code.lower())
             
             exists_drv = execute_query("SELECT id FROM drivers WHERE id = %s", (drv_id,), fetch=True)
             if not exists_drv:
@@ -382,7 +384,7 @@ class FastF1Collector(BaseCollector):
                     (drv_id, drv_code, "Driver", drv_code)
                 )
 
-            drv_laps = laps_df.pick_driver(drv_code)
+            drv_laps = laps_df[laps_df["Driver"] == drv_code]
             stints_groups = drv_laps.groupby('Stint')
 
             for stint_num, stint_df in stints_groups:
@@ -412,7 +414,7 @@ class FastF1Collector(BaseCollector):
                 s3_ms = int(lap_row['Sector3Time'].total_seconds() * 1000) if not pandas_is_null(lap_row['Sector3Time']) else None
                 
                 compound = str(lap_row.get('Compound', 'UNKNOWN')).upper() if not pandas_is_null(lap_row.get('Compound')) else 'UNKNOWN'
-                is_pit_out = bool(lap_row.get('PitOutTime')) if 'PitOutTime' in lap_row and not pandas_is_null(lap_row.get('PitOutTime')) else False
+                is_pit_out = not pandas_is_null(lap_row.get('PitOutTime')) or bool(lap_row.get('IsPitOut', False))
                 is_valid = bool(lap_row.get('IsValid', True)) if 'IsValid' in lap_row and not pandas_is_null(lap_row.get('IsValid')) else True
 
                 lap_rows[lap_num] = (session_id, drv_id, lap_num, lap_time_ms, s1_ms, s2_ms, s3_ms, compound, is_pit_out, is_valid)

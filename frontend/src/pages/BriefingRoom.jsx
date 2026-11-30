@@ -238,23 +238,28 @@ export function BriefingRoom() {
       setLatest(null);
     }
   }, []);
-  const loadFeeds = useCallback(async () => {
-    setRaceLoading(true);
-    setNewsLoading(true);
-    await Promise.all([
+  const refreshing = useRef(false);
+  const loadFeeds = useCallback(async (background = false) => {
+    if (refreshing.current) return;
+    refreshing.current = true;
+    if (background !== true) { setRaceLoading(true); setNewsLoading(true); }
+    try { await Promise.all([
       fetchHeroCurrent().then((currentRace) => {
-        setRace(currentRace?.event_name ? currentRace : null);
+        if (currentRace?.event_name) setRace(currentRace);
         setRaceLoading(false);
       }),
       fetchEditorialCurrent().then((news) => {
-        setEditorial(news);
+        if (news) setEditorial(news);
         setNewsLoading(false);
       }),
-    ]);
+    ]); } finally { refreshing.current = false; }
   }, []);
   useEffect(() => {
     loadHistory();
     loadFeeds();
+    const refreshVisible = () => { if (!document.hidden) loadFeeds(true); };
+    const refreshTimer = setInterval(refreshVisible, 5 * 60_000);
+    document.addEventListener("visibilitychange", refreshVisible);
     const prefillQuery = (event) => {
       if (event.detail?.query) setPrefill(event.detail.query);
     };
@@ -265,6 +270,8 @@ export function BriefingRoom() {
     const clock = setInterval(() => setNow(Date.now()), 1000);
     return () => {
       clearInterval(clock);
+      clearInterval(refreshTimer);
+      document.removeEventListener("visibilitychange", refreshVisible);
       window.removeEventListener("frontwing-auth-changed", loadHistory);
       window.removeEventListener("frontwing-auth-unauthorized", loadHistory);
       window.removeEventListener("frontwing-history-updated", loadHistory);

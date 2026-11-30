@@ -19,7 +19,7 @@ class GhostBattleController {
    */
   static async getAvailableGPs(req, res) {
     try {
-      const year = req.query.year || req.query.season || 2024;
+      const year = req.query.year || req.query.season || new Date().getUTCFullYear();
       const data = await GhostBattleService.getAvailableGPs(year);
       return res.json(data);
     } catch (err) {
@@ -72,7 +72,7 @@ class GhostBattleController {
       console.error('[GhostBattleController] getGhostBattleData error:', err.message, err.stack);
       const statusCode = err.status || 500;
       const isProd = process.env.NODE_ENV === 'production';
-      const safeMsg = statusCode >= 500 && isProd
+      const safeMsg = statusCode === 503 ? 'The recorded position feed is temporarily unavailable. Please try again shortly.' : statusCode >= 500 && isProd
         ? 'Internal server error retrieving ghost battle telemetry'
         : err.message;
       return res.status(statusCode).json({ status: 'error', message: safeMsg });
