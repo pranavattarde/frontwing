@@ -30,13 +30,9 @@ def test_strategy_unmodeled_variable_detection():
     assert detect_unmodeled_variable("What if Hamilton pitted on lap 20 onto hards?") is None
 
 
-def test_strategy_query_api_endpoint():
+def test_strategy_query_api_endpoint(gateway_client):
     """Verifies that POST /strategy/query endpoint executes cleanly through FastAPI."""
-    from fastapi.testclient import TestClient
-    from app.main import app
-    client = TestClient(app)
-
-    response = client.post("/strategy/query", json={"question": "What if Verstappen had late braking into Turn 1 at Dutch GP?"})
+    response = gateway_client.post("/strategy/query", json={"question": "What if Verstappen had late braking into Turn 1 at Dutch GP?"})
     assert response.status_code == 200
     data = response.json()
     assert data["status"] == "success"

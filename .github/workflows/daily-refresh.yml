@@ -10,17 +10,14 @@ jobs:
   refresh-hero:
     name: Refresh Hero Content & Race Debrief
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
     steps:
-      - name: Trigger Live Backend Hero Refresh
+      - name: Refresh and verify the published schedule
+        shell: bash
         run: |
-          echo "Sending refresh request to FrontWing live backend..."
-          RESPONSE=$(curl -s -w "\n%{http_code}" -X POST https://frontwing-backend.onrender.com/hero/refresh)
-          HTTP_CODE=$(echo "$RESPONSE" | tail -n 1)
-          BODY=$(echo "$RESPONSE" | head -n -1)
-          echo "HTTP Status: $HTTP_CODE"
-          echo "Response: $BODY"
-          if [ "$HTTP_CODE" -ne 200 ]; then
-            echo "Warning: Hero refresh returned status $HTTP_CODE"
-          else
-            echo "Hero schedule successfully refreshed!"
-          fi
+          set -euo pipefail
+          TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
+          echo "::add-mask::$TOKEN"
+          curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/hero/refresh \
+            | jq -e '.status == "refreshed" and .data.freshness == "fresh" and .data.source == "fastf1_classification_v2"'

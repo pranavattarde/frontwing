@@ -170,8 +170,8 @@ def load_session_data_from_db(session_id: str, target_driver_id: str) -> Optiona
             "sc_pace": sc_pace
         }
     except Exception as e:
-        logger.error(f"[Simulation] Database query failed in simulator load for session {session_id}, driver {target_driver_id}: {e}", exc_info=True)
-        return None
+        logger.error("Simulation database read failed", exc_info=True)
+        raise
 
 def compute_grid_median_deg(session_id: str) -> Dict[str, float]:
     """Calculates real grid median tire degradation slopes per compound from session stints."""
@@ -406,7 +406,8 @@ def run_strategy_simulation(
             )
             logger.info(f"[Simulation] Saved run outcomes to database for driver: {driver_id}")
         except Exception as e:
-            logger.error(f"[Simulation] Failed to save simulation to DB: {e}", exc_info=True)
+            logger.error("Simulation write failed", exc_info=True)
+            raise
             
     return response
 

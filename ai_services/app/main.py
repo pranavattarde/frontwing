@@ -15,7 +15,8 @@ if hasattr(sys.stderr, "reconfigure"):
         pass
 
 from datetime import datetime, timezone
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Depends
+from app.core.service_auth import require_gateway
 from pydantic import BaseModel
 from typing import Dict, Any, Optional, List
 
@@ -33,6 +34,7 @@ def safe_error_detail(e: Exception) -> str:
     return "An internal error occurred in AI service." if is_production else str(e)
 
 app = FastAPI(
+    dependencies=[Depends(require_gateway)],
     title="FrontWing AI Service",
     description="FastAPI service for Formula 1 telemetry scoring and strategy simulations",
     version="1.0.0",
@@ -63,21 +65,20 @@ from app.core.startup import run_startup_health_checks
 # Run validation checks on FastAPI boot
 @app.on_event("startup")
 def startup_event():
-    logger.info("[Startup] Running FrontWing AI service initialization checks.")
-    # Run checks, this will raise RuntimeError if any critical dependency is missing
-    diagnostics = run_startup_health_checks()
-    
-    # Trigger background seeding if DB is empty
+    logger.info("[Startup] Starting telemetry worker.")
+    from app.ingestion.jobs import start_worker
+    start_worker()
+
+
+@app.get("/ready")
+def readiness():
     from app.core.db import execute_query
     try:
-        res = execute_query("SELECT COUNT(*) as count FROM sessions", fetch=True)
-        if res and res[0]["count"] == 0:
-            logger.info("[Startup] Database sessions table is empty. Seeding F1 GP race weekend in background...")
-            import threading
-            from app.ingestion.loader import load_default_race_weekend
-            threading.Thread(target=load_default_race_weekend, daemon=True).start()
-    except Exception as e:
-        logger.warning(f"[Startup] Failed to check sessions or trigger background ingestion: {e}")
+        execute_query("SELECT session_id FROM telemetry_jobs LIMIT 0", fetch=True)
+        return {"ready": True}
+    except Exception:
+        raise HTTPException(status_code=503, detail="Storage unavailable")
+
 
 @app.get("/health")
 def health_check():
@@ -89,13 +90,11 @@ def health_diagnostics():
     """Enterprise health and service diagnostics endpoint."""
     try:
         diagnostics = run_startup_health_checks()
-        status_code = 200 if diagnostics.get("healthy", True) else 200 # degraded status is 200 OK with degraded flags
         return diagnostics
     except Exception as e:
         raise HTTPException(status_code=500, detail=safe_error_detail(e))
 
 @app.post("/hero/refresh")
-@app.get("/hero/refresh")
 def refresh_hero_endpoint():
     """Refreshes live FastF1 championship schedule and authentic race debrief into PostgreSQL."""
     try:
@@ -235,22 +234,9 @@ def engineer_query(req: QueryRequest):
 @app.get("/sessions/backfill-status/{session_id}")
 async def get_session_backfill_status(session_id: str):
     """Returns the real-time progress and stage of an asynchronous telemetry backfill job."""
-    from app.ingestion.fastf1_collector import get_backfill_job
+    from app.ingestion.jobs import get_backfill_job
     job = get_backfill_job(session_id)
     if not job:
-        from app.core.db import execute_query
-        try:
-            cnt = execute_query("SELECT COUNT(*) as cnt FROM telemetry_metadata WHERE session_id = %s", (session_id,), fetch=True)
-            if cnt and cnt[0]["cnt"] > 0:
-                return {
-                    "session_id": session_id,
-                    "status": "completed",
-                    "progress_pct": 100,
-                    "stage": "Telemetry rows ready in database.",
-                    "error": None
-                }
-        except Exception:
-            pass
         return {
             "session_id": session_id,
             "status": "not_found",

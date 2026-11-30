@@ -1,3 +1,4 @@
+const { fetchAI } = require('./ai-client');
 const path = require('path');
 const fs = require('fs');
 const { execFile } = require('child_process');
@@ -96,7 +97,7 @@ class HeroService {
     // 1. Try remote AI Service endpoint (FastAPI on Hugging Face Spaces)
     try {
       console.log(`[HeroService] Triggering remote refresh via ${aiServiceUrl}/hero/refresh...`);
-      const response = await fetch(`${aiServiceUrl}/hero/refresh`, {
+      const response = await fetchAI(`${aiServiceUrl}/hero/refresh`, {
         method: 'POST',
         headers: { 
           'Content-Type': 'application/json',
@@ -232,4 +233,4 @@ class HeroService {
   }
 }
 
-module.exports = { HeroService };
+module.exports = { HeroService, publicSnapshot };

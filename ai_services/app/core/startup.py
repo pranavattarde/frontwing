@@ -136,43 +136,6 @@ def run_startup_health_checks() -> Dict[str, Any]:
         cur.execute("SELECT 1;")
         db_connected = True
         
-        # Execute database migrations automatically
-        try:
-            import os
-            base_dir = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(__file__))))
-            mig_dirs = [
-                os.path.join(base_dir, "database", "migrations"),
-                os.path.join(os.getcwd(), "database", "migrations"),
-                os.path.join(os.getcwd(), "..", "database", "migrations"),
-                "/app/database/migrations",
-            ]
-            mig_dir = next((d for d in mig_dirs if os.path.exists(d)), None)
-            if mig_dir:
-                for sql_file in ["01_init_schema.sql", "02_intelligence_tables.sql", "03_auth_and_history.sql"]:
-                    fpath = os.path.join(mig_dir, sql_file)
-                    if os.path.exists(fpath):
-                        with open(fpath, "r", encoding="utf-8") as sf:
-                            cur.execute(sf.read())
-                            conn.commit()
-                        logger.info(f"[Startup Migrations] Executed {sql_file}")
-            
-            # Ensure conversations table exists
-            cur.execute("""
-                CREATE TABLE IF NOT EXISTS conversations (
-                    id SERIAL PRIMARY KEY,
-                    conversation_id VARCHAR(255) NOT NULL,
-                    question TEXT NOT NULL,
-                    answer TEXT,
-                    context JSONB,
-                    timestamp TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-                );
-                CREATE INDEX IF NOT EXISTS idx_conversations_cid ON conversations(conversation_id);
-            """)
-            conn.commit()
-        except Exception as mig_err:
-            logger.warning(f"[Startup Migrations] Migration check notice: {mig_err}")
-            conn.rollback()
-
         # Query counts
         try:
             cur.execute("SELECT COUNT(*) FROM sessions;")
@@ -186,7 +149,7 @@ def run_startup_health_checks() -> Dict[str, Any]:
             
         cur.close()
         conn.close()
-        print("[OK] PostgreSQL reachable & schemas migrated")
+        print("[OK] PostgreSQL reachable")
         print(f"[OK] Sessions loaded: {sessions_count} in database")
         print(f"[OK] Drivers loaded: {drivers_count} in database")
         print(f"[OK] Telemetry dataset count: {telemetry_count} metadata cache records")
@@ -197,6 +160,7 @@ def run_startup_health_checks() -> Dict[str, Any]:
             "telemetry_count": telemetry_count
         }
     except Exception as e:
+        is_healthy = False
         print(f"[FAIL] PostgreSQL reachable: FAILED ({e})")
         diagnostics["database"] = {
             "status": "unhealthy (unreachable)",
@@ -220,43 +184,9 @@ def run_startup_health_checks() -> Dict[str, Any]:
             "error": str(e)
         }
 
-    # 7. LLM Providers reachability check
-    gemini_key = settings.GEMINI_API_KEY
-    groq_key = settings.GROQ_API_KEY
-    gemini_reachable = False
-    groq_reachable = False
-    
-    # We test client initialization and reachability
-    if gemini_key:
-        try:
-            # Try a lightweight API lookup to verify key validity
-            from google import genai
-            client = genai.Client(api_key=gemini_key)
-            # Just listing models is a zero-cost API check
-            client.models.list()
-            gemini_reachable = True
-            print("[OK] Gemini reachable")
-        except Exception as e:
-            print(f"[FAIL] Gemini reachable: FAILED ({e})")
-    else:
-        print("[FAIL] Gemini reachable: FAILED (GEMINI_API_KEY is not configured)")
-
-    if groq_key:
-        try:
-            from groq import Groq
-            client = Groq(api_key=groq_key)
-            client.models.list()
-            groq_reachable = True
-            print("[OK] Groq reachable")
-        except Exception as e:
-            print(f"[FAIL] Groq reachable: FAILED ({e})")
-    else:
-        print("[FAIL] Groq reachable: FAILED (GROQ_API_KEY is not configured)")
-
     diagnostics["providers"] = {
-        "gemini_reachable": gemini_reachable,
-        "groq_reachable": groq_reachable,
-        "status": "healthy" if (gemini_reachable or groq_reachable) else "degraded"
+        "gemini_configured": bool(settings.GEMINI_API_KEY),
+        "groq_configured": bool(settings.GROQ_API_KEY)
     }
 
     # 8. Simulation operational check

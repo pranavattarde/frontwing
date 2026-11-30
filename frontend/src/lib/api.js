@@ -1,6 +1,4 @@
-const getBackendUrl = () => {
-  return import.meta.env?.VITE_API_URL || "http://localhost:5000";
-};
+export const getBackendUrl = () => (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "").replace(/\/api$/, "") + "/api";
 
 function clearPrivateInvestigations() {
   for (const key of Object.keys(localStorage)) {
@@ -379,7 +377,7 @@ export async function submitStrategyQuery(question, conversationId = null, conte
 export async function fetchHeroCurrent() {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/api/hero/current`, { signal: AbortSignal.timeout(30000) });
+    const response = await fetch(`${backendUrl}/hero/current`, { signal: AbortSignal.timeout(30000) });
     if (!response.ok) return null;
     return await response.json();
   } catch (err) {
@@ -391,7 +389,7 @@ export async function fetchHeroCurrent() {
 export async function fetchEditorialCurrent() {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/api/editorial/current`, { signal: AbortSignal.timeout(10000) });
+    const response = await fetch(`${backendUrl}/editorial/current`, { signal: AbortSignal.timeout(10000) });
     if (!response.ok) return null;
     return await response.json();
   } catch (err) {
@@ -403,7 +401,7 @@ export async function fetchEditorialCurrent() {
 export async function fetchGhostBattleYears() {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/api/ghost-battle/available-years`, {
+    const response = await fetch(`${backendUrl}/ghost-battle/available-years`, {
       headers: getAuthHeaders()
     });
     if (response.status === 401) {
@@ -421,7 +419,7 @@ export async function fetchGhostBattleYears() {
 export async function fetchGhostBattleGPs(year) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/api/ghost-battle/available-gps?year=${encodeURIComponent(year)}`, {
+    const response = await fetch(`${backendUrl}/ghost-battle/available-gps?year=${encodeURIComponent(year)}`, {
       headers: getAuthHeaders()
     });
     if (response.status === 401) {
@@ -439,7 +437,7 @@ export async function fetchGhostBattleGPs(year) {
 export async function fetchGhostBattleRoster(sessionId) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/api/ghost-battle/drivers-teams?session_id=${encodeURIComponent(sessionId)}`, {
+    const response = await fetch(`${backendUrl}/ghost-battle/drivers-teams?session_id=${encodeURIComponent(sessionId)}`, {
       headers: getAuthHeaders()
     });
     if (response.status === 401) {
@@ -457,7 +455,7 @@ export async function fetchGhostBattleRoster(sessionId) {
 export async function fetchGhostBattleData(sessionId, driverIds) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await fetch(`${backendUrl}/api/ghost-battle/data`, {
+    const response = await fetch(`${backendUrl}/ghost-battle/data`, {
       method: "POST",
       headers: getAuthHeaders(),
       body: JSON.stringify({ session_id: sessionId, driver_ids: driverIds })

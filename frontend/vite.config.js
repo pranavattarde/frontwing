@@ -5,6 +5,7 @@ import { seoDocuments } from './seo-build.js';
 
 export default defineConfig({
   plugins: [react(), seoDocuments()],
+  server: { proxy: { "/api": "http://127.0.0.1:5000" } },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, './src'),

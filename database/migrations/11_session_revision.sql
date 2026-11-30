@@ -1,0 +1,1 @@
+ALTER TABLE sessions ADD COLUMN IF NOT EXISTS data_revision bigint NOT NULL DEFAULT 0;

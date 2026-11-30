@@ -5,33 +5,10 @@ from app.core.db import execute_query
 from app.core.logger import logger
 from app.ingestion.fastf1_collector import FastF1Collector
 
-_CACHED_CURRENT_F1_SEASON: Optional[int] = None
-
 def get_current_f1_season() -> int:
-    """
-    Returns the current real-world F1 season (calendar year, verified via FastF1 or system date).
-    Dynamic: defaults to current calendar year (e.g. 2026), verified against fastf1.get_event_schedule().
-    """
-    global _CACHED_CURRENT_F1_SEASON
-    if _CACHED_CURRENT_F1_SEASON is not None:
-        return _CACHED_CURRENT_F1_SEASON
+    """The calendar season. Session resolution separately checks published race data."""
+    return datetime.datetime.now(datetime.timezone.utc).year
 
-    current_year = datetime.datetime.now().year
-    try:
-        import fastf1
-        sched = fastf1.get_event_schedule(current_year)
-        if sched is not None and not sched.empty:
-            _CACHED_CURRENT_F1_SEASON = current_year
-            return current_year
-        sched_prev = fastf1.get_event_schedule(current_year - 1)
-        if sched_prev is not None and not sched_prev.empty:
-            _CACHED_CURRENT_F1_SEASON = current_year - 1
-            return current_year - 1
-    except Exception as e:
-        logger.debug(f"[SessionResolver] FastF1 schedule lookup fallback: {e}")
-
-    _CACHED_CURRENT_F1_SEASON = current_year
-    return current_year
 
 class SessionResolver:
     """

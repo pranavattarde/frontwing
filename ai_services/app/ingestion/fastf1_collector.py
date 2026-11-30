@@ -1,109 +1,21 @@
 import os
 import json
-import threading
-import time
+import hashlib
+import tempfile
+import psycopg2
 import re
 import numpy as np
 import fastf1
 from typing import Dict, Any, List, Optional
 from datetime import datetime
-from pandas import isna as pandas_is_null
 from .base import BaseCollector
 from ..core.logger import logger
-from ..core.db import execute_query
+from ..core.db import execute_query, transaction
 
-def safe_execute_query(query: str, params: tuple = (), fetch: bool = False) -> Any:
-    """Executes database queries safely, falling back gracefully if PostgreSQL is offline."""
-    from ..core.db import _db_last_fail, _DB_FAIL_COOLDOWN
-    if time.time() - _db_last_fail < _DB_FAIL_COOLDOWN:
-        return [] if fetch else None
-    try:
-        return execute_query(query, params, fetch=fetch)
-    except Exception as e:
-        logger.error(f"[FastF1Collector] DB query execution failed: {e}", exc_info=True)
-        return [] if fetch else None
 
-# Global async backfill registry
-_backfill_lock = threading.Lock()
-_backfill_jobs: Dict[str, Dict[str, Any]] = {}
-
-def get_backfill_job(session_id: str) -> Optional[Dict[str, Any]]:
-    with _backfill_lock:
-        job = _backfill_jobs.get(session_id)
-        if job and job.get("status") == "in_progress":
-            # FIX O: 180s server-side timeout transition
-            if time.time() - job.get("started_at", 0) > 180:
-                job["status"] = "failed"
-                job["stage"] = "Backfill job timed out after 3 minutes."
-                job["error"] = "Timeout: FastF1 telemetry ingestion exceeded 180 seconds."
-                job["updated_at"] = time.time()
-        return job
-
-def start_async_backfill(session_id: str) -> Dict[str, Any]:
-    with _backfill_lock:
-        job = _backfill_jobs.get(session_id)
-        if job:
-            if job.get("status") == "in_progress":
-                if time.time() - job.get("started_at", 0) > 180:
-                    job["status"] = "failed"
-                    job["stage"] = "Backfill job timed out after 3 minutes."
-                    job["error"] = "Timeout: FastF1 telemetry ingestion exceeded 180 seconds."
-                    job["updated_at"] = time.time()
-                    return job
-                # Attach to existing in-progress job without spawning duplicate thread
-                return job
-            elif job.get("status") == "completed":
-                return job
-            elif job.get("status") == "failed":
-                if time.time() - job.get("updated_at", 0) < 600:
-                    return job
-        
-        job = {
-            "session_id": session_id,
-            "status": "in_progress",
-            "progress_pct": 5,
-            "stage": "Initializing FastF1 backfill...",
-            "started_at": time.time(),
-            "updated_at": time.time(),
-            "error": None
-        }
-        _backfill_jobs[session_id] = job
-        
-    def _worker():
-        collector = FastF1Collector()
-        try:
-            def _update_progress(pct: int, stage_desc: str):
-                with _backfill_lock:
-                    if session_id in _backfill_jobs:
-                        _backfill_jobs[session_id]["progress_pct"] = pct
-                        _backfill_jobs[session_id]["stage"] = stage_desc
-                        _backfill_jobs[session_id]["updated_at"] = time.time()
-
-            success = collector.backfill_telemetry(session_id, progress_callback=_update_progress)
-            with _backfill_lock:
-                if success:
-                    _backfill_jobs[session_id]["status"] = "completed"
-                    _backfill_jobs[session_id]["progress_pct"] = 100
-                    _backfill_jobs[session_id]["stage"] = "Telemetry backfill complete."
-                else:
-                    _backfill_jobs[session_id]["status"] = "failed"
-                    _backfill_jobs[session_id]["stage"] = "Backfill could not verify telemetry rows."
-                    _backfill_jobs[session_id]["error"] = "No telemetry rows in database after backfill."
-                _backfill_jobs[session_id]["updated_at"] = time.time()
-        except Exception as ex:
-            logger.error(f"[FastF1Collector] Background backfill failed for {session_id}: {ex}", exc_info=True)
-            with _backfill_lock:
-                _backfill_jobs[session_id]["status"] = "failed"
-                _backfill_jobs[session_id]["stage"] = f"Backfill failed: {ex}"
-                _backfill_jobs[session_id]["error"] = str(ex)
-                _backfill_jobs[session_id]["updated_at"] = time.time()
-
-    t = threading.Thread(target=_worker, daemon=True)
-    t.start()
-    return job
 
 class FastF1Collector(BaseCollector):
-    _ingested_sessions_cache = set()
+
 
     def __init__(self, cache_dir: Optional[str] = None):
         super().__init__("FastF1Collector")
@@ -122,7 +34,7 @@ class FastF1Collector(BaseCollector):
             logger.warning(f"[{self.name}] FastF1 cache initialization warning: {e}")
 
     def find_existing_session_id(self, year: int, gp_name: str, session_type: str) -> Optional[str]:
-        """Checks memory cache and PostgreSQL to see if session data is already loaded."""
+        """Resolve an ingested session of the requested type."""
         session_type_map = {
             "R": "Race", "Q": "Qualifying", "SQ": "Sprint Qualifying",
             "S": "Sprint", "FP1": "FP1", "FP2": "FP2", "FP3": "FP3"
@@ -130,35 +42,15 @@ class FastF1Collector(BaseCollector):
         type_str = session_type_map.get(session_type.upper(), session_type)
         gp_clean = gp_name.lower().replace(" ", "_").replace("grand_prix", "").replace("gp", "").strip("_")
         
-        candidates = [
-            f"{year}_{gp_clean}_gp_{type_str.lower()}",
-            f"{year}_{gp_clean}_race",
-            f"{year}_{gp_clean}_q"
-        ]
-
-        # 1. Check in-memory session cache
-        for cid in candidates:
-            if cid in FastF1Collector._ingested_sessions_cache:
-                return cid
-
-        # 2. Check PostgreSQL database tables
-        for cid in candidates:
-            res = safe_execute_query("SELECT id FROM sessions WHERE id = %s", (cid,), fetch=True)
-            if res and isinstance(res, list) and len(res) > 0:
-                FastF1Collector._ingested_sessions_cache.add(res[0]["id"])
-                return res[0]["id"]
-
-        res = safe_execute_query(
-            """
-            SELECT s.id FROM sessions s
-            JOIN races r ON s.race_id = r.id
-            WHERE r.year = %s AND (r.name ILIKE %s OR r.id ILIKE %s) AND (s.type ILIKE %s OR s.id ILIKE %s)
-            """,
-            (year, f"%{gp_name}%", f"%{gp_clean}%", f"%{type_str}%", f"%{type_str.lower()}%"),
-            fetch=True
-        )
+        aliases = {type_str.lower(), session_type.lower(), *(k.lower() for k, v in session_type_map.items() if v == type_str)}
+        candidates = [f"{year}_{gp_clean}{suffix}_{kind}" for kind in aliases for suffix in ("_gp", "")]
+        res = execute_query(
+            """SELECT s.id FROM sessions s JOIN races r ON r.id=s.race_id
+               WHERE r.year=%s AND lower(s.type)=ANY(%s)
+               AND (s.id=ANY(%s) OR r.name ILIKE %s OR r.id ILIKE %s)
+               ORDER BY (s.id=ANY(%s)) DESC, s.id LIMIT 1""",
+            (year, list(aliases), candidates, gp_name, f"%{gp_clean}%", candidates), fetch=True)
         if res and isinstance(res, list) and len(res) > 0:
-            FastF1Collector._ingested_sessions_cache.add(res[0]["id"])
             return res[0]["id"]
             
         return None
@@ -196,23 +88,7 @@ class FastF1Collector(BaseCollector):
         """
         existing_id = self.find_existing_session_id(year, gp_name, session_type)
         if existing_id:
-            if force_telemetry:
-                drv_telem_cnt = safe_execute_query(
-                    "SELECT COUNT(DISTINCT driver_id) as drv_cnt, COUNT(*) as cnt FROM telemetry_metadata WHERE session_id = %s",
-                    (existing_id,),
-                    fetch=True
-                )
-                drv_cnt = drv_telem_cnt[0]["drv_cnt"] if drv_telem_cnt else 0
-                tot_cnt = drv_telem_cnt[0]["cnt"] if drv_telem_cnt else 0
-                if drv_cnt >= 15 and tot_cnt >= 100:
-                    logger.info(f"[{self.name}] Session {existing_id} already has complete telemetry ({tot_cnt} rows across {drv_cnt} drivers).")
-                    return {
-                        "status": "cached",
-                        "session_id": existing_id,
-                        "message": "Session and telemetry already exist in PostgreSQL database."
-                    }
-                logger.info(f"[{self.name}] Session {existing_id} exists in DB but lacks complete telemetry ({tot_cnt} rows across {drv_cnt} drivers). Upgrading/backfilling telemetry (telemetry=True)...")
-            else:
+            if not force_telemetry:
                 logger.info(f"[{self.name}] Session {year} {gp_name} ({session_type}) already exists in DB: {existing_id}")
                 return {
                     "status": "cached",
@@ -253,8 +129,9 @@ class FastF1Collector(BaseCollector):
                 }
             if progress_callback:
                 progress_callback(45, "Session package downloaded. Ingesting timing matrices into database...")
-            session_id = self.process_and_save(session, load_telemetry=should_fetch_telem, progress_callback=progress_callback)
-            FastF1Collector._ingested_sessions_cache.add(session_id)
+            with transaction():
+                session_id = self.process_and_save(session, load_telemetry=should_fetch_telem, progress_callback=progress_callback)
+                execute_query("UPDATE sessions SET data_revision=data_revision+1 WHERE id=%s", (session_id,))
             return {
                 "status": "loaded",
                 "session_id": session_id,
@@ -278,7 +155,7 @@ class FastF1Collector(BaseCollector):
         if progress_callback:
             progress_callback(10, "Querying session metadata from database...")
             
-        sess_meta = safe_execute_query(
+        sess_meta = execute_query(
             """
             SELECT r.year, r.name as gp_name, s.type as session_type, c.name as circuit_name
             FROM sessions s
@@ -310,7 +187,7 @@ class FastF1Collector(BaseCollector):
 
         res = self.load_session(year, gp_name, session_type=stype, load_telemetry=True, force_telemetry=True, progress_callback=progress_callback)
         if res.get("status") in ("loaded", "cached"):
-            cnt_chk = safe_execute_query(
+            cnt_chk = execute_query(
                 "SELECT COUNT(*) as cnt FROM telemetry_metadata WHERE session_id = %s",
                 (session_id,),
                 fetch=True
@@ -333,9 +210,7 @@ class FastF1Collector(BaseCollector):
 
     def process_and_save(self, session: fastf1.core.Session, load_telemetry: bool = False, progress_callback=None) -> str:
         """Extracts sessions, drivers, laps, stints, weather, race_results, and optionally telemetry_metadata into PostgreSQL."""
-        from app.core.session_resolver import get_current_f1_season
-        default_yr = get_current_f1_season()
-        year = int(session.event.get('Season', getattr(session.event, 'year', default_yr))) if hasattr(session.event, 'get') else int(getattr(session.event, 'year', default_yr))
+        year = int(session.event.get("Season") or session.date.year)
         round_num = int(session.event.get('RoundNumber', getattr(session.event, 'round', 1))) if hasattr(session.event, 'get') else int(getattr(session.event, 'round', 1))
         
         session_type_map = {
@@ -346,7 +221,7 @@ class FastF1Collector(BaseCollector):
 
         circuit_id = session.event['Location'].lower().replace(' ', '_')
         event_name = str(session.event['EventName'])
-        existing_race = safe_execute_query(
+        existing_race = execute_query(
             "SELECT id FROM races WHERE year = %s AND (circuit_id ILIKE %s OR name ILIKE %s)",
             (year, f"%{circuit_id}%", f"%{event_name}%"),
             fetch=True
@@ -356,19 +231,19 @@ class FastF1Collector(BaseCollector):
         else:
             event_clean = event_name.lower().replace(" ", "_").replace("grand_prix", "").replace("gp", "").strip("_")
             race_id = f"{year}_{event_clean}_gp"
-        exists_circ = safe_execute_query("SELECT id FROM circuits WHERE id = %s", (circuit_id,), fetch=True)
+        exists_circ = execute_query("SELECT id FROM circuits WHERE id = %s", (circuit_id,), fetch=True)
         if not exists_circ:
-            name_match = safe_execute_query("SELECT id FROM circuits WHERE name ILIKE %s OR location ILIKE %s", (f"%{session.event['Location']}%", f"%{session.event['Location']}%"), fetch=True)
+            name_match = execute_query("SELECT id FROM circuits WHERE name ILIKE %s OR location ILIKE %s", (f"%{session.event['Location']}%", f"%{session.event['Location']}%"), fetch=True)
             if name_match:
                 circuit_id = name_match[0]["id"]
             else:
-                safe_execute_query(
+                execute_query(
                     "INSERT INTO circuits (id, name, location, country) VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
                     (circuit_id, session.event['EventName'], session.event['Location'], "Unknown")
                 )
 
         # Confirm race is registered in DB
-        safe_execute_query(
+        execute_query(
             """
             INSERT INTO races (id, year, round, name, circuit_id, date)
             VALUES (%s, %s, %s, %s, %s, %s)
@@ -377,7 +252,7 @@ class FastF1Collector(BaseCollector):
             (race_id, year, round_num, event_name, circuit_id, session.date.strftime('%Y-%m-%d'))
         )
 
-        existing_sess = safe_execute_query(
+        existing_sess = execute_query(
             "SELECT id FROM sessions WHERE race_id = %s AND type = %s",
             (race_id, type_str),
             fetch=True
@@ -388,7 +263,7 @@ class FastF1Collector(BaseCollector):
             session_id = f"{race_id}_{type_str.lower().replace(' ', '_')}"
 
         # Confirm session is registered in DB (1. sessions table)
-        safe_execute_query(
+        execute_query(
             """
             INSERT INTO sessions (id, race_id, type, date, status)
             VALUES (%s, %s, %s, %s, %s)
@@ -409,7 +284,7 @@ class FastF1Collector(BaseCollector):
                     team_name = str(r_row.get('TeamName', 'Unknown Team'))
                     constructor_id = team_name.lower().replace(' ', '_')
                     
-                    safe_execute_query(
+                    execute_query(
                         "INSERT INTO constructors (id, name) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING",
                         (constructor_id, team_name)
                     )
@@ -419,7 +294,7 @@ class FastF1Collector(BaseCollector):
                     drv_num = int(r_row['DriverNumber']) if not pandas_is_null(r_row['DriverNumber']) else None
                     country = str(r_row.get('CountryCode', ''))
                     
-                    safe_execute_query(
+                    execute_query(
                         """
                         INSERT INTO drivers (id, constructor_id, first_name, last_name, code, driver_number, nationality)
                         VALUES (%s, %s, %s, %s, %s, %s, %s)
@@ -436,7 +311,7 @@ class FastF1Collector(BaseCollector):
                     pts = float(r_row['Points']) if not pandas_is_null(r_row['Points']) else 0.0
                     status_str = str(r_row.get('Status', 'Finished'))
                     
-                    safe_execute_query(
+                    execute_query(
                         """
                         INSERT INTO race_results (session_id, driver_id, constructor_id, grid_position, position, points, status)
                         VALUES (%s, %s, %s, %s, %s, %s, %s)
@@ -447,6 +322,8 @@ class FastF1Collector(BaseCollector):
                         """,
                         (session_id, drv_id, constructor_id, grid_pos, pos, pts, status_str)
                     )
+                except psycopg2.Error:
+                    raise
                 except Exception as r_ex:
                     logger.warning(f"Failed to insert race result row: {r_ex}")
 
@@ -464,7 +341,7 @@ class FastF1Collector(BaseCollector):
                     wind_dir = int(w_row['WindDirection']) if not pandas_is_null(w_row['WindDirection']) else None
                     wind_speed = float(w_row['WindSpeed']) if not pandas_is_null(w_row['WindSpeed']) else None
 
-                    safe_execute_query(
+                    execute_query(
                         """
                         INSERT INTO weather (session_id, timestamp, air_temperature, track_temperature, humidity, rainfall, wind_direction, wind_speed)
                         VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
@@ -472,6 +349,8 @@ class FastF1Collector(BaseCollector):
                         """,
                         (session_id, w_time.strftime('%Y-%m-%d %H:%M:%S'), air_temp, track_temp, humidity, rainfall, wind_dir, wind_speed)
                     )
+                except psycopg2.Error:
+                    raise
                 except Exception as w_ex:
                     logger.warning(f"Failed to insert weather row: {w_ex}")
 
@@ -486,12 +365,12 @@ class FastF1Collector(BaseCollector):
                 drv_pct = 50 + int(45 * (idx_drv + 1) / max(1, len(drivers_list)))
                 progress_callback(drv_pct, f"Extracting telemetry traces for driver {drv_code} ({idx_drv+1}/{len(drivers_list)})...")
 
-            drv_rows = safe_execute_query("SELECT id FROM drivers WHERE code = %s", (drv_code,), fetch=True)
+            drv_rows = execute_query("SELECT id FROM drivers WHERE code = %s", (drv_code,), fetch=True)
             drv_id = drv_rows[0]['id'] if (drv_rows and isinstance(drv_rows, list)) else drv_code.lower()
             
-            exists_drv = safe_execute_query("SELECT id FROM drivers WHERE id = %s", (drv_id,), fetch=True)
+            exists_drv = execute_query("SELECT id FROM drivers WHERE id = %s", (drv_id,), fetch=True)
             if not exists_drv:
-                safe_execute_query(
+                execute_query(
                     "INSERT INTO drivers (id, first_name, last_name, code) VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
                     (drv_id, drv_code, "Driver", drv_code)
                 )
@@ -506,7 +385,7 @@ class FastF1Collector(BaseCollector):
                 end_lap = int(stint_df['LapNumber'].max())
                 stint_len = end_lap - start_lap + 1
 
-                safe_execute_query(
+                execute_query(
                     """
                     INSERT INTO stints (session_id, driver_id, stint_number, compound, start_lap, end_lap, stint_length, is_new)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
@@ -538,7 +417,7 @@ class FastF1Collector(BaseCollector):
                 is_pit_out = bool(lap_row.get('PitOutTime')) if 'PitOutTime' in lap_row and not pandas_is_null(lap_row.get('PitOutTime')) else False
                 is_valid = bool(lap_row.get('IsValid', True)) if 'IsValid' in lap_row and not pandas_is_null(lap_row.get('IsValid')) else True
 
-                safe_execute_query(
+                execute_query(
                     """
                     INSERT INTO laps (session_id, driver_id, lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound, is_pit_out_lap, is_valid)
                     VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
@@ -580,6 +459,8 @@ class FastF1Collector(BaseCollector):
                         telemetry_df = lap_row.get_telemetry()
                         if telemetry_df is not None and len(telemetry_df) > 0:
                             self._downsample_and_save_telemetry(session_id, drv_id, lap_num, telemetry_df)
+                    except psycopg2.Error:
+                        raise
                     except Exception as ex:
                         logger.error(
                             f"[{self.name}] ERROR persisting telemetry for driver {drv_code} lap {lap_num} "
@@ -648,19 +529,23 @@ class FastF1Collector(BaseCollector):
         storage_filename = f"{session_id}_{driver_id}_{lap_number}.json"
         storage_path = os.path.join(self.cache_dir, "telemetry", storage_filename)
         
-        with open(storage_path, "w") as f:
-            json.dump(downsampled, f)
+        payload = json.dumps(downsampled, allow_nan=False, separators=(",", ":"))
+        checksum = hashlib.sha256(payload.encode()).hexdigest()
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf8", dir=os.path.dirname(storage_path), delete=False) as tmp:
+            tmp.write(payload)
+        os.replace(tmp.name, storage_path)
 
         redis_key = f"telemetry:cache:{session_id}:{driver_id}:{lap_number}"
-        safe_execute_query(
+        execute_query(
             """
-            INSERT INTO telemetry_metadata (session_id, driver_id, lap_number, data_points_count, storage_path, redis_cache_key)
-            VALUES (%s, %s, %s, %s, %s, %s)
+            INSERT INTO telemetry_metadata (session_id, driver_id, lap_number, data_points_count, storage_path, redis_cache_key, checksum, sample_data, source, channels, captured_at)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s::jsonb, 'FastF1', %s, now())
             ON CONFLICT (session_id, driver_id, lap_number) DO UPDATE SET
                 data_points_count = EXCLUDED.data_points_count,
-                storage_path = EXCLUDED.storage_path
+                storage_path = EXCLUDED.storage_path, checksum=EXCLUDED.checksum, sample_data=EXCLUDED.sample_data,
+                source=EXCLUDED.source, channels=EXCLUDED.channels, captured_at=now()
             """,
-            (session_id, driver_id, lap_number, len(downsampled), storage_path, redis_key)
+            (session_id, driver_id, lap_number, len(downsampled), storage_filename, redis_key, checksum, payload, [name for name, column in (("distanceM", "Distance"), ("speed", "Speed"), ("rpm", "RPM"), ("gear", gear_col), ("throttle", "Throttle"), ("brake", "Brake")) if column in df and df[column].notna().any()])
         )
 
 

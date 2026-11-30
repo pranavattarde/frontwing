@@ -1,63 +1,49 @@
-import psycopg2
-from psycopg2.extras import RealDictCursor
+from contextlib import contextmanager
+from contextvars import ContextVar
+from threading import Lock
+
 import redis
+from psycopg2.extras import RealDictCursor
+from psycopg2.pool import ThreadedConnectionPool
+
 from app.core.config import settings
-from .logger import logger
 
 DATABASE_URL = settings.DATABASE_URL
 REDIS_URL = settings.REDIS_URL
 
-import time
+_pool = None
+_pool_lock = Lock()
+_transaction = ContextVar("db_transaction", default=None)
 
-_db_last_fail = 0.0
-_DB_FAIL_COOLDOWN = 60.0 # Seconds to skip reconnection attempts if DB is offline
 
-def get_db_connection():
-    """Returns a new connection to the PostgreSQL database."""
-    global _db_last_fail
-    if time.time() - _db_last_fail < _DB_FAIL_COOLDOWN:
-        raise ConnectionError("PostgreSQL connection circuit-breaker active (offline fallback)")
+@contextmanager
+def transaction(*, independent=False):
+    """Allow a collector to commit a session atomically on one pooled connection."""
+    global _pool
+    active = _transaction.get()
+    if active is not None and not independent:
+        yield active
+        return
+    with _pool_lock:
+        if _pool is None:
+            _pool = ThreadedConnectionPool(1, 12, DATABASE_URL, connect_timeout=5)
+    conn = _pool.getconn()
+    token = _transaction.set(conn)
     try:
-        conn = psycopg2.connect(DATABASE_URL, connect_timeout=1)
-        return conn
-    except Exception as e:
-        _db_last_fail = time.time()
-        logger.error(f"PostgreSQL connection failure: {e}")
-        raise e
-
-def execute_query(query: str, params: tuple = None, fetch: bool = False):
-    """Utility method to execute a query, handle transactions, and close client resources cleanly."""
-    try:
-        conn = get_db_connection()
-    except Exception as e:
-        logger.debug(f"Database connection unavailable: {e}")
-        return [] if fetch else None
-
-    cur = conn.cursor(cursor_factory=RealDictCursor)
-    try:
-        cur.execute(query, params)
-        if fetch:
-            results = cur.fetchall()
-        else:
-            results = None
+        yield conn
         conn.commit()
-        return results
-    except Exception as e:
+    except Exception:
         conn.rollback()
-        logger.error(f"SQL Execution Error running: '{query[:100]}': {e}")
-        return [] if fetch else None
+        raise
     finally:
-        try:
-            cur.close()
-            conn.close()
-        except Exception:
-            pass
+        _transaction.reset(token)
+        _pool.putconn(conn, close=bool(conn.closed))
 
-# 2. Redis connection pool
-try:
-    redis_pool = redis.ConnectionPool.from_url(REDIS_URL, decode_responses=True)
-    redis_client = redis.Redis(connection_pool=redis_pool)
-    logger.info("Successfully established Redis pool connection")
-except Exception as e:
-    logger.error(f"Failed establishing Redis connection pool: {e}")
-    redis_client = None
+
+def execute_query(query: str, params=None, fetch: bool = False):
+    with transaction() as conn, conn.cursor(cursor_factory=RealDictCursor) as cur:
+        cur.execute(query, params)
+        return cur.fetchall() if fetch else None
+
+redis_pool = redis.ConnectionPool.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)
+redis_client = redis.Redis(connection_pool=redis_pool)

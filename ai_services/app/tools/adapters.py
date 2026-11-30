@@ -688,6 +688,7 @@ class TelemetryTool(BaseF1Tool):
             os.path.join(os.getcwd(), "cache", "telemetry", fname),
             os.path.join(os.getcwd(), "ai_services", "cache", "telemetry", fname),
             os.path.join(base_dir, "cache", "telemetry", fname),
+            os.path.join(base_dir, "bundled_telemetry", fname),
             os.path.join(base_dir, "ai_services", "cache", "telemetry", fname)
         ]
         for c in candidates:
@@ -1018,60 +1019,22 @@ class TelemetryTool(BaseF1Tool):
             telemetry_b, lap_info_b = self._load_telemetry_from_db(session_id, comp_driver_id, comp_lap_number)
 
         if not telemetry_a or (comp_driver_id and not telemetry_b):
-            # Check if session exists in DB but lacks telemetry for requested driver(s)
+            from app.ingestion.jobs import start_async_backfill
             missing_drivers = []
             if not telemetry_a:
-                cnt_a = execute_query(
-                    "SELECT COUNT(*) as cnt FROM telemetry_metadata WHERE session_id = %s AND driver_id = ANY(%s)",
-                    (session_id, candidates_a), fetch=True
-                )
-                if not cnt_a or cnt_a[0]["cnt"] == 0:
-                    missing_drivers.append(driver_id)
+                missing_drivers.append(driver_id)
             if comp_driver_id and not telemetry_b:
-                cnt_b = execute_query(
-                    "SELECT COUNT(*) as cnt FROM telemetry_metadata WHERE session_id = %s AND driver_id = ANY(%s)",
-                    (session_id, candidates_b), fetch=True
-                )
-                if not cnt_b or cnt_b[0]["cnt"] == 0:
-                    missing_drivers.append(comp_driver_id)
-            
-            # Check total session telemetry coverage
-            telem_cnt = execute_query(
-                "SELECT COUNT(DISTINCT driver_id) as drv_cnt, COUNT(*) as cnt FROM telemetry_metadata WHERE session_id = %s",
-                (session_id,), fetch=True
-            )
-            drv_cov = telem_cnt[0]["drv_cnt"] if telem_cnt else 0
-            tot_cov = telem_cnt[0]["cnt"] if telem_cnt else 0
-            
-            if missing_drivers or drv_cov < 15 or tot_cov == 0:
-                # FIX O: Job registry check & lock to prevent duplicate background threads
-                from app.ingestion.fastf1_collector import start_async_backfill, get_backfill_job
-                job = get_backfill_job(session_id)
-                if job and job.get("status") == "in_progress":
-                    logger.info(f"[TelemetryTool] Attaching to existing in-progress backfill job for {session_id} (progress: {job.get('progress_pct')}%, stage: {job.get('stage')}). Returning immediate processing status.")
-                    return {
-                        "status": "backfilling",
-                        "session_id": session_id,
-                        "message": f"Telemetry data for {session_id} is downloading in the background.",
-                        "job": job,
-                        "progress_pct": job.get("progress_pct", 10),
-                        "stage": job.get("stage", "Downloading telemetry from FastF1...")
-                    }
-                elif job and job.get("status") == "completed":
-                    logger.info(f"[TelemetryTool] Backfill already completed for {session_id}. Proceeding with available database telemetry.")
-                elif job and job.get("status") == "failed":
-                    logger.warning(f"[TelemetryTool] Backfill previously failed for {session_id}: {job.get('error')}. Proceeding with available database telemetry.")
-                else:
-                    logger.info(f"[TelemetryTool] Async telemetry backfill started for {session_id} (missing drivers: {missing_drivers}, driver coverage: {drv_cov}/20). Returning immediate processing status.")
-                    job = start_async_backfill(session_id)
-                    return {
-                        "status": "backfilling",
-                        "session_id": session_id,
-                        "message": f"Telemetry data for {session_id} is downloading in the background.",
-                        "job": job,
-                        "progress_pct": job.get("progress_pct", 10),
-                        "stage": job.get("stage", "Downloading telemetry from FastF1...")
-                    }
+                missing_drivers.append(comp_driver_id)
+            job = start_async_backfill(session_id, missing_drivers)
+            if job["status"] == "in_progress":
+                return {
+                    "status": "backfilling",
+                    "session_id": session_id,
+                    "message": f"Preparing telemetry for {session_id}.",
+                    "job": job,
+                    "progress_pct": job["progress_pct"],
+                    "stage": job["stage"]
+                }
 
         if not lap_info_a and not telemetry_a:
             return {
@@ -1549,7 +1512,7 @@ class TelemetryTool(BaseF1Tool):
         try:
             candidates = self._resolve_driver_candidates(driver_id)
             meta = execute_query(
-                """SELECT storage_path, lap_number, driver_id FROM telemetry_metadata 
+                """SELECT storage_path, lap_number, driver_id, sample_data FROM telemetry_metadata
                    WHERE session_id = %s AND driver_id = ANY(%s) AND lap_number = %s""",
                 (session_id, candidates, lap_number), fetch=True
             )
@@ -1557,10 +1520,10 @@ class TelemetryTool(BaseF1Tool):
             if meta and meta[0].get("storage_path"):
                 found_path = self._resolve_storage_file(meta[0]["storage_path"])
 
-            if not found_path:
+            if not found_path and not (meta and meta[0].get("sample_data")):
                 # Fallback to closest available lap for this driver in telemetry_metadata
                 meta = execute_query(
-                    """SELECT storage_path, lap_number, driver_id FROM telemetry_metadata 
+                    """SELECT storage_path, lap_number, driver_id, sample_data FROM telemetry_metadata
                        WHERE session_id = %s AND driver_id = ANY(%s)
                        ORDER BY ABS(lap_number - %s) ASC LIMIT 1""",
                     (session_id, candidates, lap_number), fetch=True
@@ -1575,7 +1538,11 @@ class TelemetryTool(BaseF1Tool):
                         matched_drv = c_drv
                         break
 
-            if found_path:
+            if meta and meta[0].get("sample_data"):
+                telemetry_points = meta[0]["sample_data"]
+                matched_lap = int(meta[0]["lap_number"])
+                matched_drv = str(meta[0]["driver_id"])
+            elif found_path:
                 with open(found_path, "r") as f:
                     telemetry_points = json.load(f)
                 matched_lap = int(meta[0]["lap_number"]) if (meta and meta[0].get("lap_number")) else lap_number

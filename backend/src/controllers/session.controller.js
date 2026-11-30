@@ -1,3 +1,4 @@
+const { fetchAI } = require('../services/ai-client');
 const { CacheService } = require('../services/cache.service');
 
 class SessionController {
@@ -10,7 +11,7 @@ class SessionController {
       }
 
       const aiServiceUrl = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
-      const response = await fetch(`${aiServiceUrl}/sessions/load`, {
+      const response = await fetchAI(`${aiServiceUrl}/sessions/load`, {
         signal: AbortSignal.timeout(120000),
         method: 'POST',
         headers: {
@@ -21,8 +22,7 @@ class SessionController {
       });
 
       if (!response.ok) {
-        const errText = await response.text();
-        return res.status(response.status).send(errText);
+        return res.status(response.status).json({ error: 'Session service unavailable' });
       }
 
       const data = await response.json();
@@ -48,7 +48,7 @@ class SessionController {
       }
 
       const aiServiceUrl = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
-      const response = await fetch(`${aiServiceUrl}/sessions/backfill-status/${encodeURIComponent(sessionId)}`, {
+      const response = await fetchAI(`${aiServiceUrl}/sessions/backfill-status/${encodeURIComponent(sessionId)}`, {
         signal: AbortSignal.timeout(120000),
         method: 'GET',
         headers: {
@@ -58,8 +58,7 @@ class SessionController {
       });
 
       if (!response.ok) {
-        const errText = await response.text();
-        return res.status(response.status).send(errText);
+        return res.status(response.status).json({ error: 'Session service unavailable' });
       }
 
       const data = await response.json();

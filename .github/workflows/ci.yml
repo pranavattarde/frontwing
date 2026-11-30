@@ -181,7 +181,11 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/frontwing
           REDIS_URL: redis://localhost:6379/0
           JWT_SECRET: ci_test_jwt_secret_key_32_characters_long_min
-        run: node tests/multiturn_thread_integrity.test.js
+        run: |
+          node tests/multiturn_thread_integrity.test.js
+          node tests/history_management.test.js
+          node tests/circuit_geometry.test.js
+          node tests/hero_cadence.test.js
 
   # =========================================================================
   # 4. AI SERVICES PYTEST SUITE

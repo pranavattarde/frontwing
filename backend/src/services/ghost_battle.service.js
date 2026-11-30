@@ -1,3 +1,4 @@
+const { fetchAI } = require('./ai-client');
 const { CacheService } = require('./cache.service');
 const path = require('path');
 const { execFile } = require('child_process');
@@ -23,15 +24,15 @@ class GhostBattleService {
     const aiServiceUrl = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
     try {
       if (action === 'available_years') {
-        const res = await fetch(`${aiServiceUrl}/ghost-battle/available-years`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
+        const res = await fetchAI(`${aiServiceUrl}/ghost-battle/available-years`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
       } else if (action === 'available_gps') {
         const year = args[0] || '2024';
-        const res = await fetch(`${aiServiceUrl}/ghost-battle/available-gps?year=${year}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
+        const res = await fetchAI(`${aiServiceUrl}/ghost-battle/available-gps?year=${year}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
       } else if (action === 'drivers_teams') {
         const sessionId = args[0] || '2024_british_gp_race';
-        const res = await fetch(`${aiServiceUrl}/ghost-battle/drivers-teams?session_id=${sessionId}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
+        const res = await fetchAI(`${aiServiceUrl}/ghost-battle/drivers-teams?session_id=${sessionId}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
       } else if (action === 'ghost_battle_data') {
         let payload;
@@ -42,7 +43,7 @@ class GhostBattleService {
         } catch {
           payload = { session_id: args[0], driver_ids: Array.isArray(args[1]) ? args[1] : (args[1]?.split(',') || []) };
         }
-        const res = await fetch(`${aiServiceUrl}/ghost-battle/data`, {
+        const res = await fetchAI(`${aiServiceUrl}/ghost-battle/data`, {
           method: 'POST',
           headers: { 
             'Content-Type': 'application/json',

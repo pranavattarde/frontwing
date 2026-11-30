@@ -1,3 +1,4 @@
+const { fetchAI } = require('./ai-client');
 const { randomUUID } = require('node:crypto');
 const { HistoryService } = require('./history.service');
 const { CacheService } = require('./cache.service');
@@ -16,7 +17,7 @@ async function investigate(workspace, owner, input, requestId) {
   if (!data) {
     const start = Date.now();
     const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
-    const response = await fetch(`${base}/${workspace}/query`, {
+    const response = await fetchAI(`${base}/${workspace}/query`, {
       method: 'POST', signal: AbortSignal.timeout(120000),
       headers: { 'Content-Type': 'application/json', 'X-Request-Id': requestId },
       body: JSON.stringify(payload)

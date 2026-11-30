@@ -81,7 +81,7 @@ const corsOptions = {
   },
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'Prefer'],
   optionsSuccessStatus: 204
 };
 
@@ -101,13 +101,14 @@ app.use((err, req, res, next) => {
 });
 
 // General API rate limiter safety net
-app.use('/api', generalLimiter);
+app.get('/live', (_req, res) => res.json({ live: true }));
+app.use(generalLimiter);
 
 // Basic health check endpoint
-app.get('/health', async (req, res) => {
+app.get(['/health', '/ready'], async (req, res) => {
   try {
     // Ping PostgreSQL
-    await pool.query('SELECT 1');
+    await pool.query('SELECT data_revision FROM sessions LIMIT 0');
     const dbStatus = 'connected';
     
     // Ping Redis
@@ -117,7 +118,8 @@ app.get('/health', async (req, res) => {
       status: 'healthy',
       database: dbStatus,
       redis: redisStatus,
-      service: 'frontwing-backend'
+      service: 'frontwing-backend',
+      release: process.env.RENDER_GIT_COMMIT || process.env.RELEASE_SHA || null
     });
   } catch (error) {
     res.status(500).json({
@@ -160,12 +162,14 @@ app.use('/ghost-battle', ghostBattleRoutes);
 app.use('/api/sessions', sessionRoutes);
 app.use('/sessions', sessionRoutes);
 
+const { requireMaintenance } = require('./middleware/maintenance');
+
 // Live Hero Schedule & Editorial Pipelines (Fixes T & V)
 app.get(['/api/hero/current', '/hero/current'], HeroController.getCurrent);
-app.post(['/api/hero/refresh', '/hero/refresh'], HeroController.refresh);
+app.post(['/api/hero/refresh', '/hero/refresh'], requireMaintenance, HeroController.refresh);
 
 app.get(['/api/editorial/current', '/editorial/current'], EditorialController.getCurrent);
-app.post(['/api/editorial/refresh', '/editorial/refresh'], EditorialController.refresh);
+app.post(['/api/editorial/refresh', '/editorial/refresh'], requireMaintenance, EditorialController.refresh);
 
 // Global safe error handling middleware (prevents leaking internal stack traces / SQL errors)
 app.use((err, req, res, next) => {
@@ -199,7 +203,6 @@ wss.on('connection', (ws) => {
   console.log('[WebSocket] Client connected to FrontWing server');
   
   ws.on('message', (message) => {
-    console.log(`[WebSocket] Message received: ${message}`);
     // Echo for basic verification
     ws.send(JSON.stringify({ event: 'echo', data: message.toString() }));
   });
@@ -214,17 +217,7 @@ const { runDatabaseMigrations } = require('./services/migration.service');
 async function startServer() {
   console.log('[Server] Initializing FrontWing Express Backend...');
   
-  // 1. Validate Database connectivity & run migrations
-  console.log('[Server] Connecting to PostgreSQL database...');
-  try {
-    const dbClient = await pool.connect();
-    console.log('[Server] PostgreSQL database connected successfully');
-    dbClient.release();
-    await runDatabaseMigrations();
-  } catch (dbErr) {
-    console.warn('[Server] PostgreSQL connection unavailable (offline mode):', dbErr.message);
-  }
-
+  await runDatabaseMigrations();
   // 2. Validate Redis connectivity
   console.log('[Server] Connecting to Redis...');
   try {

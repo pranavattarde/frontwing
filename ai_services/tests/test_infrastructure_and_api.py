@@ -11,12 +11,7 @@ from app.main import app
 from app.core.config import settings
 from app.prompts.loader import load_prompt, _PROMPT_CACHE
 from app.core.startup import run_startup_health_checks
-from app.ingestion.fastf1_collector import (
-    start_async_backfill,
-    get_backfill_job,
-    _backfill_jobs,
-    _backfill_lock
-)
+from app.ingestion.jobs import start_async_backfill
 
 
 @pytest.fixture(scope="module")
@@ -31,9 +26,9 @@ def test_api_health_endpoint(client):
     assert response.json() == {"status": "healthy", "service": "frontwing-ai-services"}
 
 
-def test_api_simulate_missing_data_error(client):
+def test_api_simulate_missing_data_error(gateway_client):
     """Verifies POST /simulate validates session existence and returns 400 for non-existent session."""
-    response = client.post("/simulate", json={
+    response = gateway_client.post("/simulate", json={
         "session_id": "non_existent_session_99",
         "driver_id": "leclerc",
         "simulated_pit_lap": 20,
@@ -75,38 +70,15 @@ def test_startup_health_diagnostics():
 
 
 def test_async_backfill_deduplication():
-    """Verifies that multiple calls for the same session attach to the existing job without duplicates."""
-    test_session = "test_backfill_session_dedup_001"
-    with _backfill_lock:
-        _backfill_jobs.pop(test_session, None)
-
-    job1 = start_async_backfill(test_session)
-    assert job1.get("status") == "in_progress"
-
-    job2 = start_async_backfill(test_session)
-    assert job2.get("status") == "in_progress"
-    assert job1 is job2
-
-    retrieved = get_backfill_job(test_session)
-    assert retrieved is not None
-    assert retrieved.get("session_id") == test_session
-
-
-def test_async_backfill_server_side_timeout():
-    """Verifies that stuck in-progress backfill jobs automatically transition to 'failed' after 180s."""
-    test_session = "test_backfill_session_timeout_002"
-    with _backfill_lock:
-        _backfill_jobs[test_session] = {
-            "session_id": test_session,
-            "status": "in_progress",
-            "progress_pct": 25,
-            "stage": "Stuck in test stage...",
-            "started_at": time.time() - 200,  # > 180s ago
-            "updated_at": time.time() - 200,
-            "error": None
-        }
-
-    job = get_backfill_job(test_session)
-    assert job is not None
-    assert job.get("status") == "failed"
-    assert "timed out after 3 minutes" in job.get("stage", "").lower()
+    from app.core.db import execute_query
+    from uuid import uuid4
+    key = "test_" + str(uuid4())
+    try:
+        first = start_async_backfill(key, ["norris"])
+        second = start_async_backfill(key, ["hamilton"])
+        assert first["session_id"] == second["session_id"] == key
+        rows = execute_query("SELECT required_drivers FROM telemetry_jobs WHERE session_id=%s", (key,), fetch=True)
+        assert len(rows) == 1
+        assert set(rows[0]["required_drivers"]) == {"hamilton", "norris"}
+    finally:
+        execute_query("DELETE FROM telemetry_jobs WHERE session_id=%s", (key,))

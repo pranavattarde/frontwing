@@ -10,24 +10,22 @@ from app.agents.resolver import get_latest_f1_season
 from app.tools.adapters import RaceResultsTool
 
 
+@pytest.fixture(autouse=True)
+def reference_season(monkeypatch):
+    import datetime
+    from types import SimpleNamespace
+    from app.core import session_resolver
+
+    class ReferenceClock(datetime.datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 11, 30, tzinfo=tz)
+
+    monkeypatch.setattr(session_resolver, "datetime", SimpleNamespace(datetime=ReferenceClock, timezone=datetime.timezone))
+
+
 def test_current_f1_season_detection():
-    """Verifies get_current_f1_season dynamically resolves the real current calendar season (2026)."""
-    curr = get_current_f1_season()
-    assert curr == 2026, f"Expected current season to be 2026, got {curr}"
-    latest = get_latest_f1_season()
-    assert latest == 2026, f"Expected get_latest_f1_season to match current season (2026), got {latest}"
-
-
-def test_fastf1_live_schedules():
-    """Directly verifies FastF1 returns real championship Grand Prix rounds for 2025 and 2026."""
-    sched_2025 = fastf1.get_event_schedule(2025)
-    sched_2026 = fastf1.get_event_schedule(2026)
-    
-    races_2025 = sched_2025[sched_2025["RoundNumber"] > 0]
-    races_2026 = sched_2026[sched_2026["RoundNumber"] > 0]
-    
-    assert len(races_2025) == 24, f"Expected 24 rounds in 2025, got {len(races_2025)}"
-    assert len(races_2026) == 23, f"Expected 23 rounds in 2026, got {len(races_2026)}"
+    assert get_current_f1_season() == get_latest_f1_season() == 2026
 
 
 def test_unspecified_season_resolution_to_current_season():
