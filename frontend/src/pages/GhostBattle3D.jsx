@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { BriefingHeader } from "@/components/BriefingHeader";
 import { CircuitCanvas3D } from "@/components/ghost-battle/CircuitCanvas3D";
 import { GhostBattleControls } from "@/components/ghost-battle/GhostBattleControls";
@@ -373,6 +373,7 @@ useEffect(() => {
               />
             </div>
 
+            {selectedSessionId && <Link className="text-accent-primary underline self-end py-2" to={"/ghost-battle/" + selectedSessionId + "/laps"}>Compare any two recorded laps</Link>}
             {/* Step 4: Action Generate Button */}
             <div className="flex flex-col justify-end relative z-10">
               <button

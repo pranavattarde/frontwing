@@ -1,0 +1,300 @@
+/* Public race briefings and the two-lap timing desk. */
+.ev-brief,
+.ev-workbench,
+.ev-strategy {
+  --ev-paper: #171b18;
+  --ev-rule: #454b43;
+  --ev-ink: #ebe9dc;
+  --ev-accent: #e88360;
+  color: var(--ev-ink);
+  font-variant-numeric: tabular-nums;
+}
+.ev-brief {
+  padding-bottom: 2.25rem;
+  margin-bottom: 2rem;
+  border-bottom: 1px solid var(--ev-rule);
+}
+.ev-heading,
+.ev-actions,
+.ev-scrub,
+.ev-pick > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+.ev-heading {
+  align-items: flex-end;
+  margin-bottom: 1.15rem;
+}
+.ev-heading h2,
+.ev-title,
+.ev-strategy h2 {
+  font-size: clamp(1.65rem, 4vw, 2.7rem);
+  font-weight: 650;
+  letter-spacing: -0.045em;
+  line-height: 1.1;
+}
+.ev-kicker,
+.ev-caption,
+.ev-moments small,
+.ev-gap small,
+.ev-pick legend,
+.ev-replay small {
+  font-family: var(--font-mono, monospace);
+  font-size: 0.72rem;
+  letter-spacing: 0.045em;
+}
+.ev-kicker,
+.ev-moments small,
+.ev-pick legend {
+  text-transform: uppercase;
+  color: #c4bca7;
+}
+.ev-kicker {
+  margin-bottom: 0.45rem;
+}
+.ev-link,
+.ev-share button {
+  color: var(--ev-accent);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  font-weight: 600;
+}
+.ev-moments {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) minmax(0, 3fr);
+  border-block: 1px solid var(--ev-rule);
+}
+.ev-moments nav {
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--ev-rule);
+}
+.ev-moments nav button {
+  padding: 0.85rem 1rem;
+  text-align: left;
+  display: grid;
+  gap: 0.1rem;
+  border-bottom: 1px solid var(--ev-rule);
+}
+.ev-moments nav button:last-child {
+  border-bottom: 0;
+}
+.ev-moments nav button[aria-pressed="true"] {
+  background: #d8d4c3;
+  color: #191d19;
+}
+.ev-moments nav button[aria-pressed="true"] small {
+  color: #4d5149;
+}
+.ev-moments nav span,
+.ev-note,
+.ev-caption {
+  color: #afb4a8;
+}
+.ev-moments nav button[aria-pressed="true"] span {
+  color: #42483f;
+}
+.ev-story,
+.ev-panels > div,
+.ev-result {
+  padding: clamp(1rem, 2.4vw, 1.8rem);
+  background: var(--ev-paper);
+}
+.ev-story h3,
+.ev-result h3 {
+  font-size: clamp(1.35rem, 2.8vw, 2.1rem);
+  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.ev-gap,
+.ev-picks,
+.ev-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+}
+.ev-gap {
+  margin: 1.25rem 0;
+}
+.ev-gap > div {
+  display: grid;
+  border-top: 1px solid var(--ev-rule);
+  padding-top: 0.65rem;
+}
+.ev-gap strong {
+  font-size: 1.1rem;
+}
+.ev-gap span,
+.ev-replay h3 {
+  font-size: clamp(1.45rem, 3vw, 2.55rem);
+  letter-spacing: -0.04em;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.ev-story details,
+.ev-strategy details {
+  margin: 0.85rem 0;
+}
+.ev-brief summary,
+.ev-strategy summary {
+  cursor: pointer;
+  font-weight: 550;
+}
+.ev-brief table,
+.ev-strategy table,
+.ev-replay table {
+  width: 100%;
+  margin-top: 0.7rem;
+  text-align: left;
+  font-size: 0.9rem;
+}
+.ev-brief :is(td, th),
+.ev-strategy :is(td, th),
+.ev-replay :is(td, th) {
+  padding: 0.55rem 0.35rem;
+  border-bottom: 1px solid var(--ev-rule);
+}
+.ev-actions {
+  margin-top: 1rem;
+  justify-content: flex-start;
+}
+.ev-action {
+  background: var(--ev-ink);
+  color: #191d19;
+  padding: 0.55rem 0.9rem;
+  font-weight: 650;
+  display: inline-block;
+  text-align: center;
+}
+.ev-action:disabled {
+  opacity: 0.45;
+}
+.ev-note {
+  margin: 0.7rem 0 1rem;
+  max-width: 78ch;
+}
+.ev-caption {
+  margin-top: 0.7rem;
+}
+.ev-title {
+  margin: 1rem 0;
+}
+.ev-pick {
+  border: 1px solid var(--ev-rule);
+  padding: 0.8rem;
+  min-width: 0;
+}
+.ev-pick legend {
+  padding: 0 0.4rem;
+}
+.ev-pick p {
+  font-size: 0.8rem;
+  margin-top: 0.6rem;
+}
+.ev-pick > div {
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+.ev-pick label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  flex: 1 1 6rem;
+  font-size: 0.8rem;
+}
+.ev-pick label:last-child {
+  flex: 3 1 12rem;
+}
+.ev-pick select,
+.ev-share input {
+  padding: 0.5rem;
+  background: var(--ev-paper);
+  color: var(--ev-ink);
+  border: 1px solid var(--ev-rule);
+  width: 100%;
+  min-height: 2.75rem;
+}
+.ev-replay,
+.ev-strategy {
+  border-top: 1px solid var(--ev-rule);
+  padding-top: 1.3rem;
+  margin-top: 2rem;
+}
+.ev-panels {
+  gap: 1px;
+  background: var(--ev-rule);
+  border: 1px solid var(--ev-rule);
+}
+.ev-panels svg {
+  width: 100%;
+  height: 6rem;
+  margin: 0.5rem auto;
+}
+.ev-panels .ev-track {
+  height: 10rem;
+}
+.ev-scrub {
+  margin: 1rem 0;
+}
+.ev-scrub label {
+  display: grid;
+  flex: 1;
+  min-width: 8rem;
+}
+.ev-scrub input {
+  width: 100%;
+  min-height: 2rem;
+  accent-color: var(--ev-accent);
+}
+.ev-car-0 {
+  color: #e88360;
+}
+.ev-car-1 {
+  color: #8abecb;
+}
+.ev-result {
+  margin-top: 0.7rem;
+}
+.ev-share {
+  display: inline-flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+@media (max-width: 620px) {
+  .ev-moments,
+  .ev-picks {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .ev-moments nav {
+    flex-direction: row;
+    border-right: 0;
+    overflow-x: auto;
+  }
+  .ev-moments nav button {
+    flex: 1 0 30%;
+    padding: 0.55rem 0.4rem;
+    border: 0;
+    font-size: 0.83rem;
+  }
+  .ev-moments nav small {
+    font-size: 0.61rem;
+  }
+  .ev-panels > div {
+    padding: 0.65rem;
+  }
+  .ev-panels .ev-track {
+    height: 7rem;
+  }
+  .ev-brief :is(td, th),
+  .ev-replay :is(td, th) {
+    font-size: 0.78rem;
+    padding: 0.5rem 0.15rem;
+  }
+  .ev-heading {
+    align-items: flex-start;
+  }
+}

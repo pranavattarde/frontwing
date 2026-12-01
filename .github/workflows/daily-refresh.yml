@@ -5,6 +5,7 @@ on:
     # Check every 15 minutes Friday to Sunday and hourly Monday to Thursday (UTC).
     - cron: '7,22,37,52 * * * 0,5,6'
     - cron: '7 * * * 1-4'
+    - cron: '31 3 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -33,8 +34,13 @@ jobs:
           echo "::add-mask::$TOKEN"
           curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/hero/refresh \
             | jq -e '.status == "refreshed" and .data.freshness == "fresh" and .data.source == "fastf1_classification_v2"'
-          curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/sync-latest \
-            | jq -e '(.status == "published" or .status == "current") and (.session_id | length > 0) or .status == "awaiting_classification"'
+          publication=$(curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/sync-latest)
+          echo "$publication" | jq -e '(.status == "published" or .status == "current") and (.session_id | length > 0) or .status == "awaiting_classification"'
+          if [[ "$(jq -r .status <<< "$publication")" == "published" ]]; then
+            session=$(jq -er .session_id <<< "$publication")
+            TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
+            curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" "https://frontwing-backend.onrender.com/api/sessions/$session/evidence/refresh" | jq -e '.status == "checked"'
+          fi
           if [[ "${{ github.event_name }}" == "workflow_dispatch" || "$(date -u +%H)" =~ ^(00|12)$ && "$(date -u +%M)" -lt 22 ]]; then
             curl -fsS --max-time 35 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/editorial/refresh \
             | jq -e '.status == "refreshed" and ([.data.featured_stories[], .data.trending_insights[]] | length > 0 and all(.source_url and .source_outlet))'
@@ -48,3 +54,46 @@ jobs:
           echo "::add-mask::$TOKEN"
           curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/ghost-battle/refresh-latest \
             | jq -e '(.status == "published" and (.driver_codes | length == 2)) or .status == "awaiting_classification"'
+
+      - name: Recheck queued telemetry channels
+        shell: bash
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
+          curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/maintenance/warm-laps | jq -e '.checked | type=="array"'
+
+  reconcile:
+    name: Reconcile recent race (offset ${{ matrix.offset }})
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '31 3 * * *'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        offset: [2, 1, 0]
+    steps:
+      - name: Reconcile classification, timing and late telemetry
+        shell: bash
+        run: |
+          set -euo pipefail
+          api=https://frontwing-backend.onrender.com/api/sessions
+          token() {
+            curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value
+          }
+          post() {
+            curl -fsS --retry 1 --retry-all-errors --max-time 155 -X POST -H "Authorization: Bearer $(token)" "$api/$1"
+          }
+          session=$(post "reconcile/${{ matrix.offset }}" | jq -er '.session_id')
+          post "$session/evidence/refresh" | jq -e '.status == "checked"'
+          curl -fsS --max-time 60 "$api/$session/evidence" | jq -e '[.laps[] | select(.duration > 0) | .driver] | unique | length >= 2'
+          post "maintenance/warm-laps" | jq -e '.checked | type=="array"'
+          if [[ "${{ matrix.offset }}" == "0" ]]; then
+            health=$(post "maintenance/publication-health")
+            echo "$health" | jq .
+            echo "$health" | jq -e '.status == "complete"'
+          fi
+      - name: Flag incomplete publication
+        if: failure()
+        run: echo "::error::A recent completed race still lacks confirmed classification or timing. Inspect the reconciliation step for the affected round."

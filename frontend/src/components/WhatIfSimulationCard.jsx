@@ -3,7 +3,9 @@ import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
 import { StrategyTelemetryComparison } from "./StrategyTelemetryComparison";
 
-export function WhatIfSimulationCard({ simulation, driverName, grandPrix, season, latencyMs }) {
+import { StopForecast } from "./RaceEvidence";
+
+export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandPrix, season, latencyMs }) {
   if (!simulation) return null;
 
   // Unmodeled physical variable limitation
@@ -200,6 +202,9 @@ export function WhatIfSimulationCard({ simulation, driverName, grandPrix, season
           </div>
         </div>
 
+        {sessionId && simulation.driver_id && simulated_scenario.pit_lap && <section className="ev-strategy">
+          <h3>Gap forecast after the stop</h3><StopForecast sessionId={sessionId} driver={simulation.driver_id} pit={simulated_scenario.pit_lap}/>
+        </section>}
         {/* Analytical Explanation */}
         <p className="text-sm text-text-secondary leading-relaxed border-t border-border-subtle pt-4">
           {analysis_summary}

@@ -8,6 +8,7 @@ import {
 } from "react-router-dom";
 import { BriefingRoom } from "./pages/BriefingRoom";
 import { InvestigationThread } from "./pages/InvestigationThread";
+import { LapComparison } from "./pages/LapComparison";
 import { RaceBriefing } from "./pages/RaceBriefing";
 import { StrategyPlayground } from "./pages/StrategyPlayground";
 import { StrategyEngineer } from "./pages/StrategyEngineer";
@@ -80,6 +81,7 @@ export default function App() {
               />
               <Route path="/strategy" element={<StrategyEngineer />} />
               <Route path="/strategy-engineer" element={<StrategyEngineer />} />
+              <Route path="/ghost-battle/:raceId/laps" element={<LapComparison />} />
               <Route path="/race/:raceId" element={<RaceBriefing />} />
               <Route
                 path="/strategy/:raceId"

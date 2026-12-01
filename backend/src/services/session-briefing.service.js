@@ -9,9 +9,11 @@ async function sessionBriefing(key) {
            sync.source AS timing_source, sync.checked_at AS timing_checked_at
     FROM sessions s JOIN races r ON r.id=s.race_id LEFT JOIN circuits c ON c.id=r.circuit_id
     LEFT JOIN published_race_sync sync ON sync.session_id=s.id
-    WHERE s.id=$1 OR (s.race_id=$1 AND lower(s.type)='race')
+    WHERE ($1='latest' AND lower(s.type)='race' AND s.date<=CURRENT_DATE
+            AND EXISTS(SELECT 1 FROM race_results rr WHERE rr.session_id=s.id AND rr.position=1))
+       OR s.id=$1 OR (s.race_id=$1 AND lower(s.type)='race')
        OR ($1='aut-2024' AND r.year=2024 AND lower(r.name)='austrian grand prix' AND lower(s.type)='race')
-    ORDER BY (s.id=$1) DESC, s.id LIMIT 1`, [key]);
+    ORDER BY (s.id=$1) DESC, r.year DESC, r.round DESC, s.id LIMIT 1`, [key]);
   if (!rows.length) return null;
   const session = rows[0];
   const participants = await pool.query(`

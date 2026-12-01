@@ -108,13 +108,16 @@ def refresh_hero_endpoint():
         raise HTTPException(status_code=500, detail=safe_error_detail(e))
 
 @app.post("/sessions/sync-latest")
-def sync_latest_session():
+@app.post("/sessions/reconcile/{offset}")
+def sync_latest_session(offset: int = 0):
+    if offset not in (0, 1, 2):
+        raise HTTPException(status_code=422, detail="Choose one of the three recent rounds.")
     import json
     import subprocess
     import sys
     from pathlib import Path
     try:
-        completed = subprocess.run([sys.executable, "-m", "app.ingestion.published_race"],
+        completed = subprocess.run([sys.executable, "-m", "app.ingestion.published_race", str(offset)],
                                    cwd=Path(__file__).resolve().parents[1], capture_output=True,
                                    text=True, check=True, timeout=140)
         return json.loads(completed.stdout.splitlines()[-1])
@@ -393,3 +396,53 @@ def ghost_battle_telemetry_data(req: GhostBattleDataRequest):
     except Exception as e:
         logger.error(f"Error generating ghost battle telemetry data: {e}")
         raise HTTPException(status_code=500, detail=safe_error_detail(e))
+
+
+from app.services import race_evidence
+from app.services.replay_archive import ReplayUnavailable
+
+
+def evidence_result(fn, *args):
+    try:
+        return fn(*args)
+    except (LookupError, ReplayUnavailable) as exc:
+        raise HTTPException(404, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Race evidence request failed")
+        raise HTTPException(503, detail="The timing archive is temporarily unavailable.") from exc
+
+
+@app.get("/race-evidence/{session_id}")
+def race_catalog(session_id: str):
+    return evidence_result(race_evidence.catalog, session_id)
+
+
+@app.get("/race-evidence/{session_id}/laps/{driver}/{lap}")
+def recorded_lap(session_id: str, driver: str, lap: int):
+    return evidence_result(race_evidence.trace, session_id, driver, lap)
+
+
+@app.get("/race-evidence/{session_id}/forecast/{driver}/{lap}")
+def pit_forecast(session_id: str, driver: str, lap: int):
+    return {"forecast": evidence_result(race_evidence.forecast, session_id, driver, lap)}
+
+
+@app.post("/race-evidence/{session_id}/refresh")
+def refresh_evidence(session_id: str):
+    evidence_result(race_evidence.publish, session_id, True)
+    return {"status": "checked", "session_id":session_id}
+
+
+@app.post("/maintenance/warm-laps")
+def warm_laps():
+    return {"checked": evidence_result(race_evidence.warm)}
+
+
+@app.post("/maintenance/publication-health")
+def publication_health():
+    return evidence_result(race_evidence.publication_health)
+
+
+@app.get("/calendar/races/{session_id}")
+def resolve_calendar_race(session_id: str):
+    return evidence_result(race_evidence.resolve_calendar_race, session_id)

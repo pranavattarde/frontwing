@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { SessionWorkspace } from "@/components/SessionWorkspace";
 import { getBackendUrl } from "@/lib/api";
 
+import { StrategyRecord } from "@/components/RaceEvidence";
+
 function PitModel({ session }) {
   const drivers = session.drivers.filter(row => row.position && row.timed_laps && row.stints.length && row.last_lap > 1);
   const [driverId, setDriverId] = useState(drivers[0]?.id || "");
@@ -39,7 +41,7 @@ function PitModel({ session }) {
       if (!controller.signal.aborted) setBusy(false);
     }
   }
-  return <div className="grid md:grid-cols-2 gap-10">
+  return <><div className="grid md:grid-cols-2 gap-10">
     <form onSubmit={simulate}><fieldset disabled={busy} className="flex flex-col gap-5">
       <legend className="text-2xl text-text-primary mb-4">Pit stop scenario</legend>
       <label className="flex flex-col gap-2">Driver<select className="p-2 bg-surface-base" value={driverId} onChange={e => {
@@ -60,7 +62,7 @@ function PitModel({ session }) {
         <dt>Projected position</dt><dd>P{outcome.data.projected_finishing_position}</dd>
         <dt>Projected time gain</dt><dd>{(outcome.data.simulated_net_time_gain_ms / 1000).toFixed(3)} s</dd></dl>}
     </section>
-  </div>;
+  </div><StrategyRecord session={session} driver={driver.code} pit={pitLap}/></>;
 }
 
 export function StrategyPlayground() {

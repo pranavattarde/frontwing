@@ -365,6 +365,7 @@ export function StrategyEngineer() {
                     {turn.response.query_type === "strategy_whatif" && turn.response.whatif_simulation && (
                       <WhatIfSimulationCard
                         simulation={turn.response.whatif_simulation}
+                        sessionId={turn.response.session_id}
                         driverName={turn.response.driver_name}
                         grandPrix={turn.response.grand_prix}
                         season={turn.response.season}

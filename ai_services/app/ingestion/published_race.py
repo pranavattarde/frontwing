@@ -1,6 +1,7 @@
 """Publish the latest classified FastF1 race into the shared session archive."""
 import hashlib
 import json
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
@@ -41,12 +42,21 @@ def archived_timing(session, directory):
                            laps=timing, weather_data=None)
 
 
-def sync_published_race(directory):
+def sync_published_race(directory, offset=0):
     rows = execute_query("SELECT last_race_results FROM hero_content WHERE id='current'", fetch=True)
     last = rows[0]["last_race_results"] if rows else None
     if not last:
         return {"status": "awaiting_classification"}
     year, number = int(last["season"]), int(last["round_number"])
+    if offset:
+        number -= offset
+        if number <= 0:
+            year -= 1
+            number += int(fastf1.get_event_schedule(year, include_testing=False).RoundNumber.max())
+    return sync_round(directory,year,number)
+
+
+def sync_round(directory, year, number):
     session = fastf1.get_session(year, number, "R")
     session.load(laps=True, telemetry=False, weather=True, messages=False)
     source = "FastF1"
@@ -71,17 +81,26 @@ def sync_published_race(directory):
         existing = execute_query("SELECT session_id,checksum FROM published_race_sync WHERE season=%s AND round=%s", (year, number), fetch=True)
         if existing and existing[0]["checksum"] == checksum:
             execute_query("UPDATE published_race_sync SET checked_at=now() WHERE season=%s AND round=%s", (year, number))
+            record_classification(existing[0]["session_id"], checksum, source, session)
             return {"status": "current", "session_id": existing[0]["session_id"], "source": source}
         session_id = FastF1Collector().process_and_save(session)
         execute_query("UPDATE sessions SET data_revision=data_revision+1 WHERE id=%s", (session_id,))
         execute_query("""INSERT INTO published_race_sync (season,round,session_id,checksum,source) VALUES (%s,%s,%s,%s,%s)
             ON CONFLICT (season,round) DO UPDATE SET session_id=excluded.session_id,checksum=excluded.checksum,
             source=excluded.source,checked_at=now(),updated_at=now()""", (year, number, session_id, checksum, source))
+        record_classification(session_id, checksum, source, session)
         return {"status": "published", "session_id": session_id, "source": source}
+
+
+def record_classification(session_id, checksum, source, session):
+    fields = [k for k in ("Abbreviation","Position","Time","Status","Points") if k in session.results]
+    query = """INSERT INTO classification_revisions(session_id,revision,checksum,source,classification)
+               SELECT id,data_revision,%s,%s,%s::jsonb FROM sessions WHERE id=%s ON CONFLICT DO NOTHING"""
+    execute_query(query, (checksum,source,session.results[fields].to_json(orient="records"),session_id))
 
 
 if __name__ == "__main__":
     # In its own process, refresh FastF1's parsed cache without changing active replay readers.
     with TemporaryDirectory(prefix="frontwing-latest-") as directory:
         fastf1.Cache.enable_cache(directory, use_requests_cache=False)
-        print(json.dumps(sync_published_race(directory)))
+        print(json.dumps(sync_published_race(directory, int(sys.argv[1]) if len(sys.argv) > 1 else 0)))

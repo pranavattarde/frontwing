@@ -312,16 +312,15 @@ export function BriefingRoom() {
     <div className="home-workspace">
       <section className="home-primary" aria-labelledby="home-heading">
         <div className="home-investigate" id="race-engineer">
-          <span className="home-kicker">01 / YOUR RACE ENGINEER</span>
+          <span className="home-kicker">01 / THE RACE BRIEFING</span>
           <h1 id="home-heading">
-            Good questions.
+            Where did the
             <br />
-            <em>Race-winning insight.</em>
+            <em>race change?</em>
           </h1>
           <p className="home-introduction">
-            Understand the story behind every lap.
-            <br className="home-desktop-break" /> Ask a race question and
-            explore the evidence.
+            Follow the gaps through a pit cycle, then replay the laps.
+            <br /><Link className="home-text-link" to="/race/latest">Open the latest race briefing</Link>
           </p>
           <div className="home-query">
             <label htmlFor="home-question">Ask the race engineer</label>

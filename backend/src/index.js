@@ -163,6 +163,7 @@ app.use('/strategy', strategyRoutes);
 app.use('/api/ghost-battle', ghostBattleRoutes);
 app.use('/ghost-battle', ghostBattleRoutes);
 
+app.use('/api/sessions', require('./routes/race-evidence.routes'));
 app.use('/api/sessions', sessionRoutes);
 app.use('/sessions', sessionRoutes);
 

@@ -2,11 +2,14 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { SessionWorkspace } from "@/components/SessionWorkspace";
 
+import { RaceMoments } from "@/components/RaceEvidence";
+
 function Classification({ session }) {
   const [team, setTeam] = useState("");
   const teams = [...new Set(session.drivers.map(driver => driver.team).filter(Boolean))].sort();
   const drivers = session.drivers.filter(driver => !team || driver.team === team);
   return <>
+    <RaceMoments session={session}/>
     <div className="flex flex-wrap justify-between items-end gap-4 mb-5">
       <div><h2 className="text-2xl text-text-primary font-semibold">Classification</h2>
         <p className="text-sm mt-1">{session.drivers.length} drivers in the session archive</p></div>
