@@ -108,47 +108,6 @@ class ScoringTool(BaseF1Tool):
         logger.info(f"[SCORING_TOOL_END] UTC: {datetime.now(timezone.utc).isoformat()} | Total ScoringTool Duration: {tool_duration_ms}ms | Final Scores: {res}")
         return res
 
-    def _compute_grid_median_deg(self, session_id: str) -> Dict[str, float]:
-        """Calculates real grid median tire degradation slopes per compound from session stints."""
-        try:
-            stints_all = execute_query(
-                "SELECT driver_id, compound, start_lap, end_lap, stint_length FROM stints WHERE session_id = %s AND stint_length >= 3",
-                (session_id,), fetch=True
-            )
-            slopes_by_compound = {}
-            for st in (stints_all or []):
-                comp = str(st["compound"]).upper()
-                if comp in ["INTERMEDIATE", "WET", "UNKNOWN"]:
-                    continue
-                laps_st = execute_query(
-                    """SELECT lap_time_ms FROM laps 
-                       WHERE session_id = %s AND driver_id = %s 
-                         AND lap_number >= %s AND lap_number <= %s 
-                         AND is_valid = true AND is_pit_out_lap = false AND lap_time_ms IS NOT NULL
-                       ORDER BY lap_number""",
-                    (session_id, st["driver_id"], st["start_lap"], st["end_lap"]), fetch=True
-                )
-                if laps_st and len(laps_st) >= 3:
-                    times = [l["lap_time_ms"] / 1000.0 for l in laps_st]
-                    ages = np.arange(1, len(times) + 1)
-                    corrected = np.array(times) + 0.06 * ages
-                    slope = float(np.polyfit(ages, corrected, 1)[0])
-                    if 0.0 < slope < 0.5:
-                        slopes_by_compound.setdefault(comp, []).append(slope)
-                        
-            grid_median_deg = {}
-            for comp in ["SOFT", "MEDIUM", "HARD"]:
-                if comp in slopes_by_compound and len(slopes_by_compound[comp]) > 0:
-                    grid_median_deg[comp] = round(float(np.median(slopes_by_compound[comp])), 4)
-                else:
-                    grid_median_deg[comp] = 0.080 if comp == "MEDIUM" else (0.050 if comp == "HARD" else 0.120)
-            return grid_median_deg
-        except psycopg2.Error:
-            raise
-        except Exception as ex:
-            logger.error(f"[ScoringTool] Error computing grid median deg for session {session_id}: {ex}", exc_info=True)
-            return {"MEDIUM": 0.080, "HARD": 0.050, "SOFT": 0.120}
-
     def _gather_metrics_from_db(self, session_id: str, driver_id: str) -> Dict[str, Any]:
         try:
             # Check if session exists in PostgreSQL DB
@@ -237,14 +196,8 @@ class ScoringTool(BaseF1Tool):
             for s in stints_res:
                 compound = str(s["compound"]).upper()
                 opt_length = 34 if compound == "HARD" else (26 if compound == "MEDIUM" else 18)
-                lap_times_res = execute_query(
-                    """SELECT lap_time_ms FROM laps 
-                       WHERE session_id = %s AND (driver_id = %s OR driver_id IN (SELECT id FROM drivers WHERE code = %s))
-                         AND lap_number >= %s AND lap_number <= %s AND is_valid = true AND is_pit_out_lap = false AND lap_time_ms IS NOT NULL 
-                       ORDER BY lap_number""",
-                    (session_id, driver_id, driver_code, s["start_lap"], s["end_lap"]), fetch=True
-                )
-                clean_times = [round(l["lap_time_ms"] / 1000.0, 3) for l in lap_times_res] if lap_times_res else []
+                clean_times = [round(l["lap_time_ms"] / 1000.0, 3) for l in all_driver_laps
+                               if s["start_lap"] <= l["lap_number"] <= s["end_lap"] and l["is_pit_out_lap"] is False]
                 stints.append({
                     "compound": compound,
                     "start_lap": s["start_lap"],
@@ -291,7 +244,8 @@ class ScoringTool(BaseF1Tool):
             teammate_optimal_lap = round(tm_res[0]["min_tm_ms"] / 1000.0, 3) if (tm_res and tm_res[0]["min_tm_ms"]) else None
 
             # 6. Grid median degradation
-            grid_median_deg = self._compute_grid_median_deg(session_id)
+            from app.simulation.simulation_engine import compute_grid_median_deg
+            grid_median_deg = compute_grid_median_deg(session_id)
 
             # 7. Pit stops
             pit_stops = [
@@ -1966,7 +1920,7 @@ class RaceResultsTool(BaseF1Tool):
 
         try:
             sql = """
-                SELECT r.position, r.grid_position, r.points, r.status, r.laps_completed,
+                SELECT r.driver_id, r.position, r.grid_position, r.points, r.status, r.laps_completed,
                        d.first_name, d.last_name, d.code, d.driver_number, d.nationality as driver_nationality,
                        c.name as constructor_name
                 FROM race_results r
@@ -2054,7 +2008,9 @@ class RaceResultsTool(BaseF1Tool):
                 points = float(r.get("points", 0.0))
 
                 entry = {
+                    "driver_id": r.get("driver_id"),
                     "driver": driver_name,
+                    "laps_completed": r.get("laps_completed"),
                     "code": r.get("code"),
                     "position": pos,
                     "grid": grid,

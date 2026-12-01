@@ -347,7 +347,7 @@ export function StrategyEngineer() {
                 {/* Assistant Strategy Report / Simulation Card */}
                 {turn.response && (
                   <div className="pl-0 sm:pl-3 space-y-4">
-                    {turn.response.needs_clarification && (
+                    {(turn.response.needs_clarification || turn.response.status === "data_unavailable") && (
                       <p role="status" className="border border-border-subtle bg-surface-raised p-4 text-text-primary">
                         {turn.response.message}
                       </p>

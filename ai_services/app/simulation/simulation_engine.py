@@ -20,28 +20,18 @@ def load_session_data_from_db(session_id: str, target_driver_id: str) -> Optiona
             return None
         total_laps = int(total_laps_query[0]["max_lap"])
 
-        # 2. Driver code resolution
-        d_str = str(target_driver_id).lower().strip()
-        last_word = d_str.replace("_", " ").split()[-1]
-        drv_res = execute_query(
-            """SELECT id, code FROM drivers 
-               WHERE id = %s OR code ILIKE %s OR last_name ILIKE %s OR id ILIKE %s OR (first_name || ' ' || last_name) ILIKE %s LIMIT 1""",
-            (d_str, d_str, f"%{last_word}%", f"%{last_word}%", f"%{d_str}%"),
-            fetch=True
-        )
-        canonical_driver_id = drv_res[0]["id"] if drv_res else d_str
-        drv_code = drv_res[0]["code"] if drv_res else last_word.upper()[:3]
-        cand_ids = [d_str, canonical_driver_id, drv_code.lower(), drv_code.upper()]
-        
+        from app.services.query_context import timing_driver_ids
+        cand_ids = timing_driver_ids(session_id, target_driver_id)
+
         # 3. Target driver actual stints
         actual_stints = execute_query(
             """
             SELECT compound, start_lap, end_lap, stint_number 
             FROM stints 
-            WHERE session_id = %s AND (driver_id = ANY(%s) OR driver_id IN (SELECT id FROM drivers WHERE code = %s))
+            WHERE session_id = %s AND driver_id = ANY(%s)
             ORDER BY stint_number
             """,
-            (session_id, cand_ids, drv_code),
+            (session_id, cand_ids),
             fetch=True
         )
         if not actual_stints:
@@ -51,12 +41,14 @@ def load_session_data_from_db(session_id: str, target_driver_id: str) -> Optiona
         actual_result = execute_query(
             """
             SELECT position FROM race_results 
-            WHERE session_id = %s AND (driver_id = ANY(%s) OR driver_id IN (SELECT id FROM drivers WHERE code = %s))
+            WHERE session_id = %s AND driver_id = ANY(%s)
             """,
-            (session_id, cand_ids, drv_code),
+            (session_id, cand_ids),
             fetch=True
         )
-        actual_pos = actual_result[0]["position"] if (actual_result and actual_result[0]["position"]) else 1
+        if not actual_result or actual_result[0]["position"] is None:
+            return None
+        actual_pos = actual_result[0]["position"]
         
         # 5. All laps for all drivers in session
         all_laps = execute_query(
@@ -175,42 +167,31 @@ def load_session_data_from_db(session_id: str, target_driver_id: str) -> Optiona
 
 def compute_grid_median_deg(session_id: str) -> Dict[str, float]:
     """Calculates real grid median tire degradation slopes per compound from session stints."""
-    try:
-        stints_all = execute_query(
-            "SELECT driver_id, compound, start_lap, end_lap, stint_length FROM stints WHERE session_id = %s AND stint_length >= 3",
-            (session_id,), fetch=True
-        )
-        slopes_by_compound = {}
-        for st in (stints_all or []):
-            comp = str(st["compound"]).upper()
-            if comp in ["INTERMEDIATE", "WET", "UNKNOWN"]:
-                continue
-            laps_st = execute_query(
-                """SELECT lap_time_ms FROM laps 
-                   WHERE session_id = %s AND driver_id = %s 
-                     AND lap_number >= %s AND lap_number <= %s 
-                     AND is_valid = true AND is_pit_out_lap = false AND lap_time_ms IS NOT NULL
-                   ORDER BY lap_number""",
-                (session_id, st["driver_id"], st["start_lap"], st["end_lap"]), fetch=True
-            )
-            if laps_st and len(laps_st) >= 3:
-                times = [l["lap_time_ms"] / 1000.0 for l in laps_st]
-                ages = np.arange(1, len(times) + 1)
-                corrected = np.array(times) + 0.06 * ages
-                slope = float(np.polyfit(ages, corrected, 1)[0])
-                if 0.0 < slope < 0.5:
-                    slopes_by_compound.setdefault(comp, []).append(slope)
-                    
-        grid_median_deg = {}
-        for comp in ["SOFT", "MEDIUM", "HARD"]:
-            if comp in slopes_by_compound and len(slopes_by_compound[comp]) > 0:
-                grid_median_deg[comp] = round(float(np.median(slopes_by_compound[comp])), 4)
-            else:
-                grid_median_deg[comp] = 0.080 if comp == "MEDIUM" else (0.050 if comp == "HARD" else 0.120)
-        return grid_median_deg
-    except Exception as ex:
-        logger.error(f"[Simulation] Error computing grid median deg for session {session_id}: {ex}", exc_info=True)
-        return {"MEDIUM": 0.080, "HARD": 0.050, "SOFT": 0.120}
+    stints = execute_query(
+        """SELECT upper(s.compound) AS compound, array_agg(l.lap_time_ms ORDER BY l.lap_number) AS times_ms
+           FROM stints s JOIN laps l ON l.session_id=s.session_id AND l.driver_id=s.driver_id
+               AND l.lap_number BETWEEN s.start_lap AND s.end_lap
+           WHERE s.session_id=%s AND s.stint_length>=3 AND upper(s.compound) IN ('SOFT','MEDIUM','HARD')
+               AND l.is_valid AND NOT l.is_pit_out_lap AND l.lap_time_ms IS NOT NULL
+           GROUP BY s.driver_id,s.stint_number,s.compound HAVING count(*)>=3""", (session_id,), fetch=True)
+    slopes = {}
+    for stint in stints:
+        times = np.array(stint["times_ms"], dtype=float) / 1000
+        ages = np.arange(1, len(times) + 1)
+        slope = float(np.polyfit(ages, times + 0.06 * ages, 1)[0])
+        if 0 < slope < 0.5:
+            slopes.setdefault(stint["compound"], []).append(slope)
+    typical = {"SOFT": 0.120, "MEDIUM": 0.080, "HARD": 0.050}
+    return {compound: round(float(np.median(slopes[compound])), 4) if compound in slopes else default
+            for compound, default in typical.items()}
+
+
+def prepare_simulation(session_id, driver_id):
+    data = load_session_data_from_db(session_id, driver_id)
+    if data:
+        data["grid_median_deg"] = compute_grid_median_deg(session_id)
+    return data
+
 
 def run_strategy_simulation(
     session_id: str,
@@ -222,7 +203,8 @@ def run_strategy_simulation(
     actual_stints_cache: List[Dict] = None,
     actual_position_cache: int = None,
     total_laps_cache: int = 71,
-    save_to_db: bool = True
+    save_to_db: bool = True,
+    prepared: Optional[Dict[str, Any]] = None
 ) -> Dict[str, Any]:
     """Orchestrates strategy simulation, projecting times and ranks, and logging results."""
     logger.info(f"[Simulation] Starting What-If run for driver: {driver_id}, pit_lap: {simulated_pit_lap}, compound: {target_compound}")
@@ -240,7 +222,7 @@ def run_strategy_simulation(
         sc_pace = {}
     else:
         # Load from PostgreSQL
-        db_data = load_session_data_from_db(session_id, driver_id)
+        db_data = prepared if prepared is not None else prepare_simulation(session_id, driver_id)
         if not db_data:
             raise ValueError(f"Telemetry for this session has not been ingested yet. (No timing data found in database for session {session_id} and driver {driver_id})")
             
@@ -253,7 +235,7 @@ def run_strategy_simulation(
         
         # Calculate pit lane loss for this track/session
         pit_loss = float(get_pit_lane_loss({"t_pit_lane_opt": 20.80}, driver_id))
-        grid_median_deg = compute_grid_median_deg(session_id)
+        grid_median_deg = db_data["grid_median_deg"]
         
         if actual_pos is None:
             rival_totals = {r_id: sum(laps) for r_id, laps in rivals_laps.items()}

@@ -13,6 +13,7 @@ from typing import Dict, Any, List, Optional
 
 from app.core.logger import logger
 from app.tools.registry import tool_registry
+from app.simulation.simulation_engine import prepare_simulation, run_strategy_simulation
 from app.agents.nlp_parser import parse_semantic_query
 
 try:
@@ -129,6 +130,14 @@ def detect_unmodeled_variable(question: str) -> Optional[str]:
     return None
 
 
+def first_tyre_change(stops, stints):
+    if stops and stops[0].get("lap") and stops[0].get("compound_out"):
+        return int(stops[0]["lap"]), stops[0]["compound_out"]
+    if len(stints) > 1 and stints[0].get("end_lap") and stints[1].get("compound"):
+        return int(stints[0]["end_lap"]), stints[1]["compound"]
+    return None, None
+
+
 @traceable(name="strategy_analysis_node", run_type="chain", tags=["strategy-engineer"])
 def run_strategy_analysis(
     question: str,
@@ -154,24 +163,29 @@ def run_strategy_analysis(
     results_payload = race_results_tool.execute({"session_id": session_id})
     classification = results_payload.get("classification", []) if isinstance(results_payload, dict) else []
 
-    driver_result = None
-    d_clean = driver_id.lower().strip()
-    d_last = driver_name.lower().split()[-1]
-    for row in classification:
-        row_driver = str(row.get("driver", "")).lower()
-        drv_id_match = str(row.get("driver_id", "")).lower() == d_clean
-        drv_last_match = d_last in row_driver or str(row.get("last_name", "")).lower() == d_last
-        drv_code_match = str(row.get("code", "")).lower() == d_last[:3]
-        if drv_id_match or drv_last_match or drv_code_match:
-            driver_result = row
-            break
+    driver_result = next((r for r in classification if r.get("driver_id") == driver_id or
+                          (not r.get("driver_id") and r.get("driver") == driver_name)), None)
+
+    def unavailable(detail):
+        return {"status": "data_unavailable", "query_type": "strategy_analysis",
+                "session_id": session_id, "grand_prix": grand_prix, "season": season,
+                "driver_id": driver_id, "driver_name": driver_name, "message": detail,
+                "executive_summary": detail}
+
+    if not driver_result:
+        return unavailable(f"No classification for {driver_name} is available at the {season} {grand_prix}.")
+    prepared = prepare_simulation(session_id, driver_id)
+    if not prepared:
+        return unavailable(f"{driver_name} is listed in the {season} {grand_prix} classification. "
+                           "The recorded laps and stints needed for a strategy simulation are unavailable.")
 
     # Extract actual classification
-    grid_pos = driver_result.get("grid") if (driver_result and "grid" in driver_result) else (driver_result.get("grid_position") if driver_result else None)
-    finish_pos = driver_result.get("position") if driver_result else None
-    finish_status = driver_result.get("status", "Finished") if driver_result else "Finished"
-    points = float(driver_result.get("points", 0.0)) if driver_result else 0.0
-    laps_completed = int(driver_result.get("laps_completed") or results_payload.get("laps") or 72)
+    grid_pos = driver_result.get("grid", driver_result.get("grid_position"))
+    finish_pos = driver_result.get("position")
+    finish_status = driver_result.get("status") or "status unavailable"
+    points = float(driver_result["points"])
+    laps_completed = driver_result.get("laps_completed")
+    distance = f" over {laps_completed} laps" if laps_completed else ""
     constructor = driver_result.get("team") or driver_result.get("constructor_name") or "Team"
 
     pos_delta = (grid_pos - finish_pos) if (grid_pos is not None and finish_pos is not None) else 0
@@ -193,14 +207,7 @@ def run_strategy_analysis(
     scoring_tool = tool_registry.get_tool("scoring_tool")
     scores = scoring_tool.execute({"session_id": session_id, "driver_id": driver_id})
     if not isinstance(scores, dict) or scores.get("status") == "missing_data":
-        scores = {
-            "strategy_score": 50.0,
-            "pace_score": 50.0,
-            "tire_score": 50.0,
-            "pitstop_score": 50.0,
-            "execution_score": 50.0,
-            "composite_score": 50.0
-        }
+        return unavailable(f"Scoring data for {driver_name} at the {season} {grand_prix} is unavailable.")
 
     strat_score = float(scores.get("strategy_score", 0.0))
     pace_score = float(scores.get("pace_score", 0.0))
@@ -211,17 +218,11 @@ def run_strategy_analysis(
 
     # 4. Counterfactual Simulation Search
     # Candidate alternative pit laps (+/- 3, 5, 8 laps from actual stop) and compound options
-    simulation_tool = tool_registry.get_tool("simulation_tool")
-    primary_pit_lap = 25
-    actual_compound_out = "HARD"
-    if actual_pit_stops:
-        primary_pit_lap = int(actual_pit_stops[0].get("lap", 25))
-        actual_compound_out = str(actual_pit_stops[0].get("compound_out", "HARD")).upper()
-    elif actual_stints and len(actual_stints) > 1:
-        primary_pit_lap = int(actual_stints[0].get("end_lap", 25))
-        actual_compound_out = str(actual_stints[1].get("compound", "HARD")).upper()
-
-    total_race_laps = laps_completed or 70
+    primary_pit_lap, actual_compound_out = first_tyre_change(actual_pit_stops, actual_stints)
+    if primary_pit_lap is None:
+        return unavailable(f"No recorded tyre change for {driver_name} at the {season} {grand_prix} "
+                           "is available for a pit timing comparison.")
+    total_race_laps = prepared["total_laps"]
     offsets = [-8, -5, -3, 3, 5, 8]
     
     # Alternate compounds to try
@@ -240,12 +241,8 @@ def run_strategy_analysis(
             continue
         for cand_compound in compound_options:
             try:
-                sim_res = simulation_tool.execute({
-                    "session_id": session_id,
-                    "driver_id": driver_id,
-                    "simulated_pit_lap": cand_lap,
-                    "target_compound": cand_compound
-                })
+                sim_res = run_strategy_simulation(session_id, driver_id, cand_lap, cand_compound,
+                                                  prepared=prepared, save_to_db=False)
                 sim_p = sim_res.get("projected_finishing_position") or sim_res.get("simulated_finish_position")
                 if isinstance(sim_res, dict) and sim_p is not None:
                     sim_p = int(sim_p)
@@ -261,7 +258,7 @@ def run_strategy_analysis(
                         "net_time_delta_s": net_s,
                         "undercut_gain_s": round(float(sim_res.get("undercut_gain", 0.0)), 2),
                         "traffic_loss_s": round(float(sim_res.get("traffic_loss", 0.0)), 2),
-                        "pit_loss_s": round(float(sim_res.get("pit_loss", 22.0)), 2),
+                        "pit_loss_s": round(float(sim_res["run_parameters"]["pit_loss"]), 2),
                         "raw_simulation": sim_res
                     })
             except Exception as sim_err:
@@ -296,35 +293,8 @@ def run_strategy_analysis(
             "simulated_stints": raw_sim.get("run_parameters", {}).get("stints") or []
         }
     else:
-        try:
-            fallback_sim = simulation_tool.execute({
-                "session_id": session_id,
-                "driver_id": driver_id,
-                "simulated_pit_lap": primary_pit_lap,
-                "target_compound": actual_compound_out
-            }) or {}
-        except Exception:
-            fallback_sim = {}
-        suggested_alternative = {
-            "simulated_pit_lap": primary_pit_lap,
-            "actual_pit_lap": primary_pit_lap,
-            "target_compound": actual_compound_out,
-            "actual_compound": actual_compound_out,
-            "simulated_finish_position": finish_pos or 1,
-            "actual_finish_position": finish_pos or 1,
-            "projected_position_change": 0,
-            "net_time_delta_s": 0.0,
-            "undercut_gain_s": 0.0,
-            "traffic_loss_s": 0.0,
-            "pit_loss_s": 22.0,
-            "candidates_evaluated": 0,
-            "actual_total_time_seconds": fallback_sim.get("actual_total_time_seconds"),
-            "projected_total_time_seconds": fallback_sim.get("projected_total_time_seconds"),
-            "actual_lap_times": fallback_sim.get("actual_lap_times") or [],
-            "simulated_lap_times": fallback_sim.get("simulated_lap_times") or [],
-            "actual_stints": actual_stints,
-            "simulated_stints": fallback_sim.get("run_parameters", {}).get("stints") or []
-        }
+        return unavailable(f"No valid pit strategy simulation could be calculated for {driver_name} "
+                           f"at the {season} {grand_prix}.")
 
     sim_laps_formatted = []
     for idx, l in enumerate(suggested_alternative.get("simulated_lap_times") or []):
@@ -410,7 +380,7 @@ def run_strategy_analysis(
 
     what_happened_text = (
         f"{driver_name} qualified {grid_str} and took the chequered flag in {finish_str} ({finish_status}), "
-        f"scoring {points:.0f} points over {laps_completed} laps completed for {constructor}. "
+        f"scoring {points:.0f} points{distance} for {constructor}. "
         f"The race strategy consisted of {len(actual_stints)} stint(s) with {len(actual_pit_stops)} pit stop(s): "
         f"{'; '.join(stint_descriptions) if stint_descriptions else 'Single stint'}. "
         f"Pit stop timing: {'; '.join(pit_descriptions) if pit_descriptions else 'No stops recorded'}."
@@ -552,14 +522,12 @@ def run_strategy_whatif(
     actual_pit_stops = strat_payload.get("actual_pit_stops", []) if isinstance(strat_payload, dict) else []
     actual_stints = strat_payload.get("actual_stints", []) if isinstance(strat_payload, dict) else []
 
-    actual_pit_lap = 25
-    actual_compound_out = "HARD"
-    if actual_pit_stops:
-        actual_pit_lap = int(actual_pit_stops[0].get("lap", 25))
-        actual_compound_out = str(actual_pit_stops[0].get("compound_out", "HARD")).upper()
-    elif actual_stints and len(actual_stints) > 1:
-        actual_pit_lap = int(actual_stints[0].get("end_lap", 25))
-        actual_compound_out = str(actual_stints[1].get("compound", "HARD")).upper()
+    actual_pit_lap, actual_compound_out = first_tyre_change(actual_pit_stops, actual_stints)
+    if actual_pit_lap is None:
+        detail = f"No recorded tyre change for {driver_name} at the {season} {grand_prix} is available for comparison."
+        return {"status": "data_unavailable", "query_type": "strategy_whatif", "message": detail,
+                "driver_id": driver_id, "driver_name": driver_name, "session_id": session_id,
+                "season": season, "grand_prix": grand_prix, "executive_summary": detail}
 
     # Parse target pit lap using dedicated absolute/ordinal vs relative parser
     target_lap = parse_scenario_pit_lap(question, actual_pit_lap)
@@ -849,7 +817,7 @@ def run_strategy_planner(
         )
 
     res["latency_ms"] = int((time.time() - start_time) * 1000)
-    res["status"] = "success"
+    res.setdefault("status", "success")
     res["conversation_id"] = conversation_id
 
     return res
