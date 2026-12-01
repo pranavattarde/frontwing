@@ -3,109 +3,21 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls, Html } from "@react-three/drei";
 import * as THREE from "three";
 
-/**
- * Low-poly stylized Formula 1 car mesh colored by team
- */
-function F1CarMesh({ color = "#E10600", isFinished = false }) {
-  const primaryColor = useMemo(() => new THREE.Color(color), [color]);
-  const carbonColor = useMemo(() => new THREE.Color("#12151A"), []);
-  const tireColor = useMemo(() => new THREE.Color("#0A0C0E"), []);
+import { buildCar, garageSpec } from "./garageModels";
 
-  return (
-    <group scale={isFinished ? [0.85, 0.85, 0.85] : [1, 1, 1]}>
-      {/* Main Chassis Body */}
-      <mesh position={[0, 0.25, 0]}>
-        <boxGeometry args={[0.9, 0.35, 3.2]} />
-        <meshStandardMaterial
-          color={primaryColor}
-          roughness={0.3}
-          metalness={0.6}
-        />
-      </mesh>
-
-      {/* Cockpit & Airbox */}
-      <mesh position={[0, 0.52, -0.2]}>
-        <boxGeometry args={[0.55, 0.35, 1.2]} />
-        <meshStandardMaterial
-          color={carbonColor}
-          roughness={0.6}
-          metalness={0.4}
-        />
-      </mesh>
-
-      {/* Front Nose Cone */}
-      <mesh position={[0, 0.18, 1.8]}>
-        <coneGeometry args={[0.35, 1.0, 4]} rotation={[Math.PI / 2, 0, 0]} />
-        <meshStandardMaterial
-          color={primaryColor}
-          roughness={0.3}
-          metalness={0.6}
-        />
-      </mesh>
-
-      {/* Front Wing Mainplane */}
-      <mesh position={[0, 0.1, 2.2]}>
-        <boxGeometry args={[1.9, 0.08, 0.45]} />
-        <meshStandardMaterial
-          color={carbonColor}
-          roughness={0.5}
-          metalness={0.5}
-        />
-      </mesh>
-
-      {/* Rear Wing Assembly */}
-      <group position={[0, 0.8, -1.6]}>
-        <mesh>
-          <boxGeometry args={[1.5, 0.1, 0.4]} />
-          <meshStandardMaterial
-            color={primaryColor}
-            roughness={0.3}
-            metalness={0.6}
-          />
-        </mesh>
-        {/* Endplates */}
-        <mesh position={[-0.75, -0.15, 0]}>
-          <boxGeometry args={[0.06, 0.4, 0.45]} />
-          <meshStandardMaterial color={carbonColor} />
-        </mesh>
-        <mesh position={[0.75, -0.15, 0]}>
-          <boxGeometry args={[0.06, 0.4, 0.45]} />
-          <meshStandardMaterial color={carbonColor} />
-        </mesh>
-      </group>
-
-      {/* Wheels: 4 low-poly cylinders */}
-      {/* Front-Left */}
-      <mesh position={[-0.85, 0.25, 1.3]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.3, 0.3, 0.32, 12]} />
-        <meshStandardMaterial color={tireColor} roughness={0.9} />
-      </mesh>
-      {/* Front-Right */}
-      <mesh position={[0.85, 0.25, 1.3]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.3, 0.3, 0.32, 12]} />
-        <meshStandardMaterial color={tireColor} roughness={0.9} />
-      </mesh>
-      {/* Rear-Left */}
-      <mesh position={[-0.9, 0.32, -1.3]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.35, 0.35, 0.42, 12]} />
-        <meshStandardMaterial color={tireColor} roughness={0.9} />
-      </mesh>
-      {/* Rear-Right */}
-      <mesh position={[0.9, 0.32, -1.3]} rotation={[0, 0, Math.PI / 2]}>
-        <cylinderGeometry args={[0.35, 0.35, 0.42, 12]} />
-        <meshStandardMaterial color={tireColor} roughness={0.9} />
-      </mesh>
-
-      {/* Halo Safety Structure */}
-      <mesh position={[0, 0.65, 0.1]}>
-        <torusGeometry
-          args={[0.32, 0.04, 6, 12, Math.PI]}
-          rotation={[Math.PI / 3, 0, 0]}
-        />
-        <meshStandardMaterial color={carbonColor} />
-      </mesh>
-    </group>
-  );
+function F1CarMesh({ color, team, isFinished }) {
+  const model = useMemo(() => buildCar(garageSpec(team || "", color)), [team, color]);
+  useLayoutEffect(() => () => {
+    const materials = new Set();
+    model.traverse(part => {
+      if (part.isMesh) {
+        part.geometry.dispose();
+        materials.add(part.material);
+      }
+    });
+    materials.forEach(material => { material.map?.dispose(); material.dispose(); });
+  }, [model]);
+  return <primitive object={model} scale={isFinished ? .85 : 1} />;
 }
 
 /**
@@ -195,7 +107,7 @@ function SynchronizedGhostVehicle({ driver, currentTime }) {
 
   return (
     <group ref={groupRef}>
-      <F1CarMesh color={driver.team_color} isFinished={isFinished} />
+      <F1CarMesh team={driver.team_name} color={driver.team_color} isFinished={isFinished} />
 
       {/* 3D Billboard Tag above vehicle */}
       <Html

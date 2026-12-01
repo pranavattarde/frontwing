@@ -1,5 +1,6 @@
 import os
 import re
+import unicodedata
 import uuid
 import time
 import json
@@ -540,6 +541,11 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     from app.agents.nlp_parser import parse_semantic_query
     semantic_contract = state.get("semantic_contract") or parse_semantic_query(question, history, context=context)
     
+    if re.search(r"\bkimi\b", question, re.I) and not re.search(r"\b(?:antonelli|r[äa]ikk[öo]nen)\b", question, re.I):
+        message = "Which Kimi do you mean, Kimi Antonelli or Kimi Räikkönen?"
+        return {"needs_clarification": True, "semantic_contract": semantic_contract, "final_answer": message,
+                "investigation_report": {"Executive Summary": message}, "plan": [], "tools_used": []}
+
     adaptive_plan = adaptive_plan_extract(question, session_id, driver_id, history, context=context)
     adaptive_plan["question"] = question
     
@@ -586,6 +592,13 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     miss_ev = adaptive_plan["missing_evidence"]
     conf = adaptive_plan["confidence"]
     tools = adaptive_plan["tools"]
+    # Named race comparisons have an exact tool contract. Generating another
+    # plan can introduce an unrelated driver or lose the requested year.
+    comparison = intent_norm in ("comparison", "telemetry_comparison") and len(semantic_contract.get("comparison_drivers") or []) >= 2
+    if comparison:
+        tools = ["race_results_tool"]
+        if intent_norm == "telemetry_comparison":
+            tools.append("telemetry_tool")
     
 
 
@@ -596,7 +609,7 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     streaming_events.append({
         "event": "planning",
         "timestamp": int(time.time() * 1000),
-        "details": "Initiating Gemini planning engine."
+        "details": "Preparing the query execution plan."
     })
     
     llm_provider = "fallback"
@@ -613,8 +626,12 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     user_content = f"User question: {question}\nClassified Intent: {intent_norm}\n\nSession ID: {session_id}\nDriver ID: {driver_id}"
     
     try:
-        parsed, metrics = reliable_llm_provider.generate_plan(system_prompt, user_content)
-        normalized, valid = normalize_planner_response(parsed, adaptive_plan)
+        if comparison:
+            normalized, valid = None, False
+            llm_provider = "rule_based"
+        else:
+            parsed, metrics = reliable_llm_provider.generate_plan(system_prompt, user_content)
+            normalized, valid = normalize_planner_response(parsed, adaptive_plan)
         if valid:
             structured_plan = normalized
             if normalized.get("intent") in ("knowledge", "explanation") or intent_norm in ("knowledge", "explanation"):
@@ -1366,7 +1383,7 @@ def execute_node(state: AgentState) -> Dict[str, Any]:
     # (b) knowledge_tool returned missing_data, error, or 0 results (or web_search_tool was planned), AND
     # (c) web_search_tool is not already in evidence.
     is_f1_data_query = (
-        intent_norm in ("telemetry", "telemetry_comparison", "scoring", "simulation", "strategy", "race_result", "podium", "top_n", "fastest_lap", "points", "driver_position", "team_result")
+        intent_norm in ("comparison", "telemetry", "telemetry_comparison", "scoring", "simulation", "strategy", "race_result", "podium", "top_n", "fastest_lap", "points", "driver_position", "team_result")
         or req_metric in ("telemetry", "telemetry_comparison", "scoring", "simulation", "strategy", "winner", "podium", "fastest_lap", "points", "driver_at_position", "finishing_position", "team_result")
     )
     knowledge_res = evidence.get("knowledge_tool")
@@ -1577,6 +1594,33 @@ def judge_node(state: AgentState) -> Dict[str, Any]:
 # 5. Synthesize & Structured Investigation Report Node
 # =====================================================================
 
+def classification_comparison(drivers, race):
+    """Describe only the requested drivers against this session's published classification."""
+    rows = race.get("classification") or []
+    if not drivers or not rows:
+        return None
+
+    def words(name):
+        folded = unicodedata.normalize("NFKD", str(name).casefold().replace("_", " "))
+        return "".join(c for c in folded if not unicodedata.combining(c)).split()
+
+    details = []
+    for name in drivers:
+        target = words(name)
+        matches = [row for row in rows if target and (
+            words(row.get("driver", "")) == target or
+            (len(target) == 1 and target[0] in words(row.get("driver", ""))) or
+            target == words(row.get("code", "")))]
+        if len(matches) == 1:
+            row = matches[0]
+            result = f"classified P{row['position']}" if row.get("position") else row.get("status") or "listed without a position"
+            details.append(f"{row['driver']} was {result}.")
+        else:
+            details.append(f"{name} does not appear in this race classification.")
+    event = " ".join(str(x) for x in (race.get("season"), race.get("grand_prix")) if x)
+    return (f"At the {event}, " if event else "") + " ".join(details)
+
+
 def synthesize_node(state: AgentState) -> Dict[str, Any]:
     """Node 5: Generates structured F1 Investigation Reports and compiles Trace V3."""
     question = state["question"]
@@ -1641,7 +1685,7 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
 
     # Invoke modular Explain Engineer to generate audience explanations from the same evidence
     explain_eng = engineer_registry.get_engineer("Explain Engineer")
-    explanations = explain_eng.execute(state, {})
+    explanations = {} if intent_name in ("comparison", "telemetry_comparison") else explain_eng.execute(state, {})
     
     # =====================================================================
     # 2. Empty Evidence or Missing Data Handling — Human Readable
@@ -1655,6 +1699,8 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
             drv_name = target_driver or entities.get("driver") or "that driver"
             return f"No verified scoring data is available for {drv_name}."
         for tool_name, result in evidence.items():
+            if isinstance(result, dict) and result.get("timing_summary"):
+                return result["timing_summary"]
             if isinstance(result, dict) and result.get("status") in ("missing_data", "DATA_UNAVAILABLE"):
                 return "No verified race data exists for this request."
             if isinstance(result, dict) and result.get("status") == "entity_not_found":
@@ -2054,8 +2100,14 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                 else:
                     exec_summary = f"No verified race data is available for P{requested_pos} in the {season_val} {gp_name}."
 
+            elif intent_name == "comparison" or requested_metric == "comparison":
+                exec_summary = classification_comparison(semantic_contract.get("comparison_drivers") or [], race_data)
+                if not exec_summary:
+                    exec_summary = "The race classification is unavailable for this comparison."
+                    confidence = 20.0
+
             # 4. Telemetry & Telemetry Comparison Query (Evaluated before generic race results comparison)
-            elif "telemetry_tool" in evidence or requested_metric in ("telemetry", "telemetry_comparison", "lap_timing", "lap_time", "sector_time") or intent_name in ("telemetry", "telemetry_comparison", "lap_timing", "lap_time"):
+            elif requested_metric in ("telemetry", "telemetry_comparison", "lap_telemetry", "lap_timing", "lap_time", "sector_time") or intent_name in ("telemetry", "telemetry_comparison", "lap_timing", "lap_time"):
                 telem_data = evidence.get("telemetry_tool") or {}
                 status = telem_data.get("status")
                 contract_ents = (semantic_contract.get("entities") if semantic_contract else {}) or {}
@@ -2125,7 +2177,16 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                     else:
                         exec_summary = f"{loc_prefix}no verified telemetry data is available for this comparison." if loc_prefix else "No verified telemetry data is available for this comparison."
                 else:
-                    exec_summary = f"{loc_prefix}no verified telemetry data is available for this comparison." if loc_prefix else "No verified telemetry data is available for this comparison."
+                    drivers = semantic_contract.get("comparison_drivers") or []
+                    standings = classification_comparison(drivers, race_data)
+                    timing = telem_data.get("timing_summary")
+                    if standings and "does not appear in this race classification" in standings:
+                        entrants = [row["driver"] for row in classification if row.get("position") and row.get("driver")][:2]
+                        if len(entrants) == 2:
+                            timing = f"Two drivers you can compare here are {entrants[0]} and {entrants[1]}."
+                    detail = timing or "A recorded telemetry trace is unavailable for the requested driver or lap."
+                    exec_summary = " ".join(filter(None, [standings, detail]))
+                    confidence = min(confidence, 55.0)
 
             # 5. Podium / Top N Finishers Query (e.g. "Give me the top three finishers from Emilia-Romagna")
             elif requested_metric in ("podium", "top_n") or semantic_contract.get("aggregation") == "top_n":
@@ -2146,24 +2207,6 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                     exec_summary = "\n".join(bullets)
                 else:
                     exec_summary = "No verified race data exists for this request."
-
-            # 5. Driver Comparison Query (e.g. "Compare Verstappen and Norris at Silverstone")
-            elif requested_metric == "comparison" or intent_name == "comparison":
-                comp_drivers = semantic_contract.get("comparison_drivers") or []
-                driver_results = []
-                if classification:
-                    for entry in classification:
-                        d_name = entry.get("driver", "")
-                        for cd in comp_drivers:
-                            if cd.lower() in d_name.lower() or d_name.lower() in cd.lower():
-                                driver_results.append(f"{entry.get('driver')} finished P{entry.get('position')}")
-                                break
-                if driver_results and len(driver_results) >= 2:
-                    exec_summary = f"At the {season_val} {gp_name}, " + " while ".join(driver_results) + "."
-                elif classification and len(classification) >= 3:
-                    exec_summary = f"At the {season_val} {gp_name}, P1: {classification[0]['driver']}, P2: {classification[1]['driver']}, P3: {classification[2]['driver']}."
-                else:
-                    exec_summary = f"Verified race data is insufficient to complete driver comparison for the requested session."
 
             # 6. Team Result Query (e.g. "How did McLaren finish in Singapore?")
             elif requested_metric in ("team_result",) or (target_team and intent_name == "team_result"):
@@ -2342,10 +2385,18 @@ workflow.add_node("synthesize_node", synthesize_node)
 workflow.set_entry_point("plan_node")
 
 # Connect plan_node directly to execute_node
-workflow.add_edge("plan_node", "execute_node")
+workflow.add_conditional_edges(
+    "plan_node",
+    lambda state: "clarify" if state.get("needs_clarification") else "execute",
+    {"clarify": END, "execute": "execute_node"},
+)
 
 # Connect execute_node to reflect_node
-workflow.add_edge("execute_node", "reflect_node")
+workflow.add_conditional_edges(
+    "execute_node",
+    lambda state: "pending" if state.get("status") == "backfilling" else "reflect",
+    {"pending": END, "reflect": "reflect_node"},
+)
 
 # Conditional loop from reflect_node back to execute_node or forward to judge_node
 workflow.add_conditional_edges(
@@ -2480,6 +2531,7 @@ def run_ai_race_engineer(
         
         return {
             "question": final_state.get("question", question),
+            **{key: final_state[key] for key in ("status", "session_id", "job", "stage", "progress_pct", "needs_clarification") if final_state.get(key) is not None},
             "planning_steps": final_state.get("plan", []),
             "tools_used": final_state.get("tools_used", []),
             "evidence": final_state.get("evidence", {}),

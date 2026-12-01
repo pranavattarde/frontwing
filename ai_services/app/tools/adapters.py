@@ -947,65 +947,34 @@ class TelemetryTool(BaseF1Tool):
                 else:
                     comp_driver_id = None
         
-        # Resolve candidates for DB matching
-        candidates_a = self._resolve_driver_candidates(driver_id)
-        
-        # STRICT PERSONAL BEST LAP QUERY FOR DRIVER A
-        fastest_a_row = execute_query(
-            """SELECT lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound 
-               FROM laps 
-               WHERE session_id = %s AND driver_id = ANY(%s) AND is_valid = true AND lap_time_ms IS NOT NULL
-               ORDER BY lap_time_ms ASC LIMIT 1""",
-            (session_id, candidates_a), fetch=True
-        )
-        if not fastest_a_row:
-            fastest_a_row = execute_query(
-                """SELECT lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound 
-                   FROM laps 
-                   WHERE session_id = %s AND driver_id = ANY(%s) AND lap_time_ms IS NOT NULL
-                   ORDER BY lap_time_ms ASC LIMIT 1""",
-                (session_id, candidates_a), fetch=True
-            )
-            
-        if comp_driver_id or lap_number is None:
-            if fastest_a_row and fastest_a_row[0].get("lap_number") is not None:
-                lap_number = int(fastest_a_row[0]["lap_number"])
-            elif not fastest_a_row:
-                return {
-                    "status": "missing_data",
-                    "required_session": session_id,
-                    "message": f"No lap data in database for {driver_id} in session {session_id}."
-                }
+        def timed_lap(name, number):
+            candidates = self._resolve_driver_candidates(name)
+            return execute_query(
+                """SELECT driver_id, lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound
+                   FROM laps WHERE session_id=%s AND driver_id=ANY(%s) AND lap_time_ms IS NOT NULL
+                     AND (%s::int IS NULL OR lap_number=%s)
+                   ORDER BY is_valid DESC NULLS LAST, lap_time_ms, lap_number LIMIT 1""",
+                (session_id, candidates, number, number), fetch=True)
 
-        # STRICT PERSONAL BEST LAP QUERY FOR DRIVER B (IF COMPARATIVE DRIVER PRESENT)
-        comp_lap_number = inputs.get("comparative_lap_number")
-        fastest_b_row = None
+        fastest_a_row = timed_lap(driver_id, lap_number)
+        fastest_b_row = []
+        comp_lap_number = inputs.get("comparative_lap_number", lap_number)
         if comp_driver_id:
-            candidates_b = self._resolve_driver_candidates(comp_driver_id)
-            fastest_b_row = execute_query(
-                """SELECT lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound 
-                   FROM laps 
-                   WHERE session_id = %s AND driver_id = ANY(%s) AND is_valid = true AND lap_time_ms IS NOT NULL
-                   ORDER BY lap_time_ms ASC LIMIT 1""",
-                (session_id, candidates_b), fetch=True
-            )
-            if not fastest_b_row:
-                fastest_b_row = execute_query(
-                    """SELECT lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound 
-                       FROM laps 
-                       WHERE session_id = %s AND driver_id = ANY(%s) AND lap_time_ms IS NOT NULL
-                       ORDER BY lap_time_ms ASC LIMIT 1""",
-                    (session_id, candidates_b), fetch=True
-                )
-            if fastest_b_row and fastest_b_row[0].get("lap_number") is not None:
-                comp_lap_number = int(fastest_b_row[0]["lap_number"])
-            elif not fastest_b_row:
-                return {
-                    "status": "missing_data",
-                    "required_session": session_id,
-                    "message": f"No lap data in database for {comp_driver_id} in session {session_id}."
-                }
-        
+            fastest_b_row = timed_lap(comp_driver_id, comp_lap_number)
+        for name, row, number in [(driver_id, fastest_a_row, lap_number), (comp_driver_id, fastest_b_row, comp_lap_number)]:
+            if name and not row:
+                target = f"lap {number}" if number is not None else "a timed lap"
+                return {"status": "missing_data", "session_id": session_id,
+                        "timing_summary": f"No recording of {target} was found for {name} in this session."}
+
+        # Queue exactly the database identity that the collection worker writes.
+        driver_id = fastest_a_row[0]["driver_id"]
+        lap_number = fastest_a_row[0]["lap_number"]
+        candidates_a = [driver_id]
+        if comp_driver_id:
+            comp_driver_id = fastest_b_row[0]["driver_id"]
+            comp_lap_number = fastest_b_row[0]["lap_number"]
+
         try:
             chk = execute_query("SELECT 1 FROM sessions WHERE id = %s", (session_id,), fetch=True)
             if not chk:
@@ -1051,24 +1020,12 @@ class TelemetryTool(BaseF1Tool):
                     "stage": job["stage"]
                 }
 
-        if comp_driver_id and not telemetry_b:
-            return {"status": "missing_data", "session_id": session_id, "driver_id": comp_driver_id,
-                    "lap_number": comp_lap_number, "message": "The requested comparison lap has no recorded trace."}
-        if not lap_info_a and not telemetry_a:
-            return {
-                "status": "missing_data",
-                "required_session": session_id,
-                "message": f"No lap data in database for {driver_id} in session {session_id}."
-            }
-        if not telemetry_a:
-            return {
-                "status": "missing_data",
-                "reason": "no persisted telemetry for this driver/lap",
-                "message": (
-                    f"Lap data exists for {driver_id} lap {lap_number} in session {session_id}, "
-                    f"but no telemetry JSON file is on disk."
-                )
-            }
+        if not telemetry_a or (comp_driver_id and not telemetry_b):
+            rows = fastest_a_row + fastest_b_row
+            timings = [f"{self._resolve_driver_display_name(row['driver_id'])} recorded "
+                       f"{row['lap_time_ms'] / 1000:.3f}s on lap {row['lap_number']}." for row in rows]
+            return {"status": "missing_data", "session_id": session_id,
+                    "timing_summary": " ".join(timings + ["A complete telemetry trace is unavailable."])}
 
         # Query multi-lap timing data from PostgreSQL for Lap Time Graph & Tyre Degradation
         all_laps = execute_query(
@@ -2130,6 +2087,7 @@ class RaceResultsTool(BaseF1Tool):
 
                 entry = {
                     "driver": driver_name,
+                    "code": r.get("code"),
                     "position": pos,
                     "grid": grid,
                     "team": r.get("constructor_name"),

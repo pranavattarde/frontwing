@@ -88,7 +88,7 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
     response.whatif_simulation?.analysis_summary ||
     response.strategy_report?.what_happened?.narrative ||
     response.error || 
-    "Race analysis completed.";
+    "The service returned no answer for this request.";
   let verdictText = rawVerdict;
   if (typeof rawVerdict === "string" && rawVerdict.includes("|")) {
     const lines = rawVerdict.split("\n").map(l => l.trim()).filter(Boolean);
@@ -143,11 +143,9 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
     }
   }
   if (!narrativeContent) {
-    narrativeContent = response.explanations?.engineer || response.explanations?.intermediate || response.final_answer || "Verified race analysis debrief completed.";
+    narrativeContent = response.explanations?.engineer || response.explanations?.intermediate || response.final_answer || "";
   }
-  if (narrativeContent === verdictText) {
-    narrativeContent = response.explanations?.engineer || response.whatif_simulation?.analysis_summary || "Strategic debrief completed successfully based on verified race data.";
-  }
+  if (narrativeContent === rawVerdict || narrativeContent === verdictText) narrativeContent = "";
   const messages = [
     {
       id: `verdict-${id}-${timestamp}`,
@@ -155,13 +153,13 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
       content: verdictText,
       timestamp
     },
-    {
+    ...(narrativeContent || callouts.length ? [{
       id: `narrative-${id}-${timestamp}`,
       type: "narrative",
       content: narrativeContent,
       callouts: callouts.length > 0 ? callouts : void 0,
       timestamp: timestamp + 500
-    }
+    }] : [])
   ];
   const telemData = evidence && typeof evidence === "object" ? evidence.telemetry_tool : null;
   const simData = (evidence && typeof evidence === "object" ? (evidence.simulation_tool || evidence.strategy_tool) : null) || response.whatif_simulation || response.strategy_report || null;
@@ -311,8 +309,8 @@ export function InvestigationThread() {
       .replace(/\b\w/g, (c) => c.toUpperCase());
     return {
       title: `Step ${idx + 1}: ${cleanToolName}`,
-      description: `Dispatched ${cleanToolName} with parameters: ${rawParams || "Default"}. Analyzed timing metrics and strategist inputs.`,
-      dataReference: `Chief Race Engineer execution plan`,
+      description: rawParams || "Session defaults",
+      dataReference: lastResponse?.evidence?.[toolName]?.status || (lastResponse?.evidence?.[toolName] ? "Evidence returned" : "Planned"),
       confidence: lastResponse?.confidence
     };
   });
@@ -479,7 +477,9 @@ export function InvestigationThread() {
               setLoadingDetail("Telemetry ingestion complete! Synthesizing telemetry findings...");
               break;
             } else if (statusRes.status === "failed") {
-              throw new Error(statusRes.error || "Telemetry backfill failed.");
+              completed = true;
+              setLoadingDetail("Checking the available lap times and race classification.");
+              break;
             }
 
             const currentPct = statusRes.progress_pct;

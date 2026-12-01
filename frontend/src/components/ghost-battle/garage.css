@@ -1,0 +1,128 @@
+.garage-roster {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 255px), 1fr));
+  gap: 12px;
+}
+.garage-entry {
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  background: #191d1a;
+  color: #e6e6dc;
+}
+.garage-entry[data-picked="true"] {
+  border-color: #968d76;
+}
+.garage-entry button {
+  color: inherit;
+  background: transparent;
+  cursor: pointer;
+  min-width: 0;
+}
+.garage-entry button:focus-visible {
+  outline: 2px solid #f08b68;
+  outline-offset: -2px;
+}
+.garage-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 13px 0;
+  text-align: left;
+}
+.garage-heading strong {
+  font: 600 16px/1.15 var(--font-sans, sans-serif);
+  letter-spacing: -0.02em;
+}
+.garage-count,
+.garage-driver-code {
+  font: 600 11px/1.3 var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.garage-count {
+  color: #b4b8ab;
+  white-space: nowrap;
+  flex: none;
+}
+.garage-constructor {
+  display: block;
+  width: 100%;
+}
+.garage-preview {
+  position: relative;
+  display: block;
+  pointer-events: none;
+}
+.garage-preview canvas,
+.garage-preview img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.garage-preview canvas {
+  opacity: 0;
+}
+.garage-preview canvas[data-ready="true"] {
+  opacity: 1;
+}
+.garage-preview:has(canvas[data-ready="true"]) img {
+  visibility: hidden;
+}
+.garage-car {
+  height: clamp(105px, 9vw, 148px);
+  margin: 0 6px;
+}
+.garage-drivers {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid #3a3f39;
+}
+.garage-seat {
+  display: flex;
+  position: relative;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 4px;
+  text-align: left;
+  overflow: hidden;
+}
+.garage-seat + .garage-seat {
+  border-left: 1px solid #3a3f39;
+}
+.garage-seat[aria-pressed="true"] {
+  background: #302b24;
+}
+.garage-seat[aria-pressed="true"] .garage-driver-code,
+.garage-constructor[aria-pressed="true"] .garage-count {
+  color: #f29a79;
+}
+.garage-driver {
+  width: 37%;
+  max-width: 58px;
+  aspect-ratio: 0.79;
+  flex: none;
+}
+.garage-driver-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.garage-driver-code small {
+  font-size: 9px;
+  font-weight: 400;
+  color: #babdb0;
+}
+.garage-surname {
+  font: 500 11px/1.2 var(--font-sans, sans-serif);
+  overflow-wrap: anywhere;
+}
+@media (max-width: 600px) {
+  .garage-roster {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  }
+  .garage-car {
+    height: 128px;
+  }
+}

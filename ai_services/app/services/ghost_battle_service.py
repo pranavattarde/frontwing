@@ -174,29 +174,34 @@ def get_drivers_teams(session_id: str):
     official_event_name = f"Formula 1 {gp_name} Grand Prix {year}"
     source = "FastF1"
     
-    try:
-        session = fastf1.get_session(year, gp_name, 'R')
-        if year == datetime.datetime.now(datetime.timezone.utc).year:
-            from app.services.published_results import race_entry_results
-            try:
-                recorded = race_entry_results(year, int(session.event["RoundNumber"]), session.date.strftime("%Y-%m-%d"))
-            except (OSError, ValueError, KeyError):
-                recorded = None
-            if recorded:
-                results = pd.DataFrame([{
-                    "Abbreviation": r["Driver"]["code"], "DriverNumber": r["number"], "FirstName": r["Driver"]["givenName"],
-                    "LastName": r["Driver"]["familyName"], "TeamName": r["Constructor"]["name"],
-                    "GridPosition": r["grid"], "Position": r["position"]
-                } for r in recorded[1]])
-                source = "Jolpica F1 classification"
-        if results is None:
-            session.load(telemetry=False, laps=False, weather=False, messages=False)
-            results = session.results
-        if session.event is not None and 'EventName' in session.event:
-            event_name = session.event['EventName']
-            official_event_name = getattr(session.event, 'OfficialEventName', event_name)
-    except Exception as e:
-        logger.warning(f"FastF1 session load failed for {session_id} ({e}), falling back to database")
+    from app.core.db import execute_query
+    published = execute_query("SELECT 1 FROM published_race_sync WHERE session_id=%s", (session_id,), fetch=True)
+    # The publisher already verified this exact round. Serving it from the
+    # archive keeps the picker available while external feeds are slow.
+    if not published:
+        try:
+            session = fastf1.get_session(year, gp_name, 'R')
+            if year == datetime.datetime.now(datetime.timezone.utc).year:
+                from app.services.published_results import race_entry_results
+                try:
+                    recorded = race_entry_results(year, int(session.event["RoundNumber"]), session.date.strftime("%Y-%m-%d"))
+                except (OSError, ValueError, KeyError):
+                    recorded = None
+                if recorded:
+                    results = pd.DataFrame([{
+                        "Abbreviation": r["Driver"]["code"], "DriverNumber": r["number"], "FirstName": r["Driver"]["givenName"],
+                        "LastName": r["Driver"]["familyName"], "TeamName": r["Constructor"]["name"],
+                        "GridPosition": r["grid"], "Position": r["position"]
+                    } for r in recorded[1]])
+                    source = "Jolpica F1 classification"
+            if results is None:
+                session.load(telemetry=False, laps=False, weather=False, messages=False)
+                results = session.results
+            if session.event is not None and 'EventName' in session.event:
+                event_name = session.event['EventName']
+                official_event_name = getattr(session.event, 'OfficialEventName', event_name)
+        except Exception as e:
+            logger.warning(f"FastF1 session load failed for {session_id} ({e}), falling back to database")
 
     teams_dict = {}
     drivers_list = []
@@ -248,14 +253,13 @@ def get_drivers_teams(session_id: str):
     else:
         # Fallback to database race_results + drivers + constructors
         source = "FrontWing session archive"
-        from app.core.db import execute_query
         db_rows = execute_query('''
             SELECT rr.driver_id, d.code as driver_code, d.driver_number as driver_num, 
                    d.first_name, d.last_name, 
                    COALESCE(c.name, rr.constructor_id) as team_name,
                    rr.constructor_id, rr.grid_position, rr.position
             FROM race_results rr
-            LEFT JOIN drivers d ON (d.id = rr.driver_id OR d.code = UPPER(rr.driver_id))
+            JOIN drivers d ON d.id = rr.driver_id
             LEFT JOIN constructors c ON (c.id = rr.constructor_id)
             WHERE rr.session_id = %s
             ORDER BY rr.position ASC NULLS LAST

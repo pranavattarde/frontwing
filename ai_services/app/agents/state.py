@@ -19,6 +19,13 @@ class AgentState(TypedDict):
     # Evidence gathered from tools
     evidence: Dict[str, Any]
     
+    entities: Dict[str, Any]
+    status: str
+    job: Dict[str, Any]
+    stage: str
+    progress_pct: int
+    needs_clarification: bool
+
     # Outputs to user
     final_answer: str
     confidence: float

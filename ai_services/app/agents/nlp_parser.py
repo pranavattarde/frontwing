@@ -163,7 +163,16 @@ F1_DRIVER_ALIAS_MAP = {
     "zhou": "Guanyu Zhou",
     "magnussen": "Kevin Magnussen",
     "sargeant": "Logan Sargeant",
-    "ricciardo": "Daniel Ricciardo"
+    "ricciardo": "Daniel Ricciardo",
+    "raikkonen": "Kimi Räikkönen", "räikkönen": "Kimi Räikkönen", "rai": "Kimi Räikkönen",
+    "antonelli": "Kimi Antonelli", "ant": "Kimi Antonelli",
+    "hadjar": "Isack Hadjar", "lawson": "Liam Lawson", "lindblad": "Arvid Lindblad",
+    "bearman": "Oliver Bearman", "bortoleto": "Gabriel Bortoleto", "colapinto": "Franco Colapinto",
+    "hülkenberg": "Nico Hulkenberg", "pérez": "Sergio Perez",
+    "ver": "Max Verstappen", "rus": "George Russell", "nor": "Lando Norris",
+    "pia": "Oscar Piastri", "ham": "Lewis Hamilton", "lec": "Charles Leclerc",
+    "sai": "Carlos Sainz", "alo": "Fernando Alonso", "vet": "Sebastian Vettel",
+    "vettel": "Sebastian Vettel", "bot": "Valtteri Bottas"
 }
 
 F1_TEAM_ALIAS_MAP = {
@@ -284,7 +293,7 @@ def _build_contract_from_parsed(preprocessed: Dict[str, str], parsed: Dict[str, 
         season = int(season)
     elif not isinstance(season, int):
         # Extract 4-digit year from query if present
-        year_match = re.search(r'\b(202[0-9])\b', preprocessed["normalized"])
+        year_match = re.search(r'\b(19[5-9][0-9]|20[0-9]{2})\b', preprocessed["normalized"])
         season = int(year_match.group(1)) if year_match else None
         
     # Context fallback
@@ -336,7 +345,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
     q_lower = preprocessed["normalized_lower"]
     
     # 1. Season extraction (explicit only)
-    year_match = re.search(r'\b(202[0-9])\b', q_norm)
+    year_match = re.search(r'\b(19[5-9][0-9]|20[0-9]{2})\b', q_norm)
     season = int(year_match.group(1)) if year_match else None
     
     # 2. Circuit / GP Extraction with Alias Support

@@ -77,7 +77,7 @@ async function runOne(investigate) {
     if (job.prerequisite) {
       const backfill = await pool.query('SELECT state FROM telemetry_jobs WHERE session_id=$1', [job.prerequisite]);
       const status = backfill.rows[0]?.state;
-      if (status === 'failed') throw Object.assign(new Error(), { status: 422 });
+      // A terminal telemetry job can still yield recorded lap times and classification.
       if (['running', 'queued'].includes(status)) prerequisite = job.prerequisite;
     }
     report = await savedTurn(job.user_id, job.id);
