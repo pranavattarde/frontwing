@@ -37,7 +37,7 @@ jobs:
           publication=$(curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/sync-latest)
           echo "$publication" | jq -e '(.status == "published" or .status == "current") and (.session_id | length > 0) or .status == "awaiting_classification"'
           if [[ "$(jq -r .status <<< "$publication")" == "published" ]]; then
-            session=$(jq -er .session_id <<< "$publication")
+            session=$(jq -er '.session_id | @uri' <<< "$publication")
             TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
             curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" "https://frontwing-backend.onrender.com/api/sessions/$session/evidence/refresh" | jq -e '.status == "checked"'
           fi
@@ -85,7 +85,7 @@ jobs:
           post() {
             curl -fsS --retry 1 --retry-all-errors --max-time 155 -X POST -H "Authorization: Bearer $(token)" "$api/$1"
           }
-          session=$(post "reconcile/${{ matrix.offset }}" | jq -er '.session_id')
+          session=$(post "reconcile/${{ matrix.offset }}" | jq -er '.session_id | @uri')
           post "$session/evidence/refresh" | jq -e '.status == "checked"'
           curl -fsS --max-time 60 "$api/$session/evidence" | jq -e '[.laps[] | select(.duration > 0) | .driver] | unique | length >= 2'
           post "maintenance/warm-laps" | jq -e '.checked | type=="array"'

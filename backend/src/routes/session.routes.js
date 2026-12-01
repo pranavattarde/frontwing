@@ -12,9 +12,9 @@ const router = Router();
 router.get('/:id/briefing', async (req, res, next) => {
   try {
     let briefing = await sessionBriefing(req.params.id);
-    if (!briefing && /^20[0-9]{2}_[a-z0-9_-]{1,65}_gp_race$/.test(req.params.id)) {
+    if (!briefing && /^20[0-9]{2}_[\p{L}0-9_-]{1,65}_gp_race$/u.test(req.params.id)) {
       const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
-      const match = await fetchAI(base + '/calendar/races/' + req.params.id, { signal: AbortSignal.timeout(145000) });
+      const match = await fetchAI(base + '/calendar/races/' + encodeURIComponent(req.params.id), { signal: AbortSignal.timeout(145000) });
       if (match.ok) briefing = await sessionBriefing((await match.json()).session_id);
       else if (match.status !== 404) return res.status(503).json({ error: 'The historical timing archive is temporarily unavailable.' });
     }

@@ -91,3 +91,35 @@ def test_car_and_position_coverage_are_independent_and_missing_samples_stay_miss
     assert samples(car[~car.t.between(6, 11)], xy, 20)["car"] == []
     assert len(samples(pd.DataFrame(), xy, 20)["xy"]) == 21
     assert not samples(car, xy.assign(x=0, y=0), 20)["xy"]
+
+
+def test_accented_calendar_path_uses_gateway_wire_encoding(monkeypatch):
+    import hashlib
+    import hmac
+    import time
+    from fastapi import Depends, FastAPI
+    from fastapi.testclient import TestClient
+    from app.core import service_auth
+
+    monkeypatch.setattr(
+        service_auth, "execute_query", lambda *a, **k: [{"signing_key": "test-key"}]
+    )
+    app = FastAPI(dependencies=[Depends(service_auth.require_gateway)])
+
+    @app.get("/race-evidence/{session}")
+    def check(session: str):
+        return {"session": session}
+
+    stamp = str(int(time.time()))
+    target = "/race-evidence/2026_s%C3%A3o_paulo_gp_race"
+    message = "\n".join(["GET", target, hashlib.sha256(b"").hexdigest(), stamp])
+    headers = {
+        "X-FrontWing-Time": stamp,
+        "X-FrontWing-Signature": hmac.new(
+            b"test-key", message.encode(), hashlib.sha256
+        ).hexdigest(),
+    }
+    reply = TestClient(app).get(target, headers=headers)
+    assert (
+        reply.status_code == 200 and reply.json()["session"] == "2026_são_paulo_gp_race"
+    )

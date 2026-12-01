@@ -30,7 +30,8 @@ async def require_gateway(request: Request):
     if not stamp.isascii() or not stamp.isdigit() or len(stamp) > 12 or abs(time.time() - int(stamp)) > 60:
         raise HTTPException(status_code=401, detail="Gateway authentication required")
     rows = await run_in_threadpool(execute_query, "SELECT signing_key FROM gateway_identity WHERE singleton", fetch=True)
-    target = request.url.path + ("?" + request.url.query if request.url.query else "")
+    # Sign the same escaped path bytes the HTTP gateway sends, including accented race names.
+    target = request.scope["raw_path"].decode("ascii") + ("?" + request.url.query if request.url.query else "")
     body_hash = hashlib.sha256(await request.body()).hexdigest()
     message = "\n".join([request.method, target, body_hash, stamp]).encode()
     expected = hmac.new(rows[0]["signing_key"].encode(), message, hashlib.sha256).hexdigest()

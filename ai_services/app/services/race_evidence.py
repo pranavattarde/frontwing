@@ -296,7 +296,7 @@ def resolve_calendar_race(session):
     from app.services.ghost_battle_service import get_available_gps
     from app.ingestion.published_race import sync_round
 
-    match = re.fullmatch(r"(20[0-9]{2})_[a-z0-9_-]{1,65}_gp_race", session)
+    match = re.fullmatch(r"(20[0-9]{2})_[\w-]{1,65}_gp_race", session)
     if not match or not 2018 <= int(match[1]) <= datetime.now(timezone.utc).year:
         raise LookupError("Unknown race.")
     race = next(
