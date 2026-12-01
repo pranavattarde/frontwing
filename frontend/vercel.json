@@ -15,6 +15,7 @@
     { "source": "/investigate/:path*", "destination": "/index.html" },
     { "source": "/race/:path*", "destination": "/index.html" },
     { "source": "/strategy/:raceId", "destination": "/index.html" },
+    { "source": "/ghost-battle/:raceId/laps", "destination": "/index.html" },
     { "source": "/ghost-battle/:raceId", "destination": "/index.html" },
     { "source": "/design-system", "destination": "/index.html" }
   ]

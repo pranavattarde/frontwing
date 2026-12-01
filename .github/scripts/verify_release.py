@@ -30,6 +30,10 @@ def verify():
     for origin in ORIGINS:
         if not matches(get(origin + "/release.json").get("release"), "frontend"):
             raise ValueError("Frontend release pending on " + origin)
+        # A deep link must serve the React app when a fan opens it in a fresh tab.
+        with urlopen(origin + "/ghost-battle/latest/laps?m=1000", timeout=12) as response:
+            if b'id="root"' not in response.read():
+                raise ValueError("Shared lap route unavailable on " + origin)
         req = Request(GATEWAY + "/api/history/example", method="OPTIONS", headers={
             "Origin": origin, "Access-Control-Request-Method": "PATCH"})
         with urlopen(req, timeout=12) as response:
