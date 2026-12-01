@@ -3,28 +3,28 @@ from app.core.logger import logger
 from app.core.session_resolver import SessionResolver
 
 def load_default_race_weekend(
-    year: int = 2024,
-    gp_name: str = "Qatar",
+    year: Optional[int] = None,
+    gp_name: Optional[str] = None,
     session_type: str = "R"
 ) -> Optional[str]:
-    """
-    Seeds and loads the default verified F1 race weekend into the PostgreSQL database.
-    Called on startup when the database sessions table is empty.
-    """
-    logger.info(f"[Loader] Seeding default race weekend: {year} {gp_name} GP ({session_type})")
+    """Seed the requested meeting, or the latest published race when no meeting was requested."""
+    from app.core.session_resolver import get_current_f1_season
+    from app.services.published_results import published_events
     try:
-        from app.ingestion.fastf1_collector import FastF1Collector
-        collector = FastF1Collector()
-        res = collector.load_session(year, gp_name, session_type)
-        if res and res.get("status") in ("loaded", "cached"):
-            logger.info(f"[Loader] Default race weekend successfully loaded: {res.get('session_id')}")
-            return res.get("session_id")
-        else:
-            logger.error(f"[Loader] Default race weekend loading returned non-success status: {res}")
-            return None
-    except Exception as e:
-        logger.error(f"[Loader] Failed to load default race weekend: {e}", exc_info=True)
+        if not gp_name:
+            current = get_current_f1_season()
+            races = published_events(year or current)
+            if not races and year is None:
+                races = published_events(current - 1)
+            if not races:
+                return None
+            latest = max(races, key=lambda race: int(race["round"]))
+            gp_name, year = latest["raceName"], int(latest["season"])
+        return SessionResolver.resolve_session(gp_name, year, session_type).get("session_id")
+    except (OSError, ValueError, KeyError) as exc:
+        logger.warning(f"Published race unavailable: {exc}")
         return None
+
 
 def ensure_session_in_db(
     session_id: Optional[str] = None,

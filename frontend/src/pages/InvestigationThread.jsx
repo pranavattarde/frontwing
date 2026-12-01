@@ -619,16 +619,13 @@ export function InvestigationThread() {
     }
 
     const driverId = drivers.length > 0 ? drivers[0] : (ev.scoring_tool?.driver_id || ev.simulation_tool?.driver_id || ev.telemetry_tool?.driver_id || trace.entities?.driver);
-    const resolvedSessionId = sessionId || ev.race_results_tool?.session_id || ev.telemetry_tool?.session_id || ev.simulation_tool?.session_id || ev.scoring_tool?.session_id || trace.resolved_session_id;
+    const resolvedSessionId = resp.session_id || sessionId || ev.race_results_tool?.session_id || ev.telemetry_tool?.session_id || ev.simulation_tool?.session_id || ev.scoring_tool?.session_id || trace.resolved_session_id;
     const grandPrix = resp.grand_prix || ev.race_results_tool?.grand_prix || ev.telemetry_tool?.grand_prix || ev.simulation_tool?.grand_prix || trace.entities?.grand_prix || (resolvedSessionId ? resolvedSessionId.replace(/^\d{4}_/, "").replace(/_gp.*$/, " GP").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()) : undefined);
-    const season = resp.season || ev.race_results_tool?.season || ev.telemetry_tool?.season || trace.entities?.season || (resolvedSessionId && /^\d{4}/.test(resolvedSessionId) ? parseInt(resolvedSessionId.slice(0, 4)) : 2024);
-    
     return {
       session_id: resolvedSessionId || undefined,
       driver_id: driverId || undefined,
       drivers: drivers.length > 0 ? drivers : undefined,
-      grand_prix: grandPrix,
-      season: season
+      grand_prix: grandPrix
     };
   };
   const handleSuggestionClick = (suggestion) => {

@@ -2570,9 +2570,7 @@ def run_ai_race_engineer(
             ),
             "season": (
                 contract_entities.get("season") or
-                st_entities.get("season") or
-                final_state.get("season") or
-                (final_state.get("context") or {}).get("season")
+                st_entities.get("season")
             ),
             "explain_mode_options": final_state.get("explain_mode_options", ["novice", "intermediate", "expert"]),
             "errors": final_state.get("errors", []),

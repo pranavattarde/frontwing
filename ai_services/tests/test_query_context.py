@@ -44,6 +44,15 @@ def test_unpinned_race_and_word_order(events):
     assert not c["needs_clarification"]
 
 
+@pytest.mark.parametrize("question", ["max vs kimi", "where did kimi finish?", "max vs kimi in las vegas"])
+def test_unpinned_followup_never_inherits_prior_season(events, monkeypatch, question):
+    old = {"season": 2030, "grand_prix": "Las Vegas Grand Prix", "session_id": "2030", "session_type": "Race"}
+    monkeypatch.setattr(query_context, "session_metadata", lambda sid: old)
+    contract = parse_semantic_query(question, context=old)
+    assert contract["entities"]["season"] == 2031
+    assert "Andrea Kimi Antonelli" in contract["comparison_drivers"]
+
+
 def test_historical_edition_and_explicit_absent_name(events):
     assert parse_semantic_query("kimi vs max in 2030 Las Vegas")["comparison_drivers"][0] == "Kimi Räikkönen"
     assert parse_semantic_query("Max vs Kimi Raikkonen in Las Vegas")["comparison_drivers"][-1] == "Kimi Räikkönen"

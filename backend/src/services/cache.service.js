@@ -17,7 +17,8 @@ class CacheService {
   }
 
   static async key(workspace, owner, payload) {
-    if (!payload.session_id || payload.history.length) return null;
+    // Yearless questions must reselect the latest published edition at request time.
+    if (!payload.session_id || payload.history.length || !/\b(?:19[5-9]\d|20\d{2})\b/.test(payload.question)) return null;
     const revision = await this.revision(payload.session_id);
     if (revision === null) return null;
     const digest = crypto.createHash('sha256').update(JSON.stringify([workspace, owner, revision, payload])).digest('hex');

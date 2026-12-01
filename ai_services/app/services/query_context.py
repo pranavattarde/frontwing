@@ -30,7 +30,7 @@ def resolve_event(question, gp, season, context):
         if mentioned:
             session_type = f"FP{mentioned[1]}" if label == "practice" else label
             break
-    asks_for_result = re.search(r"\b(vs|versus|finish|finished|won|podium|pitted|points|fastest lap)\b", question, re.I)
+    asks_for_result = re.search(r"\b(vs|versus|compare|finish(?:ed)?|won|winner|podium|pitted|points|fastest lap|lap times?|telemetry|race pace|pit strategy|stints?|qualifying|sprint)\b", question, re.I)
     names_place = re.search(r"\b(at|in|grand prix|gp)\s+[^?]+", question, re.I)
     implicit_latest = asks_for_result and not names_place and not (context.get("session_id") or context.get("grand_prix"))
     if gp or latest or asks_for_result or names_place:
@@ -50,10 +50,8 @@ def resolve_event(question, gp, season, context):
             logger.warning(f"Calendar lookup unavailable: {exc}")
     if not gp and not latest:
         previous = session_metadata(context.get("session_id"))
-        if previous and (not season or previous["season"] == season) and (not mentioned or previous["session_type"] == session_type):
-            return previous
         gp = context.get("grand_prix") or (previous or {}).get("grand_prix")
-        season = season or context.get("season")
+        # Conversation history supplies a venue, never a season. Only the question can pin an edition.
     if not gp:
         return {}
     return SessionResolver.resolve_session(grand_prix=gp, season=season, session_type=session_type)
