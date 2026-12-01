@@ -312,15 +312,16 @@ class FastF1Collector(BaseCollector):
                     
                     execute_query(
                         """
-                        INSERT INTO drivers (id, constructor_id, first_name, last_name, code, driver_number, nationality)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s)
+                        INSERT INTO drivers (id, constructor_id, first_name, last_name, code, driver_number, nationality, profile_date)
+                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                         ON CONFLICT (id) DO UPDATE SET
                             constructor_id = EXCLUDED.constructor_id,
                             first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
                             code = EXCLUDED.code,
-                            driver_number = EXCLUDED.driver_number
+                            driver_number = EXCLUDED.driver_number, profile_date = EXCLUDED.profile_date
+                        WHERE drivers.profile_date IS NULL OR drivers.profile_date <= EXCLUDED.profile_date
                         """,
-                        (drv_id, constructor_id, first_name, last_name, code, drv_num, country)
+                        (drv_id, constructor_id, first_name, last_name, code, drv_num, country, session.date.strftime('%Y-%m-%d'))
                     )
 
                     grid_pos = int(r_row['GridPosition']) if not pandas_is_null(r_row['GridPosition']) else None
