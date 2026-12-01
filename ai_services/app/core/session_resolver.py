@@ -1,8 +1,9 @@
 import datetime
 import re
 from typing import Optional, Dict, Any, List
-from app.core.db import execute_query
+from app.core.db import execute_query, transaction
 from app.core.logger import logger
+from app.services.published_results import match_event, published_events
 from app.ingestion.fastf1_collector import FastF1Collector
 
 def get_current_f1_season() -> int:
@@ -149,6 +150,20 @@ class SessionResolver:
             except Exception as e:
                 logger.warning(f"[SessionResolver] FastF1 download exception for year={target_year}, gp={grand_prix}: {e}")
 
+            if not has_results and stype_str == "Race" and not load_telemetry:
+                # A published classification is independently usable while lap feeds are offline.
+                import fastf1
+                try:
+                    event = fastf1.get_session(target_year, grand_prix or gp_clean, "R")
+                    if collector._verify_event_matches_query(event, grand_prix or gp_clean):
+                        event.load(laps=False, telemetry=False, weather=False, messages=False)
+                        if not event.results.empty and event.results["Position"].eq(1).sum() == 1:
+                            with transaction():
+                                session_id, _ = collector.save_classification(event)
+                            fastf1_downloaded = True
+                except Exception as exc:
+                    logger.warning(f"Classification unavailable for {grand_prix} {target_year}: {exc}")
+
             # Retry DB query after ingestion
             if not session_id or not has_results:
                 session_id = cls._query_db_session(target_year, gp_clean, grand_prix or gp_clean, stype_str)
@@ -209,15 +224,45 @@ class SessionResolver:
             years_to_try = [target_year]
         else:
             current_season = get_current_f1_season()
-            # Descend chronologically from current real-world season down to 2018
-            years_to_try = list(range(current_season, 2017, -1))
+            years_to_try = []
+            try:
+                for yr in range(current_season, 2017, -1):
+                    if stype_str != "Race" and yr == current_season:
+                        # Practice, sprints and qualifying can finish before Sunday's classification.
+                        import fastf1
+                        try:
+                            weekend = fastf1.get_event(yr, grand_prix)
+                            venue = {cls._clean_gp_name(str(weekend.get(field, "")))
+                                     for field in ("EventName", "Location", "Country")}
+                            start = weekend.get_session_date(stype_str, utc=True)
+                            now = datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+                            if gp_clean in venue and start is not None and start <= now:
+                                years_to_try = [yr]
+                                grand_prix = weekend["EventName"]
+                                break
+                        except (ValueError, KeyError, OSError):
+                            pass
+                    races = published_events(yr)
+                    race = match_event(grand_prix, races)
+                    if not race:
+                        same_gp = [r for r in races if cls._clean_gp_name(r["raceName"]) == gp_clean]
+                        race = same_gp[0] if len(same_gp) == 1 else None
+                    if race:
+                        # Pin the published edition before checking the local timing archive.
+                        # A timing outage must never substitute an earlier year's race.
+                        grand_prix = race["raceName"]
+                        years_to_try = [yr]
+                        break
+            except (OSError, ValueError, KeyError) as exc:
+                logger.warning(f"Published calendar unavailable for {grand_prix}: {exc}")
+                years_to_try = [current_season]
 
         for yr in years_to_try:
             res = cls._resolve_single_year(yr, grand_prix, gp_clean, stype_str, load_telemetry=load_telemetry)
             if res:
                 return res
 
-        fallback_year = years_to_try[0]
+        fallback_year = next(iter(years_to_try), season or get_current_f1_season())
         logger.warning(f"[SessionResolver] Unable to resolve session for candidate years={years_to_try}, gp={grand_prix}")
         return {
             "status": "DATA_UNAVAILABLE",
@@ -229,62 +274,23 @@ class SessionResolver:
             "session_type": stype_str
         }
 
-    @staticmethod
-    def _query_db_session(year: int, gp_clean: str, raw_gp: str, stype_str: str) -> Optional[str]:
-        try:
-            tokens = [gp_clean]
-            if raw_gp:
-                clean_raw = re.sub(r"\b(grand prix|gp|race)\b", "", raw_gp, flags=re.IGNORECASE).strip()
-                tokens.extend(clean_raw.lower().split())
-            
-            for token in list(tokens):
-                if not token or len(token) < 3:
-                    continue
-                if token in ("austria", "austrian", "spielberg"):
-                    sub_tokens = ["austria", "spielberg"]
-                    exclude_clause = "AND (r.name NOT ILIKE '%%australia%%' AND r.id NOT ILIKE '%%australia%%')"
-                elif token in ("australia", "australian", "melbourne"):
-                    sub_tokens = ["australia", "melbourne"]
-                    exclude_clause = "AND (r.name NOT ILIKE '%%austria%%' AND r.id NOT ILIKE '%%austria%%')"
-                elif token in ("silverstone", "british", "britain", "uk"):
-                    exclude_clause = ""
-                    sub_tokens = ["silverstone", "british", "britain"]
-                else:
-                    exclude_clause = ""
-                    sub_tokens = [token]
-                    if token.endswith("ian"):
-                        sub_tokens.append(token[:-3])
-                    elif token.endswith("an"):
-                        sub_tokens.append(token[:-2])
-                    if "sao paulo" in token or token == "sao paulo":
-                        sub_tokens.append("paulo")
-                    if token == "brazilian" or token == "brazil":
-                        sub_tokens.append("brazil")
-
-                for sub_token in sub_tokens:
-                    if not sub_token or len(sub_token) < 3:
-                        continue
-                    sql = f"""
-                        SELECT s.id FROM sessions s
-                        JOIN races r ON s.race_id = r.id
-                        LEFT JOIN circuits c ON r.circuit_id = c.id
-                        WHERE (r.year = %s)
-                          AND (
-                            c.id ILIKE %s OR c.name ILIKE %s OR c.location ILIKE %s OR c.country ILIKE %s
-                            OR r.name ILIKE %s OR r.id ILIKE %s
-                          )
-                          AND (s.type ILIKE %s OR s.id ILIKE %s)
-                          {exclude_clause}
-                        LIMIT 1
-                    """
-                    res = execute_query(
-                        sql,
-                        (year, f"%{sub_token}%", f"%{sub_token}%", f"%{sub_token}%", f"%{sub_token}%", f"%{sub_token}%", f"%{sub_token}%", f"%{stype_str}%", f"%{stype_str.lower()}%"),
-                        fetch=True
-                    )
-                    if res and len(res) > 0:
-                        return res[0]["id"]
-
-        except Exception as e:
-            logger.debug(f"[SessionResolver] DB session lookup exception: {e}")
+    @classmethod
+    def _query_db_session(cls, year, gp_clean, raw_gp, stype_str):
+        if not raw_gp:
+            return None
+        rows = execute_query(
+            """SELECT s.id, r.name, c.id AS circuit, c.name AS venue, c.location
+               FROM sessions s JOIN races r ON r.id=s.race_id
+               LEFT JOIN circuits c ON c.id=r.circuit_id
+               WHERE r.year=%s AND lower(s.type)=lower(%s)
+               ORDER BY EXISTS(SELECT 1 FROM race_results rr WHERE rr.session_id=s.id) DESC, s.id""",
+            (year, stype_str), fetch=True)
+        exact = [r for r in rows if r["name"].casefold() == raw_gp.casefold()]
+        if exact:
+            return exact[0]["id"]
+        matches = [r for r in rows if gp_clean in
+                   {cls._clean_gp_name(str(r[field] or "").replace("_", " "))
+                    for field in ("name", "circuit", "venue", "location")}]
+        if matches and len({r["name"].casefold() for r in matches}) == 1:
+            return matches[0]["id"]
         return None

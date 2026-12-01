@@ -9,7 +9,7 @@ def resolve_context(history: List[dict], question: str) -> Dict[str, Any]:
     past_lap = None
 
     # 1. Harvest accumulated entities across previous turns in thread
-    for exchange in history:
+    for exchange in reversed(history):
         past_ctx = exchange.get("context", {})
         if past_ctx.get("session_id") and not past_session_id:
             past_session_id = past_ctx["session_id"]
@@ -27,7 +27,7 @@ def resolve_context(history: List[dict], question: str) -> Dict[str, Any]:
     q_lower = question.lower()
 
     resolved_session_id = past_session_id
-    resolved_driver_id = past_drivers[-1] if past_drivers else None
+    resolved_driver_id = past_drivers[0] if past_drivers else None
     resolved_comparative_driver_id = None
     resolved_team = past_team
     resolved_lap = past_lap
@@ -60,39 +60,8 @@ def resolve_context(history: List[dict], question: str) -> Dict[str, Any]:
             resolved_driver_id = target_drv
             if len(past_drivers) >= 1 and past_drivers[0] != target_drv:
                 resolved_comparative_driver_id = past_drivers[0]
-        elif "ferrari" in q_lower:
-            resolved_team = "Ferrari"
-            resolved_driver_id = "sainz"
-        elif "mclaren" in q_lower:
-            resolved_team = "McLaren"
-            resolved_driver_id = "piastri"
-        elif "red bull" in q_lower or "redbull" in q_lower:
-            resolved_team = "Red Bull"
-            resolved_driver_id = "verstappen"
-        elif "mercedes" in q_lower:
-            resolved_team = "Mercedes"
-            resolved_driver_id = "russell"
-        elif "alpine" in q_lower:
-            resolved_team = "Alpine"
-            resolved_driver_id = "ocon"
-
     # Turn Pattern: "Compare them." / "Compare"
     if "compare" in q_lower or "compare them" in q_lower or "versus" in q_lower:
-        # Resolve team-to-driver for comparative queries (e.g. "Compare this to McLaren")
-        _team_driver_map = {
-            "mclaren": "piastri",
-            "ferrari": "sainz",
-            "red bull": "verstappen",
-            "mercedes": "russell",
-            "alpine": "ocon",
-            "aston martin": "alonso",
-        }
-        for team_kw, team_drv in _team_driver_map.items():
-            if team_kw in q_lower and not current_entities.get("drivers"):
-                resolved_comparative_driver_id = resolved_driver_id
-                resolved_driver_id = team_drv
-                resolved_team = team_kw.title()
-                break
         if not resolved_comparative_driver_id and len(past_drivers) >= 2:
             resolved_driver_id = past_drivers[0]
             resolved_comparative_driver_id = past_drivers[1]

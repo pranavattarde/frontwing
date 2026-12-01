@@ -212,7 +212,11 @@ def engineer_query(req: QueryRequest):
             driver_id = driver_id or resolved.get("driver_id")
 
         # Build composite context object
-        req_context = req.context or {}
+        req_context = dict(req.context or {})
+        if history and not req_context.get("drivers") and not req.drivers:
+            previous = history[-1].get("context") or {}
+            if previous.get("drivers"):
+                req_context["drivers"] = previous["drivers"]
         if req.grand_prix and "grand_prix" not in req_context:
             req_context["grand_prix"] = req.grand_prix
         if req.season and "season" not in req_context:
@@ -348,10 +352,11 @@ def ghost_battle_years():
 
 
 @app.get("/ghost-battle/available-gps")
-def ghost_battle_gps(year: int = 2024):
+def ghost_battle_gps(year: Optional[int] = None):
     """Returns completed Grand Prix rounds for a season."""
     try:
         from app.services.ghost_battle_service import get_available_gps
+        year = year or datetime.now(timezone.utc).year
         gps = get_available_gps(year)
         return {"status": "success", "year": year, "gps": gps}
     except Exception as e:
@@ -366,6 +371,8 @@ def ghost_battle_roster(session_id: str):
         from app.services.ghost_battle_service import get_drivers_teams
         roster = get_drivers_teams(session_id)
         return roster
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
     except Exception as e:
         logger.error(f"Error fetching ghost battle drivers and teams: {e}")
         raise HTTPException(status_code=500, detail=safe_error_detail(e))

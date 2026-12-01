@@ -1,12 +1,50 @@
 import json
+import re
+import time
+import unicodedata
+from functools import lru_cache
 from urllib.request import Request, urlopen
 
 
-def published_rounds(year):
-    url = f"https://api.jolpi.ca/ergast/f1/{int(year)}/results/1.json?limit=100"
-    with urlopen(Request(url, headers={"User-Agent": "FrontWing race calendar"}), timeout=10) as response:
+def normalized_name(value):
+    text = unicodedata.normalize("NFKD", str(value or "").casefold())
+    return " ".join(re.findall(r"[^\W_]+", "".join(c for c in text if not unicodedata.combining(c))))
+
+
+@lru_cache(maxsize=64)
+def _published_events(year, refresh_bucket):
+    url = f"https://api.jolpi.ca/ergast/f1/{year}/results/1.json?limit=100"
+    with urlopen(Request(url, headers={"User-Agent": "FrontWing race calendar"}), timeout=8) as response:
         races = json.load(response)["MRData"]["RaceTable"]["Races"]
-    return {int(r["round"]) for r in races if int(r["season"]) == year and r.get("Results")}
+    return tuple(r for r in races if int(r["season"]) == year and r.get("Results"))
+
+
+def published_events(year):
+    return _published_events(int(year), int(time.time() // 300))
+
+
+def published_rounds(year):
+    return {int(r["round"]) for r in published_events(year)}
+
+
+def match_event(text, races):
+    """Prefer the named event or venue. A country alone can host multiple races."""
+    query = " " + normalized_name(text) + " "
+    candidates = []
+    for race in races:
+        circuit = race["Circuit"]
+        location = circuit["Location"]
+        event = normalized_name(race["raceName"]).removesuffix(" grand prix")
+        labels = (event, circuit["circuitName"], circuit["circuitId"], location["locality"])
+        for label in labels:
+            key = normalized_name(label)
+            if key and " " + key + " " in query:
+                candidates.append((len(key), int(race["round"]), race))
+    if not candidates:
+        return None
+    best = max(score for score, _, _ in candidates)
+    matches = {number: race for score, number, race in candidates if score == best}
+    return next(iter(matches.values())) if len(matches) == 1 else None
 
 
 def race_entry_results(year, round_number, event_date):

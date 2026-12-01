@@ -21,7 +21,7 @@ class CacheService {
     const revision = await this.revision(payload.session_id);
     if (revision === null) return null;
     const digest = crypto.createHash('sha256').update(JSON.stringify([workspace, owner, revision, payload])).digest('hex');
-    return 'answer:v3:' + digest;
+    return 'answer:v4:' + digest;
   }
 
   static isErrorResponse(response) {

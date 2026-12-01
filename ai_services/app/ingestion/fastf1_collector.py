@@ -8,6 +8,7 @@ import numpy as np
 import fastf1
 from typing import Dict, Any, List, Optional
 from datetime import datetime
+from fastf1.exceptions import DataNotLoadedError
 from .base import BaseCollector
 from ..core.logger import logger
 from ..core.db import execute_query, transaction, write_rows
@@ -89,7 +90,9 @@ class FastF1Collector(BaseCollector):
         """
         existing_id = self.find_existing_session_id(year, gp_name, session_type)
         if existing_id:
-            if not force_telemetry:
+            has_timing = execute_query(
+                "SELECT 1 FROM laps WHERE session_id=%s AND lap_time_ms>0 LIMIT 1", (existing_id,), fetch=True)
+            if has_timing and not force_telemetry:
                 logger.info(f"[{self.name}] Session {year} {gp_name} ({session_type}) already exists in DB: {existing_id}")
                 return {
                     "status": "cached",
@@ -122,6 +125,10 @@ class FastF1Collector(BaseCollector):
                     "message": f"Session {year} {gp_name} has no race results available yet."
                 }
 
+            if not should_fetch_telem and session.name == "Race" and not self.validate(session):
+                from app.ingestion.published_race import archived_timing
+                with tempfile.TemporaryDirectory(prefix="frontwing-timing-") as directory:
+                    session = archived_timing(session, directory)
             if not self.validate(session):
                 return {
                     "status": "error",
@@ -210,12 +217,13 @@ class FastF1Collector(BaseCollector):
 
     def validate(self, session: fastf1.core.Session) -> bool:
         """Validates loaded FastF1 session structure completeness."""
-        if session is None or session.laps is None or len(session.laps) == 0:
+        try:
+            return session is not None and session.laps is not None and session.laps["LapTime"].notna().any()
+        except DataNotLoadedError:
             return False
-        return True
 
-    def process_and_save(self, session: fastf1.core.Session, load_telemetry: bool = False, progress_callback=None, required_samples=()) -> str:
-        """Extracts sessions, drivers, laps, stints, weather, race_results, and optionally telemetry_metadata into PostgreSQL."""
+    def save_classification(self, session):
+        """Persist the event and classified entrants independently of timing availability."""
         year = int(session.event.get("Season") or session.date.year)
         round_num = int(session.event.get('RoundNumber', getattr(session.event, 'round', 1))) if hasattr(session.event, 'get') else int(getattr(session.event, 'round', 1))
         
@@ -308,6 +316,7 @@ class FastF1Collector(BaseCollector):
                         VALUES (%s, %s, %s, %s, %s, %s, %s)
                         ON CONFLICT (id) DO UPDATE SET
                             constructor_id = EXCLUDED.constructor_id,
+                            first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
                             code = EXCLUDED.code,
                             driver_number = EXCLUDED.driver_number
                         """,
@@ -335,6 +344,12 @@ class FastF1Collector(BaseCollector):
                     raise
                 except Exception as r_ex:
                     logger.warning(f"Failed to insert race result row: {r_ex}")
+
+        return session_id, race_driver_ids
+
+    def process_and_save(self, session: fastf1.core.Session, load_telemetry: bool = False, progress_callback=None, required_samples=()) -> str:
+        """Extracts sessions, drivers, laps, stints, weather, race_results, and optionally telemetry_metadata into PostgreSQL."""
+        session_id, race_driver_ids = self.save_classification(session)
 
         # 3. Process weather data (5. weather table)
         if hasattr(session, 'weather_data') and session.weather_data is not None and len(session.weather_data) > 0:

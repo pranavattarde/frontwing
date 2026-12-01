@@ -541,8 +541,8 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     from app.agents.nlp_parser import parse_semantic_query
     semantic_contract = state.get("semantic_contract") or parse_semantic_query(question, history, context=context)
     
-    if re.search(r"\bkimi\b", question, re.I) and not re.search(r"\b(?:antonelli|r[äa]ikk[öo]nen)\b", question, re.I):
-        message = "Which Kimi do you mean, Kimi Antonelli or Kimi Räikkönen?"
+    if semantic_contract.get("needs_clarification"):
+        message = semantic_contract["clarification"]
         return {"needs_clarification": True, "semantic_contract": semantic_contract, "final_answer": message,
                 "investigation_report": {"Executive Summary": message}, "plan": [], "tools_used": []}
 
@@ -556,12 +556,8 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
         if semantic_contract.get("entities"):
             # Authoritative overwrite of entities (preserving season as None when unstated by user)
             sent_entities = dict(semantic_contract["entities"])
-            if not sent_entities.get("driver") and adaptive_plan.get("entities", {}).get("drivers"):
-                sent_entities["driver"] = adaptive_plan["entities"]["drivers"][0]
-            if not sent_entities.get("grand_prix") and adaptive_plan.get("entities", {}).get("grand_prix"):
-                sent_entities["grand_prix"] = adaptive_plan["entities"]["grand_prix"]
-            if not sent_entities.get("season") and adaptive_plan.get("entities", {}).get("season"):
-                sent_entities["season"] = adaptive_plan["entities"]["season"]
+            if adaptive_plan["entities"].get("lap") is not None:
+                sent_entities["lap"] = adaptive_plan["entities"]["lap"]
             adaptive_plan["entities"] = sent_entities
             
         req_metric = semantic_contract.get("requested_metric")
@@ -626,7 +622,7 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     user_content = f"User question: {question}\nClassified Intent: {intent_norm}\n\nSession ID: {session_id}\nDriver ID: {driver_id}"
     
     try:
-        if comparison:
+        if comparison or (intent_norm == "historical_fact" and entities.get("session_id")):
             normalized, valid = None, False
             llm_provider = "rule_based"
         else:
@@ -749,6 +745,8 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
         if "driver_id" not in args and driver_id:
             args["driver_id"] = driver_id
             
+        if t == "race_results_tool" and req_metric == "fastest_lap":
+            args["metric"] = "fastest_lap"
         if t in ("knowledge_tool", "web_search_tool") and ("query" not in args or not args["query"]):
             args["query"] = question
 
@@ -791,13 +789,16 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
             "fallback_plan": execution_order
         }
     else:
-        structured_plan["entities"] = structured_plan.get("entities", entities)
+        structured_plan["entities"] = entities
         structured_plan["required_evidence"] = structured_plan.get("required_evidence", req_ev)
         structured_plan["missing_evidence"] = structured_plan.get("missing_evidence", miss_ev)
         structured_plan["confidence"] = structured_plan.get("confidence", conf)
         structured_plan["tools"] = structured_plan.get("tools", tools)
         structured_plan["required_tools"] = structured_plan.get("required_tools", tools)
-        structured_plan["execution_order"] = structured_plan.get("execution_order") or execution_order
+        if entities.get("session_id"):
+            structured_plan["execution_order"] = execution_order
+        else:
+            structured_plan["execution_order"] = structured_plan.get("execution_order") or execution_order
         
     planning_duration_ms = int((time.time() - start_time) * 1000)
     plan_end_utc = datetime.now(timezone.utc).isoformat()
@@ -815,6 +816,7 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
 
     return {
         "entities": entities,
+        "session_id": entities.get("session_id") or (session_id if not entities.get("grand_prix") else None),
         "semantic_contract": semantic_contract,
         "structured_plan": structured_plan,
         "plan": structured_plan["execution_order"],
@@ -1190,6 +1192,18 @@ def execute_node(state: AgentState) -> Dict[str, Any]:
             elif args.get("lap") is not None:
                 args["lap_number"] = args["lap"]
             
+        named_drivers = semantic_contract.get("comparison_drivers") or []
+        bound = entities.get("driver_ids_by_name") or {}
+        if "driver_ids_by_name" in entities and not named_drivers:
+            for key in ("driver_id", "driver", "comparative_driver_id", "compare_driver"):
+                args.pop(key, None)
+        if named_drivers and bound:
+            args["driver_id"] = args["driver"] = bound.get(named_drivers[0], named_drivers[0])
+            if len(named_drivers) > 1:
+                args["comparative_driver_id"] = args["compare_driver"] = bound.get(named_drivers[1], named_drivers[1])
+            else:
+                args.pop("comparative_driver_id", None)
+                args.pop("compare_driver", None)
         params_sent[name] = args
         
         # Match to specialized Persona
@@ -1894,9 +1908,9 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
     if is_factual:
         race_data = evidence.get("race_results_tool") or {}
         winner_name = race_data.get("winner")
-        gp_name = race_data.get("grand_prix") or "Grand Prix"
+        gp_name = race_data.get("grand_prix") or entities.get("grand_prix") or "Grand Prix"
         from app.core.session_resolver import get_current_f1_season
-        season_val = race_data.get("season") or get_current_f1_season()
+        season_val = race_data.get("season") or entities.get("season") or get_current_f1_season()
         classification = race_data.get("classification", [])
         
         exec_summary = None
@@ -2219,19 +2233,16 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                 if team_entries:
                     formatted_team = ", ".join([f"{e.get('driver')} (P{e.get('position')})" for e in team_entries])
                     exec_summary = f"{target_team} finished the {season_val} {gp_name} with {formatted_team}."
-                elif classification:
-                    formatted_top = ", ".join([f"{e.get('driver')} (P{e.get('position')})" for e in classification[:2]])
-                    exec_summary = f"Results for {gp_name} {season_val}: {formatted_top}."
-                elif winner_name:
-                    exec_summary = f"{winner_name} won the {season_val} {gp_name}."
+                else:
+                    exec_summary = f"No classified entry for {target_team} was found at the {season_val} {gp_name}."
 
             # 7. Fastest Lap Query
             elif requested_metric == "fastest_lap":
                 telemetry_data = evidence.get("telemetry_tool") or {}
                 fastest_lap_info = telemetry_data.get("fastest_lap") or race_data.get("fastest_lap")
-                if fastest_lap_info and isinstance(fastest_lap_info, dict):
+                if isinstance(fastest_lap_info, dict) and fastest_lap_info.get("lap_time"):
                     driver_fl = fastest_lap_info.get("driver") or target_driver or "The driver"
-                    lap_time = fastest_lap_info.get("lap_time") or "1:21.412"
+                    lap_time = fastest_lap_info["lap_time"]
                     exec_summary = f"{driver_fl}'s fastest lap in the {season_val} {gp_name} was {lap_time}."
                 elif target_driver:
                     exec_summary = f"No verified fastest-lap telemetry data is available for {target_driver} for the requested session."

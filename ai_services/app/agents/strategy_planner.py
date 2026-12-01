@@ -9,13 +9,11 @@ ScoringTool, StrategyTool, SimulationTool).
 
 import re
 import time
-from typing import Dict, Any, List, Optional, Tuple
+from typing import Dict, Any, List, Optional
 
 from app.core.logger import logger
-from app.core.session_resolver import SessionResolver, get_current_f1_season
-from app.core.db import execute_query
 from app.tools.registry import tool_registry
-from app.agents.nlp_parser import F1_DRIVER_ALIAS_MAP, F1_CIRCUIT_ALIAS_MAP, preprocess_text
+from app.agents.nlp_parser import parse_semantic_query
 
 try:
     from langsmith import traceable
@@ -129,162 +127,6 @@ def detect_unmodeled_variable(question: str) -> Optional[str]:
         if re.search(r"\b" + re.escape(var) + r"\b", q_lower):
             return var
     return None
-
-
-def resolve_driver(question: str, driver_hint: Optional[str] = None, context: Optional[dict] = None) -> Tuple[Optional[str], Optional[str], Optional[str]]:
-    """
-    Resolves driver from explicit hint, question text, or conversation context.
-    Returns (driver_id, driver_code, driver_display_name).
-    """
-    driver_input = driver_hint or ""
-    preprocessed = preprocess_text(question)
-    q_lower = preprocessed["normalized_lower"]
-
-    # 1. Match from alias map in question text
-    target_name = None
-    if driver_input:
-        target_name = F1_DRIVER_ALIAS_MAP.get(driver_input.lower(), driver_input)
-    else:
-        for alias, canonical in sorted(F1_DRIVER_ALIAS_MAP.items(), key=lambda x: len(x[0]), reverse=True):
-            if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
-                target_name = canonical
-                break
-
-    # 1b. Check conversation context if no driver explicitly in question
-    if not target_name and context:
-        ctx_drv = context.get("driver_id") or context.get("driver") or context.get("driver_name")
-        if ctx_drv:
-            target_name = F1_DRIVER_ALIAS_MAP.get(str(ctx_drv).lower(), str(ctx_drv))
-
-    if not target_name:
-        return None, None, None
-
-    # 2. Match in database
-    d_str = target_name.lower().strip()
-    last_word = d_str.replace("_", " ").split()[-1]
-    res = execute_query(
-        """SELECT id, code, first_name, last_name FROM drivers 
-           WHERE id = %s OR code ILIKE %s OR last_name ILIKE %s OR (first_name || ' ' || last_name) ILIKE %s 
-           LIMIT 1""",
-        (d_str, d_str, f"%{last_word}%", f"%{d_str}%"),
-        fetch=True
-    )
-    if res and len(res) > 0:
-        row = res[0]
-        full_name = f"{row['first_name']} {row['last_name']}".strip()
-        return row["id"], row["code"], full_name
-
-    # Fallback to normalized strings
-    display_name = " ".join([w.capitalize() for w in target_name.replace("_", " ").split()])
-    code = (last_word[:3]).upper()
-    return d_str, code, display_name
-
-
-def resolve_session_and_event(question: str, session_hint: Optional[str] = None, context: Optional[dict] = None) -> Tuple[Optional[str], Optional[str], int]:
-    """
-    Resolves session_id, grand_prix name, and season from question and hints.
-    """
-    ctx = context or {}
-    session_id = session_hint or ctx.get("session_id")
-    gp_hint = ctx.get("grand_prix")
-    year_hint = ctx.get("season")
-
-    preprocessed = preprocess_text(question)
-    q_lower = preprocessed["normalized_lower"]
-
-    # Extract year
-    year = year_hint
-    if not year:
-        year_match = re.search(r"\b(20\d{2})\b", q_lower)
-        if year_match:
-            year = int(year_match.group(1))
-
-    # Extract Grand Prix
-    gp = gp_hint
-    if not gp:
-        # Comprehensive circuit keywords mapping to canonical Grand Prix names
-        gp_keywords = {
-            "dutch": "Dutch GP",
-            "zandvoort": "Dutch GP",
-            "netherlands": "Dutch GP",
-            "british": "British GP",
-            "silverstone": "British GP",
-            "britain": "British GP",
-            "qatar": "Qatar GP",
-            "lusail": "Qatar GP",
-            "austrian": "Austrian GP",
-            "austria": "Austrian GP",
-            "spielberg": "Austrian GP",
-            "red bull ring": "Austrian GP",
-            "monaco": "Monaco GP",
-            "monte carlo": "Monaco GP",
-            "italian": "Italian GP",
-            "italy": "Italian GP",
-            "monza": "Italian GP",
-            "miami": "Miami GP",
-            "canadian": "Canadian GP",
-            "canada": "Canadian GP",
-            "montreal": "Canadian GP",
-            "australian": "Australian GP",
-            "australia": "Australian GP",
-            "melbourne": "Australian GP",
-            "hungary": "Hungarian GP",
-            "hungarian": "Hungarian GP",
-            "budapest": "Hungarian GP",
-            "belgian": "Belgian GP",
-            "spa": "Belgian GP",
-            "abu dhabi": "Abu Dhabi GP",
-            "yas marina": "Abu Dhabi GP",
-            "singapore": "Singapore GP",
-            "marina bay": "Singapore GP",
-            "japan": "Japanese GP",
-            "japanese": "Japanese GP",
-            "suzuka": "Japanese GP",
-            "china": "Chinese GP",
-            "chinese": "Chinese GP",
-            "shanghai": "Chinese GP",
-            "bahrain": "Bahrain GP",
-            "sakhir": "Bahrain GP",
-            "saudi": "Saudi Arabian GP",
-            "jeddah": "Saudi Arabian GP",
-            "brazil": "São Paulo GP",
-            "sao paulo": "São Paulo GP",
-            "interlagos": "São Paulo GP",
-            "las vegas": "Las Vegas GP",
-            "vegas": "Las Vegas GP",
-            "mexico": "Mexico City GP",
-            "mexican": "Mexico City GP",
-            "cota": "United States GP",
-            "united states": "United States GP",
-            "austin": "United States GP",
-            "imola": "Emilia Romagna GP",
-            "emilia romagna": "Emilia Romagna GP",
-            "baku": "Azerbaijan GP",
-            "azerbaijan": "Azerbaijan GP"
-        }
-        for alias, canonical in sorted(gp_keywords.items(), key=lambda x: len(x[0]), reverse=True):
-            if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
-                gp = canonical
-                break
-        if not gp:
-            for alias, canonical in sorted(F1_CIRCUIT_ALIAS_MAP.items(), key=lambda x: len(x[0]), reverse=True):
-                if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
-                    gp = canonical
-                    break
-
-    if not session_id and gp:
-        res = SessionResolver.resolve_session(grand_prix=gp, season=year, session_type="Race")
-        if res.get("status") == "success" and res.get("session_id"):
-            session_id = res["session_id"]
-            year = res.get("season") or year or get_current_f1_season()
-            gp = res.get("grand_prix") or gp
-
-    if not year:
-        year = get_current_f1_season()
-    if not gp:
-        gp = "Grand Prix"
-
-    return session_id, gp, year
 
 
 @traceable(name="strategy_analysis_node", run_type="chain", tags=["strategy-engineer"])
@@ -958,28 +800,25 @@ def run_strategy_planner(
             }
             return res
 
-    # 1. Resolve Driver (with context fallback for pronouns like 'he' / 'his')
-    resolved_drv_id, drv_code, drv_name = resolve_driver(question, driver_id, ctx)
-    if not resolved_drv_id:
-        # Fallback to driver from context if available
-        if ctx.get("driver_id"):
-            resolved_drv_id = ctx["driver_id"]
-            drv_name = ctx.get("driver_name", resolved_drv_id.capitalize())
-            drv_code = resolved_drv_id[:3].upper()
-        else:
-            resolved_drv_id = "verstappen"
-            drv_name = "Max Verstappen"
-            drv_code = "VER"
-
-    # 2. Resolve Session (with context fallback)
-    res_session_id, grand_prix, season = resolve_session_and_event(question, session_id, ctx)
-    if not res_session_id:
-        return {
-            "status": "error",
-            "query_type": "unknown",
-            "conversation_id": conversation_id,
-            "message": "Could not identify a Grand Prix or session for this strategy query. Please name the circuit or event (e.g. Dutch GP 2024)."
-        }
+    hints = {**ctx}
+    if session_id:
+        hints["session_id"] = session_id
+    if driver_id:
+        hints["driver_id"] = driver_id
+    contract = parse_semantic_query(question, context=hints)
+    entities = contract["entities"]
+    res_session_id, grand_prix, season = (entities.get(k) for k in ("session_id", "grand_prix", "season"))
+    drv_name = contract.get("requested_driver")
+    resolved_drv_id = (entities.get("driver_ids_by_name") or {}).get(drv_name)
+    message = contract.get("clarification")
+    if not message and not res_session_id:
+        message = "Which Grand Prix should I analyze? I need a session with published results."
+    if not message and not resolved_drv_id:
+        message = (f"{drv_name} does not appear in the {season} {grand_prix} entry list." if drv_name else
+                   f"Which driver from the {season} {grand_prix} should I analyze?")
+    if message:
+        return {"status": "needs_clarification", "needs_clarification": True, "query_type": "unknown",
+                "conversation_id": conversation_id, "message": message, "executive_summary": message}
 
     # 3. Classify Intent: strategy_whatif vs strategy_analysis
     query_type = classify_strategy_query(question)

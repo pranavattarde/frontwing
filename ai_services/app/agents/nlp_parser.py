@@ -4,6 +4,7 @@ import json
 import unicodedata
 from typing import Dict, Any, List, Optional, TypedDict
 from app.core.logger import logger
+from app.services.published_results import normalized_name
 from app.core.providers import reliable_llm_provider
 
 # =====================================================================
@@ -30,6 +31,7 @@ class SemanticQueryContract(TypedDict):
     filters: Dict[str, Any]
     comparison_drivers: List[str]
     needs_clarification: bool
+    clarification: Optional[str]
     confidence: float
 
 
@@ -348,6 +350,10 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
     year_match = re.search(r'\b(19[5-9][0-9]|20[0-9]{2})\b', q_norm)
     season = int(year_match.group(1)) if year_match else None
     
+    if not season and re.search(r"\b(this|current|last|previous) (year|season)\b", q_lower):
+        from app.core.session_resolver import get_current_f1_season
+        season = get_current_f1_season() - bool(re.search(r"\b(last|previous) (year|season)\b", q_lower))
+
     # 2. Circuit / GP Extraction with Alias Support
     gp = None
     circuit = None
@@ -368,7 +374,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
             ("japan", "Japanese GP"), ("bahrain", "Bahrain GP"), ("saudi", "Saudi Arabia GP"),
             ("australian", "Australian GP"), ("australia", "Australian GP"), ("miami", "Miami GP"),
             ("canadian", "Canadian GP"), ("canada", "Canadian GP"), ("azerbaijan", "Azerbaijan GP"),
-            ("united states", "United States GP"), ("us", "United States GP"),
+            ("united states", "United States GP"), ("us gp", "United States GP"),
             ("mexican", "Mexico GP"), ("mexico", "Mexico GP"), ("brazilian", "Brazilian GP"),
             ("brazil", "Brazilian GP"), ("vegas", "Las Vegas GP"), ("qatar", "Qatar GP"),
             ("abu dhabi", "Abu Dhabi GP"), ("dutch", "Dutch GP"), ("chinese", "Chinese GP"),
@@ -379,13 +385,29 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
                 gp = val
                 break
                 
-    # 3. Driver Extraction
-    driver = None
-    for alias, canonical_driver in sorted(F1_DRIVER_ALIAS_MAP.items(), key=lambda x: len(x[0]), reverse=True):
-        if re.search(r'\b' + re.escape(alias) + r'\b', q_lower):
-            driver = canonical_driver
-            break
-            
+    from app.services.query_context import match_drivers, resolve_event, session_roster
+    context = context or {}
+    event = resolve_event(q_norm, gp, season, context)
+    session_id = event.get("session_id")
+    gp = event.get("grand_prix") or gp
+    season = event.get("season") or season
+    entrants = session_roster(session_id) if session_id else []
+    matched_drivers, driver_ids, clarification = match_drivers(q_norm, entrants, F1_DRIVER_ALIAS_MAP)
+    followup = re.search(r"\b(he|him|his|she|her|they|them|their|both|same|again)\b|^(what about|how about|and |show (?:the )?telemetry|compare[?.!]*$)", q_lower)
+    if not matched_drivers and not clarification and followup:
+        hints = context.get("drivers") or ([context["driver_id"]] if context.get("driver_id") else [])
+        for hint in hints:
+            row = next((r for r in entrants if normalized_name(hint) in
+                        {normalized_name(r["id"]), normalized_name(r["code"]), normalized_name(r["last_name"]),
+                         normalized_name(f"{r['first_name']} {r['last_name']}")}), None)
+            if row:
+                name = f"{row['first_name']} {row['last_name']}"
+                matched_drivers.append(name)
+                driver_ids[name] = row["id"]
+            elif not entrants:
+                matched_drivers.append(hint)
+    driver = matched_drivers[0] if matched_drivers else None
+
     # 4. Team Extraction
     team = None
     for alias, canonical_team in sorted(F1_TEAM_ALIAS_MAP.items(), key=lambda x: len(x[0]), reverse=True):
@@ -393,15 +415,12 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
             team = canonical_team
             break
 
-    # Context fallback for entities if not present in query string
-    if context:
-        if not driver and context.get("driver_id"):
-            driver = context.get("driver_id")
-        if not gp and context.get("grand_prix"):
-            gp = context.get("grand_prix")
-        if not season and context.get("season"):
-            season = context.get("season")
-            
+    team_keys = {r["team"] for r in entrants if r.get("team")}
+    for name in sorted(team_keys, key=len, reverse=True):
+        if f" {normalized_name(name)} " in f" {normalized_name(q_norm)} ":
+            team = name
+            break
+
     # 5. Position / Metric Determination
     requested_position = None
     requested_metric = "winner"
@@ -472,22 +491,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
         requested_metric = "team_result"
         intent = "team_result"
         
-    # Find all drivers mentioned, preserving user query appearance order
-    driver_matches = []
-    for alias, d_name in F1_DRIVER_ALIAS_MAP.items():
-        m = re.search(r'\b' + re.escape(alias) + r'\b', q_lower)
-        if m:
-            driver_matches.append((m.start(), d_name))
-            
-    driver_matches.sort(key=lambda x: x[0])
-    matched_drivers = []
-    for pos, d_name in driver_matches:
-        if d_name not in matched_drivers:
-            matched_drivers.append(d_name)
-            
     comparison_drivers = matched_drivers
-    if not comparison_drivers and context and context.get("drivers"):
-        comparison_drivers = list(context.get("drivers"))
 
     # Check Unsupported Metric Queries (metrics not available in timing/telemetry datasets)
     UNSUPPORTED_METRIC_KEYWORDS = [
@@ -544,7 +548,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
         intent = "pit_stop_timing"
         requested_metric = "pit_stops"
         aggregation = "single"
-    elif is_scoring_query:
+    elif is_scoring_query and requested_metric != "points":
         intent = "scoring"
         requested_metric = "scoring"
         aggregation = "single"
@@ -573,6 +577,12 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
 
     confidence_score = 0.15 if is_unsupported_query else 0.95
 
+    if not clarification and len(matched_drivers) < 2 and re.search(r"\b(?:vs|versus)\b", q_lower) and not team and intent != "knowledge":
+        clarification = "Which two drivers would you like to compare? Please give their names or timing codes."
+
+    if not clarification and not driver and not team and re.search(r"\bwhere did .+ finish\b", q_lower):
+        clarification = "Which driver do you mean? Please give their name or timing code."
+
     return SemanticQueryContract(
         raw_query=q_raw,
         normalized_query=q_norm,
@@ -589,10 +599,16 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
             "circuit": circuit,
             "season": season,
             "driver": driver,
+            "session_id": session_id,
+            "session_type": event.get("session_type") or "Race",
+            "drivers": matched_drivers,
+            "driver_ids_by_name": driver_ids,
+            "session_status": event.get("status"),
             "team": team
         },
         filters={},
         comparison_drivers=comparison_drivers,
-        needs_clarification=False,
+        clarification=clarification,
+        needs_clarification=bool(clarification),
         confidence=confidence_score
     )

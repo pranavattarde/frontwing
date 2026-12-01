@@ -6,6 +6,7 @@ and driver flying lap telemetry for multi-driver ghost battle visualizations.
 """
 
 import sys
+import re
 import os
 import json
 import time
@@ -152,14 +153,10 @@ def parse_session_identifier(session_id: str):
     Parses year and grand prix query name from session_id or identifier.
     e.g. "2024_british_gp_race" -> (2024, "British")
     """
-    parts = session_id.split('_')
-    if parts[0].isdigit():
-        year = int(parts[0])
-        # middle parts form GP name
-        gp_tokens = [p for p in parts[1:] if p not in ('gp', 'race', 'session')]
-        gp_name = ' '.join(gp_tokens).title()
-        return year, gp_name
-    return 2024, "British"
+    match = re.fullmatch(r"(\d{4})_(.+?)(?:_gp)?_race", session_id or "")
+    if not match:
+        raise ValueError("Select a race from the available Grand Prix.")
+    return int(match[1]), match[2].replace("_", " ").title()
 
 
 def get_drivers_teams(session_id: str):
@@ -504,12 +501,12 @@ def main():
             print(json.dumps({'status': 'success', 'years': years}))
             
         elif action == 'available_gps':
-            year = int(sys.argv[2]) if len(sys.argv) > 2 else 2024
+            year = int(sys.argv[2]) if len(sys.argv) > 2 else datetime.datetime.now(datetime.timezone.utc).year
             gps = get_available_gps(year)
             print(json.dumps({'status': 'success', 'year': year, 'gps': gps}))
             
         elif action == 'drivers_teams':
-            session_id = sys.argv[2] if len(sys.argv) > 2 else "2024_british_gp_race"
+            session_id = sys.argv[2] if len(sys.argv) > 2 else None
             roster = get_drivers_teams(session_id)
             print(json.dumps(roster))
             

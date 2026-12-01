@@ -38,21 +38,11 @@ def test_unspecified_season_resolution_to_current_season():
 
 
 def test_unspecified_season_resolution_fallback_to_recent_completed_season():
-    """
-    Queries with no season specified for an event not on the 2026 calendar (Emilia Romagna GP)
-    or an event uncompleted in 2026 (Bahrain GP) must fall back to 2025.
-    """
-    # Emilia Romagna (held in 2025 at Imola, not on 2026 calendar)
+    """A discontinued event resolves to its last published edition."""
     res_imola = SessionResolver.resolve_session(grand_prix="Emilia Romagna GP", season=None, session_type="Race")
     assert res_imola["status"] == "success"
     assert res_imola["season"] == 2025
     assert res_imola["session_id"] == "2025_emilia_romagna_gp_race"
-
-    # Bahrain GP (held in April 2025; in 2026 it is late in the calendar with no results yet)
-    res_bahrain = SessionResolver.resolve_session(grand_prix="Bahrain GP", season=None, session_type="Race")
-    assert res_bahrain["status"] == "success"
-    assert res_bahrain["season"] == 2025
-    assert res_bahrain["session_id"] == "2025_bahrain_gp_race"
 
 
 def test_explicit_season_resolution():

@@ -25,11 +25,12 @@ class GhostBattleService {
         const res = await fetchAI(`${aiServiceUrl}/ghost-battle/available-years`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
       } else if (action === 'available_gps') {
-        const year = args[0] || '2024';
+        const year = args[0] || new Date().getUTCFullYear();
         const res = await fetchAI(`${aiServiceUrl}/ghost-battle/available-gps?year=${year}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
       } else if (action === 'drivers_teams') {
-        const sessionId = args[0] || '2024_british_gp_race';
+        const sessionId = args[0];
+        if (!sessionId) throw new Error('Select a race to load its entrants.');
         const res = await fetchAI(`${aiServiceUrl}/ghost-battle/drivers-teams?session_id=${sessionId}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
       } else if (action === 'ghost_battle_data') {

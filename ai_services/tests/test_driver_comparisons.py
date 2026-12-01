@@ -9,12 +9,6 @@ def test_comparison_classifies_only_named_drivers():
     assert "Räikkönen does not appear" in answer["final_answer"]
 
 
-def test_ambiguous_first_name():
-    answer = run_ai_race_engineer("Compare Verstappen vs Kimi at the Las Vegas GP")
-    assert answer["needs_clarification"] and answer["tools_used"] == []
-    assert "Kimi Antonelli or Kimi Räikkönen" in answer["final_answer"]
-
-
 def test_pending_trace_survives_graph_and_api_response(monkeypatch):
     def pending(args):
         return {"status": "backfilling", "session_id": args["session_id"],

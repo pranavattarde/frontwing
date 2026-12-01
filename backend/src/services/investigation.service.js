@@ -33,7 +33,8 @@ async function investigate(workspace, owner, input, requestId, options = {}) {
   }
   if (['backfilling','in_progress','backfill_in_progress'].includes(data.status)) return data;
   const context = { ...payload.context, session_id: data.session_id || payload.session_id,
-    driver_id: data.driver_id || payload.driver_id, driver_name: data.driver_name,
+    driver_id: data.driver_id || data.drivers?.[0] || payload.driver_id,
+    drivers: data.drivers, comparative_driver_id: data.drivers?.[1], driver_name: data.driver_name,
     season: data.season || payload.season, grand_prix: data.grand_prix || payload.grand_prix,
     query_type: data.query_type, type:workspace, cached: Boolean(cached) };
   const saved = await HistoryService.saveInvestigation({ user_id: owner, question:payload.question,

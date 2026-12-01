@@ -640,47 +640,10 @@ class TelemetryTool(BaseF1Tool):
             "required": ["session_id", "driver_id"]
         }
 
-    def _resolve_driver_candidates(self, driver_id: str) -> List[str]:
-        """Resolves all candidate database driver IDs and codes for matching."""
-        d_str = str(driver_id).lower().strip()
-        candidates = [d_str]
-        cleaned = d_str.replace(" ", "_")
-        if cleaned not in candidates:
-            candidates.append(cleaned)
-        last_word = cleaned.split("_")[-1]
-        if last_word not in candidates:
-            candidates.append(last_word)
-
-        try:
-            drv_rows = execute_query(
-                """SELECT id, code, last_name FROM drivers 
-                   WHERE id = %s OR code ILIKE %s OR last_name ILIKE %s OR id ILIKE %s""",
-                (d_str, d_str, f"%{last_word}%", f"%{last_word}%"), fetch=True
-            ) or []
-            for r in drv_rows:
-                for val in (r.get("id"), r.get("code"), r.get("last_name")):
-                    if val:
-                        v_clean = str(val).lower().strip()
-                        if v_clean not in candidates:
-                            candidates.append(v_clean)
-        except Exception:
-            pass
-        return candidates
-
-    def _resolve_driver_display_name(self, driver_id: str) -> str:
-        """Resolves full canonical display name for a driver."""
-        candidates = self._resolve_driver_candidates(driver_id)
-        try:
-            rows = execute_query(
-                "SELECT first_name, last_name FROM drivers WHERE id = ANY(%s) OR code = ANY(%s) LIMIT 1",
-                (candidates, candidates), fetch=True
-            )
-            if rows and rows[0].get("last_name"):
-                fn = rows[0].get("first_name", "")
-                ln = rows[0].get("last_name", "")
-                return f"{fn} {ln}".strip()
-        except Exception:
-            pass
+    def _resolve_driver_display_name(self, driver_id):
+        rows = execute_query("SELECT first_name, last_name FROM drivers WHERE id=%s", (driver_id,), fetch=True)
+        if rows:
+            return f"{rows[0]['first_name']} {rows[0]['last_name']}"
         return str(driver_id).replace("_", " ").title()
 
     def _resolve_storage_file(self, path_str: str) -> Optional[str]:
@@ -930,10 +893,12 @@ class TelemetryTool(BaseF1Tool):
         if comp_driver_id:
             comp_driver_id = str(comp_driver_id).lower().strip()
 
+        from app.services.query_context import timing_driver_ids
+
         # Guard against self-comparison (e.g. Hamilton vs Hamilton)
         if comp_driver_id:
-            c_a = self._resolve_driver_candidates(driver_id)
-            c_b = self._resolve_driver_candidates(comp_driver_id)
+            c_a = timing_driver_ids(session_id, driver_id)
+            c_b = timing_driver_ids(session_id, comp_driver_id)
             if any(x in c_b for x in c_a) or driver_id == comp_driver_id:
                 raw_drvs = inputs.get("comparison_drivers") or inputs.get("drivers") or []
                 if isinstance(raw_drvs, list) and len(raw_drvs) >= 2:
@@ -948,7 +913,7 @@ class TelemetryTool(BaseF1Tool):
                     comp_driver_id = None
         
         def timed_lap(name, number):
-            candidates = self._resolve_driver_candidates(name)
+            candidates = timing_driver_ids(session_id, name)
             return execute_query(
                 """SELECT driver_id, lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound
                    FROM laps WHERE session_id=%s AND driver_id=ANY(%s) AND lap_time_ms IS NOT NULL
@@ -1485,7 +1450,8 @@ class TelemetryTool(BaseF1Tool):
         telemetry_points = []
         lap_info = {}
         try:
-            candidates = self._resolve_driver_candidates(driver_id)
+            from app.services.query_context import timing_driver_ids
+            candidates = timing_driver_ids(session_id, driver_id)
             meta = execute_query(
                 """SELECT storage_path, lap_number, driver_id, sample_data FROM telemetry_metadata
                    WHERE session_id = %s AND driver_id = ANY(%s) AND lap_number = %s""",
@@ -2025,7 +1991,9 @@ class RaceResultsTool(BaseF1Tool):
                 try:
                     import fastf1
                     from pandas import isna as pandas_is_null
-                    gp_str = grand_prix or "Spain"
+                    if not grand_prix:
+                        raise ValueError("Grand Prix is required for timing lookup")
+                    gp_str = grand_prix
                     yr = int(year or (resolved.get("season") if resolved else None) or get_current_f1_season())
                     f1_sess = fastf1.get_session(yr, gp_str, session_type[0].upper() if session_type else "R")
                     f1_sess.load(telemetry=False, laps=False, weather=False)
@@ -2102,6 +2070,24 @@ class RaceResultsTool(BaseF1Tool):
                 if any(term in status_lower for term in ["accident", "collision", "spinned", "crash", "engine", "retired", "dnf", "puncture", "gearbox", "suspension", "brakes"]):
                     retirements.append(entry)
 
+            fastest_lap = None
+            if inputs.get("metric") == "fastest_lap":
+                driver = inputs.get("driver_id")
+                from app.services.query_context import timing_driver_ids
+                identifiers = timing_driver_ids(session_id, driver) if driver else None
+                fastest = execute_query(
+                    """SELECT d.first_name, d.last_name, l.lap_time_ms
+                       FROM laps l JOIN drivers d ON d.id=l.driver_id
+                       WHERE l.session_id=%s AND l.lap_time_ms>0 AND l.is_valid IS NOT FALSE
+                         AND (%s::text[] IS NULL OR d.id=ANY(%s))
+                       ORDER BY l.lap_time_ms, l.lap_number LIMIT 1""",
+                    (session_id, identifiers, identifiers), fetch=True)
+                if fastest:
+                    lap = fastest[0]
+                    minutes, ms = divmod(lap["lap_time_ms"], 60000)
+                    fastest_lap = {"driver": f"{lap['first_name']} {lap['last_name']}",
+                                   "lap_time": f"{minutes}:{ms / 1000:06.3f}"}
+
             winner_name = winner["driver"] if winner else (classification[0]["driver"] if classification else "Unknown")
             podium = [c["driver"] for c in classification[:3]]
 
@@ -2109,9 +2095,10 @@ class RaceResultsTool(BaseF1Tool):
                 "grand_prix": gp_name,
                 "season": season_val,
                 "winner": winner_name,
+                "fastest_lap": fastest_lap,
                 "podium": podium,
                 "classification": classification,
-                "laps": results[0].get("laps_completed") or 70,
+                "laps": results[0].get("laps_completed"),
                 "incidents": retirements,
                 "retirements": retirements,
                 "session": session_id

@@ -57,6 +57,9 @@ class EntityResolver:
             from app.agents.planner import extract_entities
             planner_entities = extract_entities(question)
 
+        if "driver_ids_by_name" in planner_entities:
+            ctx = {}  # The semantic parser has already applied conversational hints.
+
         # Merge caller context BEFORE session and entity resolution runs (FIX 3)
         if not planner_entities.get("grand_prix") and ctx.get("grand_prix"):
             planner_entities["grand_prix"] = ctx["grand_prix"]
@@ -102,8 +105,9 @@ class EntityResolver:
             "russell": ["russell", "george", "rus"]
         }
 
-        driver_ids = []
-        for drv_name in matched_drivers:
+        scoped_ids = planner_entities.get("driver_ids_by_name")
+        driver_ids = list(scoped_ids.values()) if scoped_ids else []
+        for drv_name in ([] if scoped_ids is not None else matched_drivers):
             mapped_id = None
             for key, aliases in drivers_map.items():
                 if drv_name in aliases or key == drv_name:
@@ -150,7 +154,7 @@ class EntityResolver:
             else:
                 resolved_ids["constructor_id"] = mapped_const
 
-            if not resolved_ids.get("driver_id"):
+            if scoped_ids is None and not resolved_ids.get("driver_id"):
                 drv_rows = execute_query("SELECT id FROM drivers WHERE constructor_id = %s LIMIT 2", (resolved_ids["constructor_id"],), fetch=True)
                 if drv_rows:
                     resolved_ids["driver_id"] = drv_rows[0]["id"]
@@ -167,12 +171,13 @@ class EntityResolver:
             entities_found["session_type"] = session_type
 
             from app.core.session_resolver import SessionResolver
-            sess_res = SessionResolver.resolve_session(
-                grand_prix=gp_input,
-                season=year,
-                session_type=session_type,
-                load_telemetry=False
-            )
+            if planner_entities.get("session_id") or planner_entities.get("session_status") == "DATA_UNAVAILABLE":
+                sess_res = {"status": planner_entities.get("session_status") or "success",
+                            "session_id": planner_entities.get("session_id")}
+            else:
+                sess_res = SessionResolver.resolve_session(
+                    grand_prix=gp_input, season=year, session_type=session_type, load_telemetry=False
+                )
 
             if sess_res.get("status") == "success" and sess_res.get("session_id"):
                 session_id = sess_res["session_id"]
@@ -187,7 +192,7 @@ class EntityResolver:
                 resolved_ids["status"] = "entity_not_found"
 
         caller_session_id = ctx.get("session_id") or state.get("session_id")
-        if caller_session_id and not resolved_ids.get("session_id"):
+        if caller_session_id and not gp_input and not resolved_ids.get("session_id"):
             resolved_ids["session_id"] = caller_session_id
 
         from datetime import datetime, timezone
