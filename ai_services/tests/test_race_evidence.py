@@ -123,3 +123,27 @@ def test_accented_calendar_path_uses_gateway_wire_encoding(monkeypatch):
     assert (
         reply.status_code == 200 and reply.json()["session"] == "2026_são_paulo_gp_race"
     )
+
+
+def test_warm_batch_preserves_progress_when_supplier_throttles(monkeypatch):
+    from app.services import race_evidence
+    from app.services.replay_archive import ArchiveBusy
+
+    queued = [
+        {"session_id": "race", "driver": d, "lap": 2} for d in ["AAA", "BBB", "CCC"]
+    ]
+    monkeypatch.setattr(race_evidence, "query", lambda *args, **kwargs: queued)
+    attempted = []
+
+    def read(session, driver, lap, retry):
+        attempted.append(driver)
+        if driver == "BBB":
+            raise ArchiveBusy("provider backoff")
+        return {"car": [[1]], "xy": []}
+
+    monkeypatch.setattr(race_evidence, "trace", read)
+    assert race_evidence.warm(limit=3) == {
+        "checked": [["AAA", 2, True, False]],
+        "deferred": [queued[1]],
+    }
+    assert attempted == ["AAA", "BBB"]

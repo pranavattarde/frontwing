@@ -5,7 +5,7 @@ import json
 from threading import Lock
 
 from psycopg2.extras import Json
-from requests import RequestException
+from requests import RequestException, Timeout, ConnectionError, HTTPError
 
 from app.core.db import execute_query as query, transaction, write_rows
 from app.services.lap_archive import open_timing, fast_timing, load_trace
@@ -163,7 +163,11 @@ def trace(session, driver, lap, retry=False):
         row = found[0]
         if row["samples"] is not None and not (retry and row["due"]):
             return dict(**row["samples"], source=row["trace_source"])
-        if row["checked_at"] is None and row["due"] is False:
+        if row["samples"] is None and row["due"] is False:
+            if row["checked_at"] is not None:
+                raise ArchiveBusy(
+                    "The telemetry provider is busy. This lap is queued for another check."
+                )
             return {"pending": True}
         query(
             "UPDATE lap_evidence SET retry_at=now()+interval '3 minutes' WHERE " + key,
@@ -171,9 +175,19 @@ def trace(session, driver, lap, retry=False):
         )
     try:
         points = load_trace(event(session), row["timing"])
-    except Exception:
-        query("UPDATE lap_evidence SET retry_at=now() WHERE " + key, params)
-        raise
+    except (ArchiveBusy, Timeout, ConnectionError, HTTPError) as exc:
+        if isinstance(exc, HTTPError) and (
+            exc.response is None or exc.response.status_code not in (429, 502, 503, 504)
+        ):
+            raise
+        query(
+            "UPDATE lap_evidence SET retry_at=now()+interval '15 minutes',checked_at=now() WHERE "
+            + key,
+            params,
+        )
+        raise ArchiveBusy(
+            "The telemetry provider is busy. This lap is queued for another check."
+        ) from exc
     source = points.pop("source", "OpenF1" if row["timing"].get("key") else "FastF1")
     fresh_car, fresh_pos = bool(points["car"]), bool(points["xy"])
     for field in ("car", "xy"):
@@ -238,12 +252,18 @@ def warm(limit=6):
             (limit - len(todo),),
             fetch=True,
         )
+    deferred = []
     for row in todo:
-        result = trace(row["session_id"], row["driver"], row["lap"], retry=True)
+        try:
+            result = trace(row["session_id"], row["driver"], row["lap"], retry=True)
+        except ArchiveBusy:
+            # The row remains queued. Let the provider recover before taking the next lap.
+            deferred.append(dict(row))
+            break
         results.append(
             [row["driver"], row["lap"], bool(result.get("car")), bool(result.get("xy"))]
         )
-    return results
+    return {"checked": results, "deferred": deferred}
 
 
 def publication_health():

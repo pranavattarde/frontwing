@@ -399,12 +399,14 @@ def ghost_battle_telemetry_data(req: GhostBattleDataRequest):
 
 
 from app.services import race_evidence
-from app.services.replay_archive import ReplayUnavailable
+from app.services.replay_archive import ReplayUnavailable, ArchiveBusy
 
 
 def evidence_result(fn, *args):
     try:
         return fn(*args)
+    except ArchiveBusy as exc:
+        raise HTTPException(503, detail=str(exc)) from exc
     except (LookupError, ReplayUnavailable) as exc:
         raise HTTPException(404, detail=str(exc)) from exc
     except Exception as exc:
@@ -435,7 +437,7 @@ def refresh_evidence(session_id: str):
 
 @app.post("/maintenance/warm-laps")
 def warm_laps():
-    return {"checked": evidence_result(race_evidence.warm)}
+    return evidence_result(race_evidence.warm)
 
 
 @app.post("/maintenance/publication-health")

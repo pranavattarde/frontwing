@@ -56,11 +56,12 @@ jobs:
             | jq -e '(.status == "published" and (.driver_codes | length == 2)) or .status == "awaiting_classification"'
 
       - name: Recheck queued telemetry channels
+        if: github.event_name != 'workflow_dispatch' && github.event.schedule != '31 3 * * *'
         shell: bash
         run: |
           set -euo pipefail
           TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
-          curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/maintenance/warm-laps | jq -e '.checked | type=="array"'
+          curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/maintenance/warm-laps | jq -e 'select((.checked | type)=="array")'
 
   reconcile:
     name: Reconcile recent race (offset ${{ matrix.offset }})
@@ -88,7 +89,7 @@ jobs:
           session=$(post "reconcile/${{ matrix.offset }}" | jq -er '.session_id | @uri')
           post "$session/evidence/refresh" | jq -e '.status == "checked"'
           curl -fsS --max-time 60 "$api/$session/evidence" | jq -e '[.laps[] | select(.duration > 0) | .driver] | unique | length >= 2'
-          post "maintenance/warm-laps" | jq -e '.checked | type=="array"'
+          post "maintenance/warm-laps" | jq -e 'select((.checked | type)=="array")'
           if [[ "${{ matrix.offset }}" == "0" ]]; then
             health=$(post "maintenance/publication-health")
             echo "$health" | jq .
