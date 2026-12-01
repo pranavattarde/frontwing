@@ -194,7 +194,7 @@ export function StrategyEngineer() {
       setChatHistory((prev) => [...prev, newTurn]);
 
       // Update active thread context from latest response
-      if (data && data.status === "success") {
+      if (data && (data.status === "success" || data.needs_clarification)) {
         setActiveContext((prev) => ({
           ...prev,
           driver_id: data.driver_id || prev.driver_id,
@@ -347,6 +347,11 @@ export function StrategyEngineer() {
                 {/* Assistant Strategy Report / Simulation Card */}
                 {turn.response && (
                   <div className="pl-0 sm:pl-3 space-y-4">
+                    {turn.response.needs_clarification && (
+                      <p role="status" className="border border-border-subtle bg-surface-raised p-4 text-text-primary">
+                        {turn.response.message}
+                      </p>
+                    )}
                     {turn.response.query_type === "strategy_analysis" && turn.response.strategy_report && (
                       <StrategyReportCard
                         report={turn.response.strategy_report}

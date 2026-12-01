@@ -813,12 +813,16 @@ def run_strategy_planner(
     message = contract.get("clarification")
     if not message and not res_session_id:
         message = "Which Grand Prix should I analyze? I need a session with published results."
+    if not message and len(contract.get("comparison_drivers") or []) > 1:
+        names = " or ".join(contract["comparison_drivers"])
+        message = f"Whose pit strategy should I analyze at the {season} {grand_prix}: {names}?"
     if not message and not resolved_drv_id:
         message = (f"{drv_name} does not appear in the {season} {grand_prix} entry list." if drv_name else
                    f"Which driver from the {season} {grand_prix} should I analyze?")
     if message:
         return {"status": "needs_clarification", "needs_clarification": True, "query_type": "unknown",
-                "conversation_id": conversation_id, "message": message, "executive_summary": message}
+                "conversation_id": conversation_id, "message": message, "executive_summary": message,
+                "session_id": res_session_id, "grand_prix": grand_prix, "season": season}
 
     # 3. Classify Intent: strategy_whatif vs strategy_analysis
     query_type = classify_strategy_query(question)

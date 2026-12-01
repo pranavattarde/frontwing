@@ -543,7 +543,8 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     
     if semantic_contract.get("needs_clarification"):
         message = semantic_contract["clarification"]
-        return {"needs_clarification": True, "semantic_contract": semantic_contract, "final_answer": message,
+        return {"needs_clarification": True, "session_id": semantic_contract["entities"].get("session_id"),
+                "semantic_contract": semantic_contract, "final_answer": message,
                 "investigation_report": {"Executive Summary": message}, "plan": [], "tools_used": []}
 
     adaptive_plan = adaptive_plan_extract(question, session_id, driver_id, history, context=context)
@@ -2450,6 +2451,11 @@ def run_ai_race_engineer(
         context = context or q_dict.get("context")
         tags = tags or q_dict.get("tags")
         
+    context = dict(context or {})
+    if session_id:
+        context.setdefault("session_id", session_id)
+    if driver_id:
+        context.setdefault("driver_id", driver_id)
     initial_state = {
         "question": question,
         "session_id": session_id,
