@@ -1,7 +1,8 @@
 # FrontWing 🏎️
 
-> **Production-Grade Formula 1 Strategy & Telemetry Intelligence Platform**  
-> Democratizing F1 race engineering through quantitative telemetry analysis, deterministic performance scoring, counterfactual "What-If" pit stop simulations, and interactive 3D ghost car battles.
+FrontWing lets you replay Formula 1 sessions, compare measured telemetry, simulate pit-stop decisions, and investigate race strategy with an AI race engineer.
+
+**[Open FrontWing](https://frontwing.pranavattarde.in/)** · [Release notes](RELEASE_NOTES.md)
 
 ---
 
@@ -103,7 +104,7 @@ The fastest way to spin up the complete, production-ready FrontWing stack:
 
 ### 1. Clone & Configure Environment
 ```bash
-git clone https://github.com/Pranav722/frontwing.git
+git clone https://github.com/pranavattarde/frontwing.git
 cd frontwing
 ```
 
