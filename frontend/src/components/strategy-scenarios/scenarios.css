@@ -1,0 +1,251 @@
+.sim-lab {
+  scroll-margin-top: 7rem;
+  --ev-accent: var(--red);
+  --ev-ink: var(--ink);
+  --ev-paper: var(--paper);
+  --ev-rule: var(--rule);
+  color: var(--ink);
+  border-top: 2px solid var(--ink);
+  margin-block: clamp(1rem, 2vw, 2rem);
+  padding-top: 1.5rem;
+  font: 400 0.96rem/1.5 var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+.sim-row,
+.sim-shortcuts,
+.sim-range,
+.sim-stat,
+.sim-input span {
+  display: flex;
+  align-items: center;
+  gap: 0.72rem;
+}
+.sim-row,
+.sim-input span {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.sim-row .desk-heading {
+  margin-bottom: 0.45rem;
+}
+.sim-lab .sim-intro {
+  max-width: 76ch;
+  margin: 0 0 1.25rem;
+  color: var(--muted);
+}
+.sim-workspace {
+  display: grid;
+  gap: clamp(1.25rem, 3.5vw, 3.5rem);
+  grid-template-columns: minmax(0, 0.92fr) minmax(0, 1fr);
+  border-top: 1px solid var(--rule);
+  padding-block: 1.25rem;
+}
+.sim-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.85rem 1.2rem;
+}
+.sim-input {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.88rem;
+  font-weight: 650;
+  gap: 0.25rem;
+}
+.sim-input select {
+  width: 100%;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.6rem;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--keyline);
+  font: 600 0.9rem/1.25 var(--font-body);
+  cursor: pointer;
+}
+.sim-lab input[type="range"] {
+  min-width: 0;
+  width: 100%;
+  min-height: 34px;
+  accent-color: var(--red);
+  cursor: pointer;
+}
+.sim-lab output {
+  color: var(--ink);
+  font-weight: 750;
+}
+.sim-lab button {
+  cursor: pointer;
+}
+.sim-shortcuts {
+  flex-wrap: wrap;
+  gap: 0.25rem 0.6rem;
+  border-bottom: 1px solid var(--rule);
+  padding-block: 0.65rem;
+  margin-bottom: 1.1rem;
+}
+.sim-shortcuts button {
+  font-size: 0.82rem;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.23em;
+  min-height: 38px;
+  padding: 0.25rem 0;
+}
+.sim-shortcuts button:disabled {
+  background: transparent;
+  text-decoration: none;
+}
+.sim-settings > .sim-input {
+  margin-top: 1rem;
+}
+.sim-plan {
+  display: grid;
+  grid-template-columns: 4.2rem 1fr minmax(7.5rem, auto);
+  gap: 1rem;
+  align-items: center;
+  min-height: 2.1rem;
+  font: 600 0.8rem/1.4 var(--font-mono);
+}
+.sim-plan b {
+  font-size: 0.75rem;
+  text-align: right;
+}
+.sim-plan div {
+  display: flex;
+  gap: 2px;
+}
+.sim-plan i {
+  height: 0.65rem;
+  display: block;
+  background: var(--compound);
+  transform: skew(-20deg);
+}
+.sim-stat {
+  border-top: 1px solid var(--rule);
+  padding: 1rem 0 0.4rem;
+  margin-top: 0.8rem;
+}
+.sim-stat strong {
+  font: 800 clamp(2.8rem, 5.8vw, 6rem) / 1 var(--font-display);
+  letter-spacing: -0.03em;
+  flex: none;
+}
+.sim-stat span {
+  font-weight: 650;
+  max-width: 35ch;
+}
+.sim-projection p,
+.sim-stat span {
+  font-size: 0.9rem;
+}
+.sim-timeline {
+  margin-top: 1.1rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 0.85rem;
+}
+.sim-chart {
+  margin-top: 0.7rem;
+  padding: 0.5rem 0.65rem;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+}
+.sim-chart svg {
+  display: block;
+  cursor: crosshair;
+}
+.sim-range {
+  font: 600 0.76rem/1.4 var(--font-mono);
+}
+.sim-help,
+.sim-projection .sim-help {
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.sim-projection .sim-help {
+  margin-top: 0.25rem;
+}
+.sim-method {
+  border-block: 1px solid var(--rule);
+}
+.sim-method summary {
+  cursor: pointer;
+  font-weight: 750;
+  padding-block: 1rem;
+}
+.sim-method p {
+  max-width: 85ch;
+  color: var(--muted);
+  margin-bottom: 1rem;
+}
+.sim-method table {
+  width: min(100%, 41rem);
+  text-align: right;
+  margin-bottom: 1rem;
+  font-size: 0.85rem;
+}
+.sim-method :is(th, td) {
+  padding: 0.4rem 0.55rem;
+  border-bottom: 1px solid var(--rule);
+}
+.sim-method th:first-child {
+  text-align: left;
+}
+.sim-lab .sim-history {
+  font-size: 0.9rem;
+  max-width: 85ch;
+  margin-top: 1rem;
+}
+.sim-history b {
+  display: block;
+  margin-bottom: 0.25rem;
+}
+@media (max-width: 850px) {
+  .sim-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .sim-row .desk-secondary {
+    margin-bottom: 1rem;
+  }
+  .sim-shortcuts {
+    padding-block: 0.45rem;
+  }
+}
+@media (max-width: 520px) {
+  .sim-stat {
+    align-items: start;
+    flex-direction: column;
+  }
+  .sim-plan {
+    font-size: 0.75rem;
+    gap: 0.4rem;
+    grid-template-columns: 3.7rem 1fr auto;
+  }
+  .sim-plan b {
+    font-size: 0.68rem;
+  }
+  .sim-pair {
+    gap: 0.75rem;
+  }
+  .sim-input span {
+    flex-direction: column;
+    align-items: start;
+    gap: 0.12rem;
+  }
+  .sim-input select {
+    font-size: 0.78rem;
+    padding-inline: 0.3rem;
+  }
+  .sim-method table {
+    table-layout: fixed;
+    font-size: 0.76rem;
+  }
+  .sim-method :is(th, td) {
+    padding-inline: 0.2rem;
+  }
+  .sim-method th:first-child {
+    width: 33%;
+  }
+}
