@@ -23,6 +23,7 @@ import { PageMetadata } from "./components/PageMetadata";
 
 // The 3D engine is fetched only when the user opens Ghost Battle.
 const GhostBattle3D = lazy(() => import("./pages/GhostBattle3D"));
+const RacePlayer = lazy(() => import("./components/race-clock/RacePlayer"));
 const loadingBattle = (
   <div className="p-12 font-mono text-xs text-text-muted" role="status">
     Opening Ghost Battle…
@@ -102,6 +103,10 @@ export default function App() {
                 <Route
                   path="/strategy-engineer"
                   element={<StrategyEngineer />}
+                />
+                <Route
+                  path="/ghost-battle/:raceId/race"
+                  element={<Suspense fallback={loadingBattle}><RacePlayer /></Suspense>}
                 />
                 <Route
                   path="/ghost-battle/:raceId/laps"

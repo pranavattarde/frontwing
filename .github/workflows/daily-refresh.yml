@@ -95,6 +95,21 @@ jobs:
             echo "$health" | jq .
             echo "$health" | jq -e '.status == "complete"'
           fi
+      - name: Verify the opening race recording after timing corrections
+        shell: bash
+        run: |
+          set -euo pipefail
+          api=https://frontwing-backend.onrender.com/api/sessions
+          session=$(curl -fsS --max-time 45 "$api/latest/briefing" | jq -er '.id | @uri')
+          for step in replay replay/0; do
+            for attempt in {1..12}; do
+              curl -fsS --compressed --max-time 75 --retry 1 "$api/$session/$step" -o "$RUNNER_TEMP/recording.json"
+              if ! jq -e '.pending' "$RUNNER_TEMP/recording.json" >/dev/null; then break; fi
+              sleep 5
+            done
+            jq -e '(.duration_s > 0 and (.centerline | length) > 30) or ([.drivers[]? | select((.xy|length) > 1)]|length) >= 2' "$RUNNER_TEMP/recording.json"
+          done
+        if: matrix.offset == 0
       - name: Flag incomplete publication
         if: failure()
         run: echo "::error::A recent completed race still lacks confirmed classification or timing. Inspect the reconciliation step for the affected round."

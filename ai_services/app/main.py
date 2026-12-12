@@ -15,7 +15,7 @@ if hasattr(sys.stderr, "reconfigure"):
         pass
 
 from datetime import datetime, timezone
-from fastapi import FastAPI, HTTPException, Depends
+from fastapi import FastAPI, HTTPException, Depends, Request, Response
 from app.core.service_auth import require_gateway
 from pydantic import BaseModel
 from typing import Dict, Any, Optional, List
@@ -422,6 +422,31 @@ def race_catalog(session_id: str):
 @app.get("/race-evidence/{session_id}/laps/{driver}/{lap}")
 def recorded_lap(session_id: str, driver: str, lap: int):
     return evidence_result(race_evidence.trace, session_id, driver, lap)
+
+
+def _playback_response(request, session_id, index=None):
+    import gzip
+    from app.services.race_playback import replay
+
+    result = evidence_result(replay, session_id, index)
+    if result is None:
+        return {"pending": True, "retry_after": 3}
+    headers = {"Vary": "Accept-Encoding"}
+    if "gzip" in request.headers.get("accept-encoding", "").lower().split(", "):
+        headers["Content-Encoding"] = "gzip"
+    else:
+        result = gzip.decompress(result)
+    return Response(content=result, headers=headers, media_type="application/json")
+
+
+@app.get("/race-evidence/{session_id}/replay")
+def replay_manifest(request: Request, session_id: str):
+    return _playback_response(request, session_id)
+
+
+@app.get("/race-evidence/{session_id}/replay/{index}")
+def replay_window(request: Request, session_id: str, index: int):
+    return _playback_response(request, session_id, index)
 
 
 @app.get("/race-evidence/{session_id}/forecast/{driver}/{lap}")

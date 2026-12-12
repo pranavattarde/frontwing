@@ -81,7 +81,8 @@ class ReplayArchive:
             frame.sort_values("date", inplace=True)
         merged = pd.merge_asof(positions, cars, on="date", direction="nearest", tolerance=pd.Timedelta(seconds=0.6))
         merged = merged.rename(columns={"x": "X", "y": "Y", "z": "Z", "speed": "Speed",
-                                        "throttle": "Throttle", "n_gear": "nGear", "brake": "Brake"})
+                                        "throttle": "Throttle", "n_gear": "nGear", "brake": "Brake",
+                                        "rpm": "RPM", "drs": "DRS"})
         merged["Time"] = merged["date"] - start
         return lap["lap_number"], duration, [lap.get("duration_sector_" + str(i)) for i in (1, 2, 3)], merged
 
@@ -108,7 +109,7 @@ def measured_points(frame, duration):
     for _, row in frame.iloc[indexes].iterrows():
         point = {"t": round(row.Time.total_seconds(), 3), "raw_x": float(row.X), "raw_y": float(row.Y),
                  "raw_z": float(row.Z), "s": float(row.Speed), "d": round(float(row.distance), 1)}
-        for source, key in (("Throttle", "th"), ("Brake", "br"), ("nGear", "g")):
+        for source, key in (("Throttle", "th"), ("Brake", "br"), ("nGear", "g"), ("RPM", "rpm"), ("DRS", "drs")):
             val = row.get(source)
             if pd.notna(val) and math.isfinite(float(val)):
                 point[key] = int(bool(val)) if key == "br" else int(val)

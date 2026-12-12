@@ -39,6 +39,10 @@ function timingDocument(suffix, ttl) {
   };
 }
 router.get('/:id/evidence', timingDocument(() => '', 45));
+router.get('/:id/replay', timingDocument(() => '/replay', 60));
+router.get('/:id/replay/:chunk', (req, res, next) =>
+  /^(?:0|[1-9]\d{0,2})$/.test(req.params.chunk) ? next() : res.sendStatus(400),
+timingDocument(p => '/replay/' + p.chunk, 60));
 router.get('/:id/laps/:driver/:lap', ghostBattleLimiter, forward(p => '/race-evidence/' + encodeURIComponent(p.id) + '/laps/' + p.driver + '/' + p.lap));
 router.get('/:id/forecast/:identity/:lap', (req,res,next) => /^[A-Za-z0-9_-]{1,50}$/.test(req.params.identity) ? next() : res.sendStatus(400),
   forward(p => '/race-evidence/' + encodeURIComponent(p.id) + '/forecast/' + p.identity + '/' + p.lap));

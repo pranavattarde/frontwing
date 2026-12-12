@@ -1,0 +1,384 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
+import { SessionWorkspace } from "../SessionWorkspace";
+import { ShareLink, LoadStatus } from "../RaceEvidence";
+import { fetchGhostBattleRoster } from "@/lib/api";
+import { useRaceData } from "@/lib/raceEvidence";
+import { CircuitCanvas3D } from "../ghost-battle/CircuitCanvas3D";
+import { lapClock } from "../ghost-battle/RaceReplayDesk";
+import { sampleAtTime } from "../ghost-battle/replayMath";
+import { raceIndex, lapAt, raceUrl, timingAt } from "./raceTime";
+import { readRecording, useRaceStream } from "./useRaceStream";
+import "./race-clock.css";
+
+const clockLabel = (n) => (Number.isFinite(n) ? lapClock(n) : "—");
+const show = (n, suffix = "") =>
+  Number.isFinite(n) ? Math.round(n) + suffix : "—";
+const initialCode = (drivers, preferred) =>
+  drivers.some((d) => d.code === preferred) ? preferred : drivers[0]?.code;
+
+function Tower({ index, drivers, t, focus, setFocus, playing }) {
+  const feed = new Map(drivers.map((d) => [d.code, d]));
+  const rows = timingAt(index, t);
+  const car = feed.get(focus);
+  const lap = lapAt(index, focus, t);
+  const r = sampleAtTime(car?.car_samples, t);
+  const telemetry = [
+    ["Speed", show(r?.s, " km/h")],
+    ["Throttle", show(r?.th, "%")],
+    ["Brake", r?.br == null ? "—" : r.br ? "On" : "Off"],
+    ["Gear", show(r?.g)],
+    ["RPM", show(r?.rpm)],
+    ["Accel.", r?.accel == null ? "—" : r.accel.toFixed(1) + " m/s²"],
+  ];
+  const last = rows.find((row) => row.code === focus)?.line;
+  return (
+    <aside className="clock-tower" aria-label="Race order and telemetry">
+      <div className="clock-tower-head">
+        <p className="desk-rubric">
+          {focus || "Field"} / {lap ? "Lap " + lap.lap : "Between recordings"}
+        </p>
+        <strong>{car?.name || "Timing only"}</strong>
+      </div>
+      <dl>
+        {telemetry.map(([s, v]) => (
+          <div key={s}>
+            <dt>{s}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      <div className="clock-splits">
+        {last
+          ? "Last lap " + last.lap + " · " + clockLabel(last.duration)
+          : "No completed lap yet"}
+        <div>
+          {[0, 1, 2].map((i) => (
+            <span key={i}>
+              S{i + 1} {last?.sectors?.[i]?.toFixed(3) ?? "—"}
+            </span>
+          ))}
+        </div>
+      </div>
+      <div
+        className="clock-scroll"
+        tabIndex={0}
+        aria-label="Field at last crossing"
+      >
+        <table>
+          <caption>Last crossing order · grid before first crossing</caption>
+          <thead>
+            <tr>
+              {["Pos", "Car", "Lap", "Gap*", "Tyre", "km/h", "Gear"].map(
+                (h) => (
+                  <th key={h}>{h}</th>
+                ),
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map(({ code, line, lap: lapNow, gap, grid }, i) => {
+              const d = feed.get(code),
+                v = sampleAtTime(d?.car_samples, t);
+              return (
+                <tr key={code} aria-current={focus === code}>
+                  <td>{line ? i + 1 : grid || "—"}</td>
+                  <th>
+                    <button
+                      disabled={!d}
+                      type="button"
+                      onClick={() => setFocus(code)}
+                    >
+                      {code}
+                    </button>
+                  </th>
+                  <td>{lapNow?.lap ?? "—"}</td>
+                  <td>
+                    {gap == null
+                      ? "—"
+                      : gap === 0
+                        ? "Leader"
+                        : "+" + gap.toFixed(3)}
+                  </td>
+                  <td title={lapNow?.compound}>
+                    {lapNow?.compound?.slice(0, 1) || "—"} {lapNow?.age ?? ""}
+                    {lapNow?.in ? " PIT" : ""}
+                  </td>
+                  <td>{show(v?.s)}</td>
+                  <td>{show(v?.g)}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <small>
+        * Gap to the first driver across the same lap line.{" "}
+        {playing
+          ? "Select a car to follow it."
+          : "Missing signals are shown as dashes."}
+      </small>
+    </aside>
+  );
+}
+
+function RaceClock({ session, index }) {
+  const [query] = useSearchParams();
+  const { manifest, jumps } = index;
+  const end = manifest.duration_s;
+  const limit = (t) => Math.min(Math.max(0, t), end);
+  const [focus, setFocus] = useState(query.get("driver"));
+  const [camera, setCamera] = useState(query.get("view") || "follow");
+  const [current, setCurrent] = useState(() => {
+    const requested = Number(query.get("lap"));
+    const lap =
+      index.byDriver.get(focus)?.find((l) => l.lap === requested) ||
+      jumps.find((l) => l.lap === requested);
+    return limit(lap?.start ?? (Number(query.get("t")) || 0));
+  });
+  const [speed, setSpeed] = useState(1);
+  const [play, setPlay] = useState(false);
+  const clock = useRef(current);
+  const stream = useRaceStream(index, current, play);
+  const playing = play && stream.ready;
+  const data = stream.data,
+    drivers = stream.drivers;
+  const selected = initialCode(drivers, focus || index.jumps[0]?.driver);
+  const record = useRaceData(encodeURIComponent(session.id) + "/evidence");
+  const currentLap =
+    jumps.findLast((l) => l.start <= current)?.lap ?? jumps[0].lap;
+  function seek(t, stop = true) {
+    if (stop) setPlay(false);
+    clock.current = limit(t);
+    setCurrent(clock.current);
+  }
+  useEffect(() => {
+    if (!playing) return;
+    let raf,
+      prev = 0,
+      published = 0;
+    function tick(now) {
+      const target = Math.min(
+        end,
+        clock.current + (prev ? (now - prev) * 0.001 * speed : 0),
+      );
+      clock.current = target;
+      prev = now;
+      if (now - published > 75 || target >= end || target >= data.end) {
+        setCurrent(target);
+        published = now;
+      }
+      if (target >= end) {
+        setPlay(false);
+        return;
+      }
+      if (target < data.end) raf = requestAnimationFrame(tick);
+    }
+    const pause = () => {
+      setPlay(false);
+      setCurrent(clock.current);
+    };
+    const visibility = () => {
+      if (document.hidden) pause();
+    };
+    const motion = (e) => {
+      if (e.detail?.paused) pause();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("frontwing-motion-changed", motion);
+    raf = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(raf);
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("frontwing-motion-changed", motion);
+    };
+  }, [playing, speed, data, end]);
+  return (
+    <section className="race-replay race-clock" aria-label="Race Time Machine">
+      <header className="clock-header">
+        <div>
+          <p className="desk-rubric">Race Time Machine</p>
+          <h2>Race replay</h2>
+        </div>
+        <label>
+          Jump to lap
+          <select
+            aria-label="Jump to lap"
+            value={currentLap}
+            onChange={(e) =>
+              seek(jumps.find((l) => l.lap === Number(e.target.value)).start)
+            }
+          >
+            {jumps.map((l) => (
+              <option key={l.lap} value={l.lap}>
+                {l.lap} / {jumps.at(-1).lap}
+              </option>
+            ))}
+          </select>
+        </label>
+        <ShareLink
+          href={raceUrl(session.id, current, selected || focus || "", camera)}
+        >
+          Copy replay link
+        </ShareLink>
+      </header>
+      <div className="replay-desk">
+        <div className="replay-driving-view">
+          {drivers.length ? (
+            <CircuitCanvas3D
+              circuit={index.circuit}
+              drivers={drivers}
+              focusCode={selected}
+              currentTime={current}
+              clockRef={clock}
+              isPlaying={playing}
+              onFocusChange={setFocus}
+              cameraMode={camera}
+              onCameraChange={setCamera}
+            />
+          ) : (
+            <div className="clock-loading" role="status">
+              {stream.error ? (
+                <>
+                  <p>{stream.error}</p>
+                  <button onClick={stream.retry}>Retry</button>
+                </>
+              ) : stream.ready ? (
+                "No measured positions here. Choose another lap."
+              ) : (
+                "Loading recorded positions at " + lapClock(current) + "…"
+              )}
+            </div>
+          )}
+          <div className="replay-transport">
+            <div className="replay-transport-head">
+              <b>Lap {currentLap}</b>
+              <output aria-label="Race clock">{lapClock(current)}</output>
+              <span>/ {lapClock(end)}</span>
+            </div>
+            <input
+              type="range"
+              aria-label="Race timeline"
+              min={0}
+              max={end}
+              step=".001"
+              value={current}
+              onChange={(e) => seek(+e.target.value)}
+            />
+            <div className="replay-keys">
+              <button
+                className="replay-play"
+                disabled={!stream.ready && !play}
+                onClick={() => {
+                  if (current >= end) seek(0, false);
+                  if (play) setCurrent(clock.current);
+                  setPlay(!play);
+                }}
+              >
+                {play ? "Pause" : "Play"}
+              </button>
+              <button onClick={() => seek(current - 10)}>−10 s</button>
+              <button onClick={() => seek(current + 10)}>+10 s</button>
+              <label>
+                Speed
+                <select
+                  value={speed}
+                  onChange={(e) => setSpeed(+e.target.value)}
+                >
+                  {[0.25, 0.5, 1, 2, 4, 8, 16].map((v) => (
+                    <option key={v} value={v}>
+                      {v}×
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </div>
+        </div>
+        <Tower
+          {...{ index, drivers, playing, setFocus }}
+          t={current}
+          focus={selected}
+        />
+      </div>
+      {record.value?.moments?.length > 0 && (
+        <nav className="clock-events" aria-label="Replay key moments">
+          <strong>Race changes</strong>
+          {record.value.moments.map((m) => {
+            const line = index.byDriver
+              .get(m.a)
+              ?.find((l) => l.lap === m.first);
+            return line ? (
+              <button
+                key={m.id}
+                onClick={() => {
+                  setFocus(m.a);
+                  seek(line.start);
+                }}
+              >
+                L{m.first}–{m.last} · {m.a} / {m.b}
+              </button>
+            ) : null;
+          })}
+        </nav>
+      )}
+      <p className="replay-source">
+        {data?.source || manifest.source} · {drivers.length} position traces in
+        this window. The clock starts at the earliest recorded lap. Cars
+        disappear during signal gaps. Trackside structures are illustrative.
+        {data?.unavailable_drivers?.length > 0 &&
+          " Missing positions for " +
+            data.unavailable_drivers.join(", ") +
+            ". "}
+      </p>
+    </section>
+  );
+}
+
+function Recording({ session }) {
+  const [state, setState] = useState({});
+  const [attempt, start] = useState(0);
+  useEffect(() => {
+    const req = new AbortController();
+    setState({});
+    Promise.all([
+      readRecording(session.id, req.signal),
+      fetchGhostBattleRoster(session.id, req.signal).catch(() => null),
+    ])
+      .then(([manifest, roster]) => {
+        if (!req.signal.aborted)
+          setState({ index: raceIndex(manifest, session, roster?.drivers) });
+      })
+      .catch((error) => {
+        if (!req.signal.aborted) setState({ error: error.message });
+      });
+    return () => req.abort();
+  }, [session.id, session.revision, attempt]);
+  return (
+    <>
+      <nav className="comparison-links" aria-label="Ghost Battle views">
+        <Link to={"/ghost-battle/" + session.id}>Fastest laps</Link>
+        <span aria-current="page">Race replay</span>
+        <Link to={"/ghost-battle/" + session.id + "/laps"}>
+          Compare recorded laps
+        </Link>
+        <Link to={"/race/" + session.id}>Race briefing</Link>
+      </nav>
+      {state.index ? (
+        <RaceClock session={session} index={state.index} />
+      ) : (
+        <LoadStatus record={{ ...state, retry: () => start((x) => x + 1) }}>
+          Preparing the race clock and checking measured positions…
+        </LoadStatus>
+      )}
+    </>
+  );
+}
+
+export default function RacePlayer() {
+  return (
+    <SessionWorkspace title="Race replay">
+      {(session) => <Recording session={session} />}
+    </SessionWorkspace>
+  );
+}

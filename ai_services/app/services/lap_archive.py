@@ -8,6 +8,8 @@ from requests import HTTPError
 from fastf1.exceptions import DataNotLoadedError
 from pathlib import Path
 import tempfile
+import time
+from threading import Lock
 
 import fastf1
 import numpy as np
@@ -142,13 +144,13 @@ def fast_timing(event):
     return records
 
 
-def valid_channel(frame, duration, fields):
+def valid_channel(frame, duration, fields, optional=()):
     if frame.empty or not set(["t", *fields]).issubset(frame.columns):
         return pd.DataFrame()
     frame = (
-        frame[["t", *fields]]
+        frame[["t", *fields, *(k for k in optional if k in frame)]]
         .replace([np.inf, -np.inf], np.nan)
-        .dropna()
+        .dropna(subset=["t", *fields])
         .sort_values("t")
         .drop_duplicates("t")
     )
@@ -164,7 +166,8 @@ def valid_channel(frame, duration, fields):
 
 
 def samples(cars, positions, duration):
-    cars = valid_channel(cars, duration, ["speed", "throttle", "brake"])
+    engine = ("n_gear", "rpm", "drs")
+    cars = valid_channel(cars, duration, ["speed", "throttle", "brake"], engine)
     positions = valid_channel(positions, duration, ["x", "y"])
     has_position = (
         not positions.empty
@@ -173,7 +176,7 @@ def samples(cars, positions, duration):
         )
         > 0
     )
-    result = {"car": [], "xy": []}
+    result = {"car": [], "xy": [], "powertrain": []}
     if has_position:
         reduced = positions.iloc[
             np.linspace(0, len(positions) - 1, min(360, len(positions)), dtype=int)
@@ -196,6 +199,11 @@ def samples(cars, positions, duration):
                 .round(3)
                 .values.tolist()
             )
+            if any(k in subset and subset[k].notna().any() for k in engine):
+                result["powertrain"] = [
+                    [round(t, 3), *(scalar(v) for v in channels)]
+                    for t, *channels in subset.reindex(columns=["t", *engine]).itertuples(index=False, name=None)
+                ]
     return result
 
 
@@ -241,9 +249,18 @@ def load_trace(event, lap):
     return dict(**fast_trace(event, lap), source="FastF1")
 
 
+_session_lock = Lock()
+
+
 @lru_cache(maxsize=1)
-def telemetry_session(year, number):
+def _telemetry_session(year, number, refresh_slot):
     return f1_session({"year": year, "round": number}, True)
+
+
+def telemetry_session(year, number):
+    # Serialize expensive misses and let late channels replace incomplete loads.
+    with _session_lock:
+        return _telemetry_session(year, number, int(time.monotonic() // 1800))
 
 
 def fast_trace(event, lap):
@@ -271,6 +288,9 @@ def fast_trace(event, lap):
                 "Speed": "speed",
                 "Throttle": "throttle",
                 "Brake": "brake",
+                "nGear": "n_gear",
+                "RPM": "rpm",
+                "DRS": "drs",
             }
         )
 

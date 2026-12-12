@@ -161,7 +161,11 @@ def trace(session, driver, lap, retry=False):
         if not found:
             raise LookupError("This lap is absent from the timing index.")
         row = found[0]
-        if row["samples"] is not None and not (retry and row["due"]):
+        # Upgrade older cached comparisons lazily. A concurrent viewer or
+        # unavailable supplier still gets the last verified lap immediately.
+        old = row["samples"]
+        upgrade = old and bool(old["car"]) and "powertrain" not in old and row["due"] is None
+        if old is not None and not upgrade and not (retry and row["due"]):
             return dict(**row["samples"], source=row["trace_source"])
         if row["samples"] is None and row["due"] is False:
             if row["checked_at"] is not None:
@@ -185,14 +189,19 @@ def trace(session, driver, lap, retry=False):
             + key,
             params,
         )
+        if old:
+            return dict(**old, source=row["trace_source"])
         raise ArchiveBusy(
             "The telemetry provider is busy. This lap is queued for another check."
         ) from exc
     source = points.pop("source", "OpenF1" if row["timing"].get("key") else "FastF1")
+    if old and source != row["trace_source"] and ((old["car"] and not points["car"]) or (old["xy"] and not points["xy"])):
+        return dict(**old, source=row["trace_source"])
     fresh_car, fresh_pos = bool(points["car"]), bool(points["xy"])
-    for field in ("car", "xy"):
-        if not points[field] and row["samples"] and row["trace_source"] == source:
-            points[field] = row["samples"][field]
+    points.setdefault("powertrain", [])
+    for field in ("car", "xy", "powertrain"):
+        if not points[field] and old and row["trace_source"] == source:
+            points[field] = old.get(field, [])
     car, pos = bool(points["car"]), bool(points["xy"])
     updated = query(
         """UPDATE lap_evidence SET samples=%s,car=%s,position=%s,trace_source=%s,checked_at=now(),

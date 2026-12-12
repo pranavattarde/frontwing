@@ -38,7 +38,7 @@ function replayCache(redis, { budget = 12 * 1024 * 1024, now = Date.now } = {}) 
     const { status, body } = await fetchData();
     if (status !== 200 || !body || body.pending || body.error) return { status, body };
     const data = await compress(Buffer.from(JSON.stringify(body)), { level: 4 });
-    if (!body.unavailable_drivers?.length && body.position !== false) {
+    if (!body.incomplete && !body.unavailable_drivers?.length && body.position !== false) {
       remember(key, data, seconds);
       if (redis?.isReady) {
         try { await redis.setEx(key, seconds, data.toString('base64')); }

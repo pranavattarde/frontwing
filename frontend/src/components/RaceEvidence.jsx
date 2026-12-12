@@ -82,6 +82,9 @@ export function RaceMoments({ session }) {
           <p className="ev-kicker">Race briefing</p>
           <h2 id="turning-points">Where the race changed</h2>
         </div>
+        <Link className="ev-link" to={"/ghost-battle/" + session.id + "/race"}>
+          Full race replay
+        </Link>
         <Link className="ev-link" to={"/ghost-battle/" + session.id + "/laps"}>
           Explore recorded laps
         </Link>
@@ -166,6 +169,9 @@ export function RaceMoments({ session }) {
                 </table>
               </details>
               <div className="ev-actions">
+                <Link className="ev-link" to={"/ghost-battle/" + session.id + "/race?lap=" + selected.first + "&driver=" + selected.a}>
+                  Watch from lap {selected.first}
+                </Link>
                 <Link
                   className="ev-action"
                   to={comparisonPath(

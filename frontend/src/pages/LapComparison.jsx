@@ -418,6 +418,7 @@ function Comparison({ session }) {
     <div className="ev-workbench">
       <nav className="comparison-links" aria-label="Ghost Battle views">
         <Link to={"/ghost-battle/" + session.id}>3D replay</Link>
+        <Link to={"/ghost-battle/" + session.id + "/race"}>Full race replay</Link>
         <span aria-current="page">Compare recorded laps</span>
         <Link to={"/race/" + session.id}>Race briefing</Link>
       </nav>

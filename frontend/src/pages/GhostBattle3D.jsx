@@ -306,6 +306,7 @@ export function GhostBattle3D() {
       </header>
       <nav className="battle-modes" aria-label="Ghost Battle views">
         <span aria-current="page">3D replay</span>
+        {selectedSessionId && <Link to={"/ghost-battle/" + encodeURIComponent(selectedSessionId) + "/race"}>Full race replay</Link>}
         {lapPath && <Link to={lapPath}>Compare recorded laps</Link>}
         {selectedSessionId && (
           <Link to={"/race/" + selectedSessionId}>Race briefing</Link>
