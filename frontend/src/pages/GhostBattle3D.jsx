@@ -86,39 +86,39 @@ export function GhostBattle3D() {
   }, []);
 
   useEffect(() => {
-    let active = true;
-    fetchGhostBattleYears()
+    const controller = new AbortController();
+    fetchGhostBattleYears(controller.signal)
       .then((data) => {
-        if (active) setYears(data.years);
+        if (!controller.signal.aborted) setYears(data.years);
       })
       .catch(() => {
-        if (active)
+        if (!controller.signal.aborted)
           setBattleError("The season calendar could not be refreshed.");
       })
       .finally(() => {
-        if (active) setIsLoadingYears(false);
+        if (!controller.signal.aborted) setIsLoadingYears(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [authRevision, refreshTick]);
 
   useEffect(() => {
     if (!selectedYear) return;
-    let active = true;
+    const controller = new AbortController();
     setIsLoadingGPs(true);
-    fetchGhostBattleGPs(selectedYear)
+    fetchGhostBattleGPs(selectedYear, controller.signal)
       .then((data) => {
-        if (active) setCalendar({ year: selectedYear, gps: data.gps });
+        if (!controller.signal.aborted) setCalendar({ year: selectedYear, gps: data.gps });
       })
       .catch(() => {
-        if (active) setBattleError("The race calendar could not be refreshed.");
+        if (!controller.signal.aborted) setBattleError("The race calendar could not be refreshed.");
       })
       .finally(() => {
-        if (active) setIsLoadingGPs(false);
+        if (!controller.signal.aborted) setIsLoadingGPs(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [selectedYear, refreshTick, authRevision]);
 
@@ -134,11 +134,11 @@ export function GhostBattle3D() {
 
   useEffect(() => {
     if (!selectedSessionId) return;
-    let active = true;
+    const controller = new AbortController();
     setIsLoadingRoster(true);
-    fetchGhostBattleRoster(selectedSessionId)
+    fetchGhostBattleRoster(selectedSessionId, controller.signal)
       .then((data) => {
-        if (!active) return;
+        if (controller.signal.aborted) return;
         setRoster(data);
         const eligible = new Set(data.drivers.map((d) => d.code));
         const context = [selectedSessionId, queryDrivers, authRevision].join(
@@ -158,14 +158,14 @@ export function GhostBattle3D() {
         });
       })
       .catch(() => {
-        if (active)
+        if (!controller.signal.aborted)
           setBattleError("The race entry list could not be refreshed.");
       })
       .finally(() => {
-        if (active) setIsLoadingRoster(false);
+        if (!controller.signal.aborted) setIsLoadingRoster(false);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
   }, [selectedSessionId, queryDrivers, refreshTick, authRevision]);
 

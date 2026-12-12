@@ -416,58 +416,41 @@ export async function fetchEditorialCurrent() {
   }
 }
 
-export async function fetchGhostBattleYears() {
-  const backendUrl = getBackendUrl();
+// The timing worker may still be warming up when the first calendar read arrives.
+// Retry only public, idempotent catalogue reads and honour cancellation on navigation.
+async function readBattleCatalogue(path, signal) {
+  const url = getBackendUrl() + "/ghost-battle/" + path;
+  const options = { headers: getAuthHeaders(), signal };
+  const read = () => sessionFetch(url, options);
+  let response;
   try {
-    const response = await sessionFetch(`${backendUrl}/ghost-battle/available-years`, {
-      headers: getAuthHeaders()
-    });
-    if (response.status === 401) {
-      handleAuthUnauthorized();
-      throw new Error("Authentication required to access Ghost Battle.");
-    }
-    if (!response.ok) throw new Error("Failed to fetch available years");
-    return await response.json();
-  } catch (err) {
-    console.error("[API Client] fetchGhostBattleYears failed:", err);
-    throw err;
+    response = await read();
+  } catch (error) {
+    if (signal?.aborted || !(error instanceof TypeError)) throw error;
   }
+  if (!response || [500, 502, 503, 504].includes(response.status)) {
+    await new Promise(resolve => setTimeout(resolve, 900));
+    signal?.throwIfAborted();
+    response = await read();
+  }
+  if (response.status === 401) {
+    handleAuthUnauthorized();
+    throw new Error("Authentication required to access Ghost Battle.");
+  }
+  if (!response.ok) throw new Error("The timing catalogue is temporarily unavailable.");
+  return response.json();
 }
 
-export async function fetchGhostBattleGPs(year) {
-  const backendUrl = getBackendUrl();
-  try {
-    const response = await sessionFetch(`${backendUrl}/ghost-battle/available-gps?year=${encodeURIComponent(year)}`, {
-      headers: getAuthHeaders()
-    });
-    if (response.status === 401) {
-      handleAuthUnauthorized();
-      throw new Error("Authentication required to access Ghost Battle.");
-    }
-    if (!response.ok) throw new Error(`Failed to fetch completed GPs for year ${year}`);
-    return await response.json();
-  } catch (err) {
-    console.error("[API Client] fetchGhostBattleGPs failed:", err);
-    throw err;
-  }
+export function fetchGhostBattleYears(signal) {
+  return readBattleCatalogue("available-years", signal);
 }
 
-export async function fetchGhostBattleRoster(sessionId) {
-  const backendUrl = getBackendUrl();
-  try {
-    const response = await sessionFetch(`${backendUrl}/ghost-battle/drivers-teams?session_id=${encodeURIComponent(sessionId)}`, {
-      headers: getAuthHeaders()
-    });
-    if (response.status === 401) {
-      handleAuthUnauthorized();
-      throw new Error("Authentication required to access Ghost Battle.");
-    }
-    if (!response.ok) throw new Error(`Failed to fetch driver roster for session ${sessionId}`);
-    return await response.json();
-  } catch (err) {
-    console.error("[API Client] fetchGhostBattleRoster failed:", err);
-    throw err;
-  }
+export function fetchGhostBattleGPs(year, signal) {
+  return readBattleCatalogue("available-gps?year=" + encodeURIComponent(year), signal);
+}
+
+export function fetchGhostBattleRoster(sessionId, signal) {
+  return readBattleCatalogue("drivers-teams?session_id=" + encodeURIComponent(sessionId), signal);
 }
 
 export async function fetchGhostBattleData(sessionId, driverIds) {
