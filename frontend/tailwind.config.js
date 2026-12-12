@@ -77,8 +77,8 @@ export default {
         'tire-wet': 'var(--tyre-wet)',
       },
       fontFamily: {
-        display: ['Racing Display', 'Arial Narrow', 'Impact', 'sans-serif'],
-        f1: ['Racing Display', 'Arial Narrow', 'Impact', 'sans-serif'],
+        display: ['Barlow Condensed', 'Arial Narrow', 'Impact', 'sans-serif'],
+        f1: ['Barlow Condensed', 'Arial Narrow', 'Impact', 'sans-serif'],
         sans: ['DM Sans', 'Arial', 'sans-serif'],
         body: ['DM Sans', 'Arial', 'sans-serif'],
         mono: ['Consolas', 'Liberation Mono', 'monospace'],

@@ -1,0 +1,73 @@
+import { getBackendUrl } from "./api";
+
+const cacheKey = "frontwing:public-race-feature:v1";
+const day = 86_400_000;
+
+export function cachedFeature() {
+  try {
+    const entry = JSON.parse(localStorage.getItem(cacheKey));
+    if (entry?.data?.id && Date.now() - entry.time < day) return entry.data;
+  } catch {
+    /* A privacy setting can disable storage. */
+  }
+  return null;
+}
+
+async function get(path, signal) {
+  const response = await fetch(getBackendUrl() + path, { signal });
+  if (!response.ok)
+    throw new Error("The race archive is temporarily unavailable.");
+  return response.json();
+}
+
+// Older gateway builds expose the two verified crossings through the race catalogue.
+// Never generate intermediate timing samples from the endpoints.
+async function fromCatalogue(signal) {
+  const session = await get("/sessions/latest/briefing", signal);
+  const catalogue = await get(
+    "/sessions/" + encodeURIComponent(session.id) + "/evidence",
+    signal,
+  );
+  const moment = catalogue.moments?.[0];
+  return {
+    id: session.id,
+    year: session.year,
+    name: session.name,
+    round: session.round,
+    date: session.date,
+    moment,
+    surnames: Object.fromEntries(
+      (session.drivers || []).map((d) => [
+        d.code,
+        d.name?.split(" ").at(-1) || d.code,
+      ]),
+    ),
+    source: catalogue.source,
+    crossings: moment
+      ? [
+          { lap: moment.first, lead: moment.before },
+          { lap: moment.last, lead: moment.after },
+        ]
+      : [],
+  };
+}
+
+export async function fetchFeaturedRace(signal) {
+  let feature;
+  try {
+    feature = await get("/sessions/latest/feature", signal);
+    if (!feature?.id) throw new Error("No race feature published.");
+  } catch (error) {
+    if (signal.aborted) throw error;
+    feature = await fromCatalogue(signal);
+  }
+  try {
+    localStorage.setItem(
+      cacheKey,
+      JSON.stringify({ time: Date.now(), data: feature }),
+    );
+  } catch {
+    /* The briefing works without local storage. */
+  }
+  return feature;
+}

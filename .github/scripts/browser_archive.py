@@ -8,6 +8,13 @@ with sync_playwright() as playwright:
     try:
         page = browser.new_page()
         page.goto("http://127.0.0.1:" + os.getenv("FRONTWING_UI_PORT", "5173") + "/privacy")
+        # The reading pages use static HTML; the theme must survive crossing the SPA boundary.
+        page.get_by_role("button", name="Dark", exact=True).click()
+        page.goto("http://127.0.0.1:" + os.getenv("FRONTWING_UI_PORT", "5173") + "/guides/f1-telemetry/")
+        assert page.get_by_role("button", name="Dark", exact=True).get_attribute("aria-pressed") == "true"
+        page.get_by_role("button", name="Light", exact=True).click()
+        page.get_by_role("link", name="FrontWing home").click()
+        assert page.get_by_role("button", name="Light", exact=True).get_attribute("aria-pressed") == "true"
         group_id = page.evaluate("""async email => {
             const api = await import('/src/lib/api.js');
             await api.registerUser(email, crypto.randomUUID(), 'Archive test');

@@ -1,20 +1,25 @@
 import { useEffect, useRef, useState, useMemo, useCallback } from "react";
 import { cn } from "@/lib/utils";
 
-/**
- * TelemetryCard - Clinical Canvas-Based F1 Telemetry Visualizer
- *
- * Implements strict design system rules from docs/design_system.md:
- * - Zero line-smoothing (miter line joins, crisp angular transitions)
- * - Strict track distance alignment (X-axis in meters from start/finish line)
- * - 250m slate grid intervals with 500m/1000m labels
- * - High contrast: Chaser/Driver A (#00D2BE Timing Green), Defender/Driver B (#FFD600 Neon Yellow)
- * - Brake overlay: Neon F1 Red (#FF1801) with rgba(255, 24, 1, 0.08) fill when active
- * - High-DPI Canvas scaling with devicePixelRatio
- * - Interactive distance-synchronized crosshair & HUD telemetry inspector
- * - Monospace data table deep-dive mode
- * - Zero client-side mock/placeholder fallbacks (pure backend telemetry data)
- */
+// Canvas paths follow recorded samples. CSS colors are resolved again whenever
+// the page theme changes, since canvas cannot repaint CSS variables itself.
+function useChartPalette() {
+  const [palette, setPalette] = useState(null);
+  useEffect(() => {
+    const root = document.documentElement;
+    const readColors = () => {
+      const styles = getComputedStyle(root);
+      const color = (name) => styles.getPropertyValue("--" + name).trim();
+      setPalette({ rule: color("rule"), muted: color("muted"), red: color("red"), wet: color("wet"), paper: color("paper") });
+    };
+    readColors();
+    const observer = new MutationObserver(readColors);
+    observer.observe(root, { attributes: true, attributeFilter: ["data-theme"] });
+    return () => observer.disconnect();
+  }, []);
+  return palette;
+}
+
 export function TelemetryCard({
   driverA,
   driverB = null,
@@ -28,6 +33,7 @@ export function TelemetryCard({
   hoverDist,
   className
 }) {
+  const palette = useChartPalette();
   const canvasRef = useRef(null);
   const containerRef = useRef(null);
   const [activeMetric, setActiveMetric] = useState(initialMetric);
@@ -58,8 +64,8 @@ export function TelemetryCard({
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         setDimensions({
-          width: Math.max(300, entry.contentRect.width || 600),
-          height: chartHeight
+          width: Math.max(1, entry.contentRect.width),
+          height: chartHeight - 40
         });
       }
     });
@@ -105,7 +111,7 @@ export function TelemetryCard({
   // Canvas render engine
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas || !hasData) return;
+    if (!canvas || !hasData || !palette) return;
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
@@ -138,23 +144,23 @@ export function TelemetryCard({
 
       // Background channel panel for multi-view clarity
       if (isMultiSubplot) {
-        ctx.fillStyle = "rgba(22, 25, 30, 0.4)";
+        ctx.fillStyle = palette.paper;
         ctx.fillRect(padLeft, yOffset, plotW, channelHeight);
       } else if (!isCollapsed) {
         // Explicit Y-Axis Metric Title with Unit
-        ctx.fillStyle = "#8E9AA8";
+        ctx.fillStyle = palette.muted;
         ctx.font = "bold 9px 'JetBrains Mono', monospace";
         ctx.fillText(cfg.label + " ↑", padLeft, yOffset - 6);
       }
 
       // 1. Distance Grid Lines (250m intervals per design spec)
-      ctx.strokeStyle = "#1C2025";
+      ctx.strokeStyle = palette.rule;
       ctx.lineWidth = 1;
       ctx.setLineDash([]);
       ctx.font = "9px 'JetBrains Mono', 'Roboto Mono', monospace";
-      ctx.fillStyle = "#5C6470";
+      ctx.fillStyle = palette.muted;
 
-      const distStep = totalDistance > 6000 ? 500 : 250;
+      const distStep = Math.max(250, Math.ceil(totalDistance / Math.max(1, plotW / 26) / 250) * 250);
       for (let m = 0; m <= totalDistance; m += distStep) {
         const x = getX(m);
         ctx.beginPath();
@@ -172,7 +178,7 @@ export function TelemetryCard({
 
       // X-Axis Title Centered at Bottom of Chart
       if (!isCollapsed && (yOffset + channelHeight >= plotH - 5)) {
-        ctx.fillStyle = "#8E9AA8";
+        ctx.fillStyle = palette.muted;
         ctx.font = "bold 9px 'JetBrains Mono', monospace";
         ctx.textAlign = "center";
         ctx.fillText("DISTANCE (m) →", padLeft + plotW / 2, h - 4);
@@ -182,7 +188,7 @@ export function TelemetryCard({
       // 2. Metric Horizontal Reference Lines
       cfg.ticks.forEach((tickVal) => {
         const y = getY(tickVal);
-        ctx.strokeStyle = "#16191E";
+        ctx.strokeStyle = palette.rule;
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(padLeft, y);
@@ -190,7 +196,7 @@ export function TelemetryCard({
         ctx.stroke();
 
         if (!isCollapsed) {
-          ctx.fillStyle = "#8E9AA8";
+          ctx.fillStyle = palette.muted;
           ctx.font = "9px 'JetBrains Mono', monospace";
           ctx.fillText(`${tickVal}`, 6, y + 3);
         }
@@ -198,7 +204,7 @@ export function TelemetryCard({
 
       // Channel title banner for multi-mode
       if (isMultiSubplot) {
-        ctx.fillStyle = "#E10600";
+        ctx.fillStyle = palette.red;
         ctx.font = "bold 9px 'JetBrains Mono', monospace";
         ctx.fillText(cfg.label, padLeft + 6, yOffset + 12);
       }
@@ -291,12 +297,12 @@ export function TelemetryCard({
         ctx.stroke();
       };
 
-      // Render Driver B (Defender - #FFD600) then Driver A (Chaser - Speed Red / driver color)
+      // Draw the dashed comparison first so the main trace remains visible.
       if (dataB.length > 0) {
-        renderTrace(dataB, driverB?.color || "#FFD600", false);
+        renderTrace(dataB, driverB?.color || palette.wet, false);
       }
       if (dataA.length > 0) {
-        renderTrace(dataA, driverA?.color || (met === "brake" ? "#E10600" : "#E10600"), true);
+        renderTrace(dataA, driverA?.color || palette.red, true);
       }
     };
 
@@ -312,6 +318,7 @@ export function TelemetryCard({
     }
   }, [
     dimensions,
+    palette,
     dataA,
     dataB,
     activeMetric,
@@ -337,8 +344,8 @@ export function TelemetryCard({
     if (isCollapsed || !hasData) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
-    const padLeft = 38;
-    const padRight = 10;
+    const padLeft = 48;
+    const padRight = 12;
     const plotW = Math.max(10, rect.width - padLeft - padRight);
     const relX = Math.max(0, Math.min(plotW, x - padLeft));
     const distM = Math.round((relX / plotW) * totalDistance);
@@ -408,8 +415,8 @@ export function TelemetryCard({
     };
   };
 
-  const padLeft = isCollapsed ? 10 : 38;
-  const padRight = 10;
+  const padLeft = isCollapsed ? 10 : 48;
+  const padRight = 12;
   const plotW = Math.max(10, dimensions.width - padLeft - padRight);
   const crosshairLeft = activeHoverDist !== null ? padLeft + (activeHoverDist / totalDistance) * plotW : 0;
 
@@ -430,7 +437,7 @@ export function TelemetryCard({
             {activeMetric} Trace • {driverA?.code || "Driver A"}
             {driverB?.code ? ` vs ${driverB.code}` : ""}
           </span>
-          <span className="text-text-muted type-tabular">Lap {lapNumber || 1}</span>
+          <span className="text-text-muted type-tabular">{lapNumber ? "Lap " + lapNumber : "Lap unavailable"}</span>
           {highlightZone && (
             <span className="text-accent-primary bg-accent-primary/10 px-1.5 py-0.5 border border-accent-primary/30 rounded text-[10px] font-bold">
               Zone Lock
@@ -440,15 +447,16 @@ export function TelemetryCard({
 
         {/* Channel Selector Buttons (when expanded) */}
         {!isCollapsed && (
-          <div className="flex items-center gap-1 bg-surface-raised border border-border-subtle rounded p-0.5">
+          <div className="flex flex-wrap items-center gap-1 bg-surface-raised border border-border-subtle p-0.5">
             {["speed", "throttle", "brake", "gear", "multi"].map((met) => (
               <button
                 key={met}
                 onClick={() => setActiveMetric(met)}
+                aria-pressed={activeMetric === met}
                 className={cn(
-                  "px-2 py-0.5 rounded text-[10px] capitalize font-mono transition-colors",
+                  "px-2 py-0.5 rounded text-[12px] min-h-9 capitalize font-mono transition-colors",
                   activeMetric === met
-                    ? "bg-accent-primary text-text-primary font-bold shadow-sm"
+                    ? "bg-text-primary text-surface-canvas font-bold"
                     : "text-text-muted  "
                 )}
               >
@@ -465,7 +473,7 @@ export function TelemetryCard({
             <button
               onClick={() => setShowTable(!showTable)}
               className={cn(
-                "px-2 py-0.5 rounded text-[10px] font-mono border transition-colors",
+                "px-2 py-0.5 rounded text-[12px] min-h-9 font-mono border transition-colors",
                 showTable
                   ? "border-accent-primary text-accent-primary bg-accent-primary/10 font-bold"
                   : "border-border-subtle text-text-muted  "
@@ -495,8 +503,9 @@ export function TelemetryCard({
         <div
           className="relative flex-1 cursor-crosshair mt-2"
           style={{ height: chartHeight - 40 }}
-          onMouseMove={handleMouseMove}
-          onMouseLeave={handleMouseLeave}
+          onPointerMove={handleMouseMove}
+          onPointerDown={handleMouseMove}
+          onPointerLeave={handleMouseLeave}
         >
           <canvas ref={canvasRef} style={{ width: "100%", height: "100%", display: "block" }} />
 
@@ -504,11 +513,10 @@ export function TelemetryCard({
           {activeMetric === "gear" && !hasGearData && (
             <div className="absolute inset-0 flex flex-col items-center justify-center bg-surface-base/95 backdrop-blur-sm z-10 text-center font-mono p-4 border border-border-subtle">
               <span className="text-timing-yellow font-bold text-xs tracking-wider mb-1">
-                ! Gear Data Unavailable
+                Gear data unavailable
               </span>
               <span className="text-[11px] text-text-muted max-w-sm">
-                FastF1 telemetry for this session does not contain recorded physical nGear channels.
-                FrontWing enforces strict data integrity and does not synthesize fake gear traces.
+                This lap has no recorded gear channel. Choose another trace above.
               </span>
             </div>
           )}
@@ -520,7 +528,7 @@ export function TelemetryCard({
               <div
                 className="absolute top-0 bottom-0 pointer-events-none border-l border-dashed border-text-muted/60"
                 style={{
-                  left: `${(activeHoverDist / totalDistance) * (dimensions.width - 50) + 40}px`
+                  left: crosshairLeft
                 }}
               />
 
@@ -536,12 +544,12 @@ export function TelemetryCard({
               >
                 <div className="text-text-primary font-bold border-b border-border-subtle pb-1 flex justify-between items-center">
                   <span className="type-tabular">Dist: {activeHoverDist}m</span>
-                  <span className="text-[9px] text-text-muted type-tabular">Lap {lapNumber || 1}</span>
+                  <span className="text-[9px] text-text-muted type-tabular">{lapNumber ? "Lap " + lapNumber : "Lap unavailable"}</span>
                 </div>
 
                 {/* Primary Metric Value */}
                 <div className="flex flex-col gap-1 text-[11px]">
-                  <div className="flex justify-between items-center font-bold" style={{ color: driverA?.color || "#E10600" }}>
+                  <div className="flex justify-between items-center font-bold" style={{ color: driverA?.color || "var(--red)" }}>
                     <span>{driverA?.code || "Driver A"}:</span>
                     <span className="type-tabular">
                       {formatVal(ptA, activeMetric === "multi" ? "speed" : activeMetric)}{" "}
@@ -550,7 +558,7 @@ export function TelemetryCard({
                   </div>
 
                   {driverB?.code && ptB && (
-                    <div className="flex justify-between items-center font-bold" style={{ color: driverB?.color || "#FFD600" }}>
+                    <div className="flex justify-between items-center font-bold" style={{ color: driverB?.color || "var(--wet)" }}>
                       <span>{driverB.code}:</span>
                       <span className="type-tabular">
                         {formatVal(ptB, activeMetric === "multi" ? "speed" : activeMetric)}{" "}
@@ -597,13 +605,13 @@ export function TelemetryCard({
           <div className="flex flex-wrap items-center justify-between gap-3 text-[11px]">
             <div className="flex items-center gap-3">
               <span className="text-text-muted font-bold tracking-wider">Drivers:</span>
-              <span className="flex items-center gap-1.5 font-bold" style={{ color: driverA?.color || "#E10600" }}>
-                <span className="w-2.5 h-0.5 rounded-full inline-block" style={{ backgroundColor: driverA?.color || "#E10600" }} />
+              <span className="flex items-center gap-1.5 font-bold" style={{ color: driverA?.color || "var(--red)" }}>
+                <span className="w-2.5 h-0.5 rounded-full inline-block" style={{ backgroundColor: driverA?.color || "var(--red)" }} />
                 {driverA?.code || "Driver A"}
               </span>
               {driverB?.code && (
-                <span className="flex items-center gap-1.5 text-timing-yellow font-bold">
-                  <span className="w-2.5 h-0.5 bg-timing-yellow rounded-full inline-block" />
+                <span className="flex items-center gap-1.5 text-tyre-wet font-bold">
+                  <span className="w-2.5 h-0.5 bg-tyre-wet rounded-full inline-block" />
                   {driverB.code}
                 </span>
               )}
@@ -653,28 +661,28 @@ export function TelemetryCard({
               <thead className="bg-surface-raised border-b border-border-subtle sticky top-0 text-text-muted">
                 <tr>
                   <th className="py-1 px-2.5">Dist (m)</th>
-                  <th className="py-1 px-2 font-bold" style={{ color: driverA?.color || "#E10600" }}>
+                  <th className="py-1 px-2 font-bold" style={{ color: driverA?.color || "var(--red)" }}>
                     {driverA?.code || "A"} Spd
                   </th>
                   {driverB?.code && (
-                    <th className="py-1 px-2 font-bold" style={{ color: driverB?.color || "#FFD600" }}>
+                    <th className="py-1 px-2 font-bold" style={{ color: driverB?.color || "var(--wet)" }}>
                       {driverB.code} Spd
                     </th>
                   )}
                   {driverB?.code && <th className="py-1 px-2 text-text-primary">Δ Spd</th>}
-                  <th className="py-1 px-2 font-bold" style={{ color: driverA?.color || "#E10600" }}>
+                  <th className="py-1 px-2 font-bold" style={{ color: driverA?.color || "var(--red)" }}>
                     {driverA?.code || "A"} Thr
                   </th>
                   {driverB?.code && (
-                    <th className="py-1 px-2 font-bold" style={{ color: driverB?.color || "#FFD600" }}>
+                    <th className="py-1 px-2 font-bold" style={{ color: driverB?.color || "var(--wet)" }}>
                       {driverB.code} Thr
                     </th>
                   )}
-                  <th className="py-1 px-2 font-bold" style={{ color: driverA?.color || "#E10600" }}>
+                  <th className="py-1 px-2 font-bold" style={{ color: driverA?.color || "var(--red)" }}>
                     {driverA?.code || "A"} Brk
                   </th>
                   {driverB?.code && (
-                    <th className="py-1 px-2 font-bold" style={{ color: driverB?.color || "#FFD600" }}>
+                    <th className="py-1 px-2 font-bold" style={{ color: driverB?.color || "var(--wet)" }}>
                       {driverB.code} Brk
                     </th>
                   )}
@@ -709,11 +717,11 @@ export function TelemetryCard({
                       )}
                     >
                       <td className="py-1 px-2.5 text-text-primary">{dist.toFixed(1)}</td>
-                      <td className="py-1 px-2 font-bold" style={{ color: driverA?.color || "#E10600" }}>
+                      <td className="py-1 px-2 font-bold" style={{ color: driverA?.color || "var(--red)" }}>
                         {spdA.toFixed(0)}
                       </td>
                       {driverB?.code && (
-                        <td className="py-1 px-2 font-bold" style={{ color: driverB?.color || "#FFD600" }}>
+                        <td className="py-1 px-2 font-bold" style={{ color: driverB?.color || "var(--wet)" }}>
                           {ptBItem ? spdB.toFixed(0) : "-"}
                         </td>
                       )}

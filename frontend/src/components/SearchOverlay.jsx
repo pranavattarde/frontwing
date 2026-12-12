@@ -4,17 +4,17 @@ import { fetchHistory } from "@/lib/api";
 
 const navigation = [
   {
-    label: "The briefing",
+    label: "Race briefing",
     detail: "Race engineer & investigations",
     path: "/",
   },
   {
-    label: "Strategy engineer",
+    label: "Strategy Engineer",
     detail: "Pit stops, tyre choices & what-if simulations",
     path: "/strategy",
   },
   {
-    label: "Ghost battle",
+    label: "Ghost Battle",
     detail: "Compare authentic flying laps in 3D",
     path: "/ghost-battle",
   },
@@ -58,7 +58,7 @@ export function SearchOverlay({ isOpen, onClose }) {
   ];
   const ask = (question) => {
     onClose();
-    navigate(`/?q=${encodeURIComponent(question)}`);
+    navigate(`/?q=${encodeURIComponent(question)}#race-engineer`);
     window.dispatchEvent(
       new CustomEvent("frontwing-prefill-query", {
         detail: { query: question },
@@ -140,7 +140,7 @@ export function SearchOverlay({ isOpen, onClose }) {
         aria-labelledby="search-heading"
       >
         <div className="search-panel-header">
-          <h2 id="search-heading">FIND YOUR NEXT INSIGHT.</h2>
+          <h2 id="search-heading">Search FrontWing</h2>
           <button onClick={onClose} aria-label="Close search dialog">
             ESC ×
           </button>

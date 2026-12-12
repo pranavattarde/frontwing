@@ -25,7 +25,7 @@ export function QuestionBar({
     const focus = () => {
       input.current?.focus();
       input.current?.scrollIntoView({
-        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
+        behavior: document.documentElement.dataset.motion === "paused" || window.matchMedia("(prefers-reduced-motion: reduce)").matches
           ? "auto"
           : "smooth",
         block: "center",
@@ -38,8 +38,7 @@ export function QuestionBar({
     (event) => {
       event.preventDefault();
       if (!value.trim() || disabled) return;
-      onSubmit?.(value.trim());
-      setValue("");
+      if (onSubmit?.(value.trim()) !== false) setValue("");
     },
     [value, disabled, onSubmit],
   );

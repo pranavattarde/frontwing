@@ -23,7 +23,7 @@ export function FrontWingLogo({
     >
       <path
         d="M7 5H33L29 13H16L14 19H27L23 27H11L7 37H0L11 5ZM29 16L32 28L40 13H47L47 28L56 5H64L49 37H39L39 25L32 37H24L22 25Z"
-        fill="var(--accent-primary)"
+        fill="var(--brand-red)"
         transform="scale(.86 1)"
       />
       {!mark && (
@@ -36,7 +36,7 @@ export function FrontWingLogo({
           fontSize="35"
           letterSpacing="-.8"
         >
-          FRONTWING<tspan fill="var(--accent-primary)">.</tspan>
+          FRONTWING<tspan fill="var(--brand-red)">.</tspan>
         </text>
       )}
     </svg>

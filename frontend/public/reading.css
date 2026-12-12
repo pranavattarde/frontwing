@@ -1,149 +1,121 @@
 @font-face {
-  font-family: Display;
-  src: url("/fonts/display-bold.ttf") format("truetype");
-  font-weight: 700 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: Body;
+  font-family: "DM Sans";
   src: url("/fonts/body.ttf") format("truetype");
   font-weight: 100 500;
   font-display: swap;
 }
+@font-face {
+  font-family: "DM Sans";
+  src: url("/fonts/body-bold.ttf") format("truetype");
+  font-weight: 600 900;
+  font-display: swap;
+}
+:root {
+  --font-body: "DM Sans", Arial, sans-serif;
+  --font-mono: Consolas, monospace;
+  scroll-padding-top: 110px;
+}
 * {
   box-sizing: border-box;
 }
-html {
-  color-scheme: dark;
-}
 body {
   margin: 0;
-  background: #151815;
-  color: #e8e4d8;
-  font-family: Body, Arial, sans-serif;
-  font-size: 18px;
-  line-height: 1.8;
+  background: var(--paper);
+  color: var(--ink);
+  font: 18px/1.65 var(--font-body);
 }
 a {
   color: inherit;
-  text-underline-offset: 5px;
+  text-underline-offset: 4px;
 }
-a:focus-visible,
-button:focus-visible {
-  outline: 2px solid #e97558;
+.desk-mast a,
+.desk-footer a {
+  text-decoration: none;
+}
+:focus-visible {
+  outline: 2px solid var(--red);
   outline-offset: 4px;
 }
-header,
-main,
-footer {
-  max-width: 1100px;
-  margin: auto;
-  padding: 32px 28px;
-}
-header {
-  display: flex;
-  gap: 24px;
-  justify-content: space-between;
-  border-bottom: 1px solid #4b5446;
-}
-nav {
-  display: flex;
-  gap: 24px;
-  flex-wrap: wrap;
-}
-header a {
-  font-weight: 700;
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
 main {
-  padding-top: 65px;
-  padding-bottom: 80px;
+  width: min(92%, 1080px);
+  margin: auto;
+  padding: clamp(36px, 6vw, 86px) 0;
 }
-h1,
-h2,
-h3 {
-  font-family: Display, Impact, sans-serif;
-  line-height: 1;
+main h1,
+main h2,
+main h3 {
+  font: 800 clamp(31px, 4vw, 58px) / 0.98 var(--font-display);
   letter-spacing: -0.025em;
-  text-transform: uppercase;
+  margin: 42px 0 16px;
 }
-h1 {
-  font-size: clamp(52px, 7.5vw, 104px);
-  max-width: 1000px;
-  margin: 22px 0 35px;
+main h1 {
+  font-size: clamp(54px, 7.7vw, 112px);
+  margin: 10px 0 30px;
+  max-width: 18ch;
+  text-wrap: balance;
 }
-h2 {
-  font-size: 42px;
-  margin-top: 55px;
+main h2 {
+  border-top: 1px solid var(--rule);
+  padding-top: 22px;
 }
 p,
 li {
-  max-width: 800px;
+  max-width: 68ch;
+  color: var(--muted);
 }
-p {
-  color: #bcc3b5;
+main > p:first-of-type + h1 + p {
+  color: var(--ink);
+  font-size: clamp(19px, 2vw, 24px);
+  line-height: 1.45;
 }
 li {
-  margin-bottom: 14px;
+  margin-block: 9px;
 }
 .eyebrow {
-  color: #e76b50;
-  font-size: 11px;
-  letter-spacing: 0.12em;
+  font: 700 12px/1.5 var(--font-mono);
   text-transform: uppercase;
-}
-article {
-  padding-bottom: 30px;
-  border-bottom: 1px solid #373e34;
-}
-footer {
-  border-top: 1px solid #373e34;
-  font-size: 13px;
-  color: #969f8e;
+  letter-spacing: 0.09em;
+  color: var(--red);
 }
 .actions {
   display: flex;
-  gap: 24px;
+  gap: 12px;
   flex-wrap: wrap;
-  margin: 35px 0;
+  margin: 32px 0 12px;
 }
 .actions a {
-  border: 1px solid #6d7867;
-  padding: 12px 20px;
+  border: 1px solid var(--keyline);
+  padding: 10px 16px;
   text-decoration: none;
-  font-size: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
+  font-size: 15px;
+  font-weight: 700;
+}
+.actions a:first-child {
+  background: var(--button-red);
+  color: var(--on-red);
+  border-color: var(--button-red);
 }
 aside {
-  border-top: 1px solid #373e34;
-  margin-top: 50px;
-  padding-top: 24px;
+  border-top: 1px solid var(--rule);
+  margin-top: 30px;
+  padding-top: 18px;
 }
 img {
   max-width: 100%;
   height: auto;
 }
 @media (max-width: 600px) {
-  header {
-    display: block;
-  }
-  nav {
-    margin-top: 16px;
-    gap: 16px;
-  }
-  header a {
-    font-size: 10px;
-  }
   body {
     font-size: 16px;
   }
   main {
-    padding-top: 38px;
+    padding: 30px 0 42px;
   }
-  h1 {
-    font-size: 55px;
+  main h2 {
+    margin-top: 30px;
+  }
+  main ol,
+  main ul {
+    padding-left: 20px;
   }
 }

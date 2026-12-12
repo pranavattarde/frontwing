@@ -25,25 +25,43 @@ import { PageMetadata } from "./components/PageMetadata";
 const GhostBattle3D = lazy(() => import("./pages/GhostBattle3D"));
 const loadingBattle = (
   <div className="p-12 font-mono text-xs text-text-muted" role="status">
-    OPENING THE 3D BATTLE / INITIALISING TRACK GEOMETRY…
+    Opening Ghost Battle…
   </div>
 );
 
 function RoutePosition() {
-  const { pathname } = useLocation();
+  const { pathname, hash } = useLocation();
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
-  }, [pathname]);
+    if (!window.location.hash) window.scrollTo({ top: 0, behavior: "instant" });
+    const content = document.getElementById("main-content");
+    if (
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      document.documentElement.dataset.motion === "paused"
+    )
+      return;
+    const animation = content?.animate?.([{ opacity: 0.78 }, { opacity: 1 }], {
+      duration: 155,
+      easing: "ease-out",
+    });
+    return () => animation?.cancel();
+  }, [pathname, hash]);
   return null;
 }
 
 export default function App() {
-  const [account, setAccount] = useState(() => localStorage.getItem("frontwing_token"));
+  const [account, setAccount] = useState(() =>
+    localStorage.getItem("frontwing_token"),
+  );
   useEffect(() => {
     const sync = () => setAccount(localStorage.getItem("frontwing_token"));
-    const events = ["frontwing-auth-changed", "frontwing-auth-unauthorized", "storage"];
-    events.forEach(name => window.addEventListener(name, sync));
-    return () => events.forEach(name => window.removeEventListener(name, sync));
+    const events = [
+      "frontwing-auth-changed",
+      "frontwing-auth-unauthorized",
+      "storage",
+    ];
+    events.forEach((name) => window.addEventListener(name, sync));
+    return () =>
+      events.forEach((name) => window.removeEventListener(name, sync));
   }, []);
   const [searchMode, setSearchMode] = useState(null);
   const closeSearch = useCallback(() => setSearchMode(null), []);
@@ -73,57 +91,67 @@ export default function App() {
         <div className="race-app bg-canvas">
           <RaceNavigation />
           <div id="main-content" tabIndex={-1} className="race-content">
-            <Routes key={account || "guest"}>
-              <Route path="/" element={<BriefingRoom />} />
-              <Route
-                path="/investigate/:id"
-                element={<InvestigationThread />}
-              />
-              <Route path="/strategy" element={<StrategyEngineer />} />
-              <Route path="/strategy-engineer" element={<StrategyEngineer />} />
-              <Route path="/ghost-battle/:raceId/laps" element={<LapComparison />} />
-              <Route path="/race/:raceId" element={<RaceBriefing />} />
-              <Route
-                path="/strategy/:raceId"
-                element={<StrategyPlayground />}
-              />
-              <Route path="/design-system" element={<DesignSystemShowcase />} />
-              <Route
-                path="/ghost-battle"
-                element={
-                  <Suspense fallback={loadingBattle}>
-                    <GhostBattle3D />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="/ghost-battle/:raceId"
-                element={
-                  <Suspense fallback={loadingBattle}>
-                    <GhostBattle3D />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="*"
-                element={
-                  <section className="workspace-banner p-12">
-                    <div>
-                      <div className="eyebrow">404 / OFF THE RACING LINE</div>
-                      <h1>
-                        BACK TO
-                        <br />
-                        <em>THE PADDOCK.</em>
-                      </h1>
-                      <p>This page could not be found.</p>
-                      <Link className="race-button mt-6" to="/">
-                        RETURN TO THE BRIEFING ↗
+            <ErrorBoundary>
+              <Routes key={account || "guest"}>
+                <Route path="/" element={<BriefingRoom />} />
+                <Route
+                  path="/investigate/:id"
+                  element={<InvestigationThread />}
+                />
+                <Route path="/strategy" element={<StrategyEngineer />} />
+                <Route
+                  path="/strategy-engineer"
+                  element={<StrategyEngineer />}
+                />
+                <Route
+                  path="/ghost-battle/:raceId/laps"
+                  element={<LapComparison />}
+                />
+                <Route path="/race/:raceId" element={<RaceBriefing />} />
+                <Route
+                  path="/strategy/:raceId"
+                  element={<StrategyPlayground />}
+                />
+                <Route
+                  path="/design-system"
+                  element={<DesignSystemShowcase />}
+                />
+                <Route
+                  path="/ghost-battle"
+                  element={
+                    <Suspense fallback={loadingBattle}>
+                      <GhostBattle3D />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="/ghost-battle/:raceId"
+                  element={
+                    <Suspense fallback={loadingBattle}>
+                      <GhostBattle3D />
+                    </Suspense>
+                  }
+                />
+                <Route
+                  path="*"
+                  element={
+                    <main className="desk-reference desk-missing">
+                      <header>
+                        <p className="eyebrow">FrontWing / 404</p>
+                        <h1>Page not found.</h1>
+                        <p>
+                          This address doesn’t match a race, replay or
+                          investigation.
+                        </p>
+                      </header>
+                      <Link className="reference-action" to="/">
+                        Open race briefing
                       </Link>
-                    </div>
-                  </section>
-                }
-              />
-            </Routes>
+                    </main>
+                  }
+                />
+              </Routes>
+            </ErrorBoundary>
             <RaceFooter />
           </div>
         </div>

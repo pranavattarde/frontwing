@@ -9,8 +9,7 @@ const plates = import.meta.glob("./stills/*.webp", {
   query: "?url",
 });
 
-function GaragePreview({ kind, team, color, code, number }) {
-  const canvas = useRef(null);
+function stillFor(team, color, code, number) {
   const slug = team
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
@@ -21,7 +20,18 @@ function GaragePreview({ kind, team, color, code, number }) {
     code?.toLowerCase() || "car",
     number ?? "x",
   ].join("-");
-  const plate = plates["./stills/" + file + ".webp"];
+  return plates["./stills/" + file + ".webp"];
+}
+
+export function GarageShowcar({team}) {
+  const name = team?.name || team?.team_name || "";
+  const plate = stillFor(name, team?.color || team?.team_color || "#aaaaaa");
+  return <img src={plate || "/garage/chassis.webp"} alt="" width="600" height="255" />;
+}
+
+function GaragePreview({ kind, team, color, code, number }) {
+  const canvas = useRef(null);
+  const plate = stillFor(team, color, code, number);
   useEffect(
     () =>
       attachPreview(canvas.current, { kind, team, color, code, number, plate }),
@@ -75,6 +85,7 @@ export function GarageRoster({ teams, selected, onTeam, onDriver }) {
           <article
             key={team.id || name}
             className="garage-entry"
+            style={{ "--constructor-paint": color }}
             data-picked={count > 0}
           >
             <button

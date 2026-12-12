@@ -1,10 +1,12 @@
-import { fetchCurrentJob } from "@/lib/api";
 import { beginTurn } from "@/lib/pendingInvestigations";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useLocation, useNavigate } from "react-router-dom";
+import { FeaturedRace } from "@/components/FeaturedRace";
+import { getCircuitByTrackName } from "@/lib/circuitTracks";
 import { QuestionBar } from "@/components/QuestionBar";
 import {
   fetchHistory,
+  fetchCurrentJob,
   fetchHeroCurrent,
   fetchEditorialCurrent,
 } from "@/lib/api";
@@ -13,12 +15,12 @@ import { generateId } from "@/lib/utils";
 const QUESTIONS = [
   [
     "Compare laps",
-    "Compare Norris and Verstappen's fastest laps at the 2024 Dutch GP",
+    "Compare Norris and Verstappen's fastest laps at the latest Grand Prix",
   ],
-  ["Explain a result", "Why did Hamilton win the 2024 British Grand Prix?"],
+  ["Explain a result", "What changed the result at the latest Grand Prix?"],
   [
     "Tyre analysis",
-    "Analyze Leclerc's tyre degradation at the 2024 Italian GP",
+    "Analyze Leclerc's tyre degradation at the latest Grand Prix",
   ],
 ];
 const clean = (value) => {
@@ -113,99 +115,69 @@ function Dialog({ title, onClose, children, kind = "schedule" }) {
 }
 
 function RaceContext({ race, loading, now, onSchedule, onRetry }) {
-  const upcoming = (race?.sessions || [])
-    .filter((session) => new Date(session.utc).getTime() > now)
-    .sort((a, b) => new Date(a.utc) - new Date(b.utc));
-  const next = upcoming[0];
-  const remaining = next
-    ? Math.max(0, Math.floor((new Date(next.utc).getTime() - now) / 1000))
-    : null;
-  const countdown =
-    remaining !== null
-      ? [
-          Math.floor(remaining / 86400),
-          Math.floor(remaining / 3600) % 24,
-          Math.floor(remaining / 60) % 60,
-          remaining % 60,
-        ]
-      : null;
+  if (!race) return (
+    <aside className="weekend-bar" aria-label="Race weekend">
+      <span className="desk-kicker" role="status">{loading ? "Loading the race calendar…" : "Race calendar unavailable"}</span>
+      {!loading && <button className="desk-link" onClick={onRetry}>Retry</button>}
+    </aside>
+  );
+  const circuit = getCircuitByTrackName(race.event_name, race.location);
+  // Timing samples from Yas Marina, simplified to a small circuit outline.
+  const yasMarina = race.location?.toLowerCase().includes("yas marina");
+  const sessions = (race.sessions || []).filter(item => Number.isFinite(Date.parse(item.utc)))
+    .sort((a,b) => Date.parse(a.utc) - Date.parse(b.utc));
+  const first = sessions[0], last = sessions.at(-1);
+  const date = first && new Intl.DateTimeFormat("en-GB", {day:"2-digit", month:"short", year:"numeric", timeZone:"UTC"})
+    .formatRange(new Date(first.utc), new Date(last.utc));
+  const label = race.freshness === "stale" ? "Last known weekend"
+    : last && Date.parse(last.utc) + 4 * 3600000 < now ? "Last race weekend"
+    : first && Date.parse(first.utc) > now ? "Next race weekend" : "Race weekend";
   return (
-    <aside className="home-race-context" aria-label="Current race weekend">
-      {race ? (
-        <>
-          <button
-            className="home-race-mobile"
-            onClick={onSchedule}
-            aria-label={`View weekend schedule for ${race.event_name}`}
-          >
-            <span>
-              <small>{race.freshness === 'stale' ? 'Last known weekend' : 'This weekend'}</small>
-              <strong>{race.event_name}</strong>
-              <span>{next ? `${next.name} · ${next.ist}` : race.location}</span>
-            </span>
-            <span aria-hidden="true">+</span>
-          </button>
-          <div className="home-race-desktop">
-            <div className="home-context-label">
-              <span>{race.freshness === 'stale' ? 'Last known weekend' : 'This weekend'}</span>
-              <span>
-                {race.season} / R
-                {String(race.round_number || "").padStart(2, "0")}
-              </span>
-            </div>
-            <h2>{race.event_name}</h2>
-            <p className="home-context-location">{race.location}</p>
-            {race.freshness === "stale" && <p role="status">Last verified {race.last_updated ? new Date(race.last_updated).toLocaleString() : "at an earlier refresh"}</p>}
-            <div className="home-next-session">
-              <span className="home-kicker">UP NEXT</span>
-              <h3>{next?.name || "Weekend timetable"}</h3>
-              <p>{next?.ist || "See the complete weekend schedule"}</p>
-            </div>
-            {countdown && (
-              <div
-                className="home-context-countdown"
-                aria-label="Time to next session"
-              >
-                {countdown.map((value, index) => (
-                  <span key={index}>
-                    <strong>{String(value).padStart(2, "0")}</strong>
-                    <small>{["Days", "Hours", "Mins", "Secs"][index]}</small>
-                  </span>
-                ))}
-              </div>
-            )}
-            <button className="home-schedule-button" onClick={onSchedule}>
-              Weekend schedule <span aria-hidden="true">+</span>
-            </button>
-            <p className="home-context-note">
-              Times shown in Indian Standard Time.
-            </p>
-          </div>
-        </>
-      ) : (
-        <div className="home-race-unavailable">
-          <span className="home-kicker">THIS RACE WEEKEND</span>
-          <h2>The race calendar</h2>
-          <p role="status">
-            {loading
-              ? "Connecting to the race calendar…"
-              : "The calendar is temporarily unavailable."}
-          </p>
-          <button
-            className="home-schedule-button"
-            disabled={loading}
-            onClick={onRetry}
-          >
-            {loading ? "Connecting…" : "Try again"}
-          </button>
-        </div>
-      )}
+    <aside className="weekend-bar" aria-label="Current race weekend">
+      <div className="weekend-race">
+        <span className="desk-meta">{label}</span>
+        <strong>{race.event_name}</strong>
+      </div>
+      <div className="weekend-venue">
+        {circuit?.trackPath && <svg viewBox={circuit.viewBox} aria-hidden="true"><path d={circuit.trackPath}/></svg>}
+        {yasMarina && (
+          <svg viewBox="0 0 120 58" aria-hidden="true">
+            <path style={{strokeWidth: 2.65}} d="M54.3 24.4 54.9 46.3 55.7 47.8 57.6 48.7 63.4 48.6 70.8 47.1 72.8 45.5 76.4 38.4 79.8 36.3 84.1 36.3 95 38.9 104.9 39.5 113.9 39.3 116.1 38.3 117 36.8 116.1 34.9 114 33.5 52.8 6.1 47 4.4 45.9 5 45.4 8.4 36 10.8 30 14.4 14.2 30 9.7 35.7 6.1 42 3.4 47.6 3.4 51.2 4.8 52.9 7.1 53.6 10.5 52.6 12.2 51.3 15.8 35.8 18.8 31.1 21.9 28.4 26.8 27.5 29.8 28 30.7 29.4 30.7 33.6 31.6 35 36.2 36.1 38.3 35.1 39.7 31.9 39.3 18.5 41.7 15.1 48.4 12.1 53.5 12.4 54.2 13.8Z"/>
+          </svg>
+        )}
+        <span>{circuit?.trackPath ? circuit.name : race.location}</span>
+      </div>
+      <button className="weekend-date" onClick={onSchedule} aria-label={`View weekend schedule for ${race.event_name}`}>
+        <span className="desk-meta">{date || race.season}</span>
+        <strong>Weekend schedule <b aria-hidden="true">+</b></strong>
+      </button>
     </aside>
   );
 }
 
+function Countdown({ race }) {
+  const [now, setNow] = useState(Date.now());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  const next = race?.sessions?.filter(s => Date.parse(s.utc) > now)
+    .sort((a, b) => Date.parse(a.utc) - Date.parse(b.utc))[0];
+  if (!next) return null;
+  const diff = Math.floor((Date.parse(next.utc) - now) / 1000);
+  const time = [Math.floor(diff / 3600) % 24, Math.floor(diff / 60) % 60, diff % 60]
+    .map(n => String(n).padStart(2,"0")).join(":");
+  return <p className="home-countdown">{next.name} in {Math.floor(diff / 86400)}d {time}</p>;
+}
+
 export function BriefingRoom() {
   const navigate = useNavigate();
+  const location = useLocation();
+  useEffect(() => {
+    if (location.hash === "#race-engineer" || new URLSearchParams(location.search).get("q")) {
+      window.dispatchEvent(new CustomEvent("frontwing-focus-input"));
+    }
+  }, [location.hash, location.search, location.key]);
   const [race, setRace] = useState(null);
   const [editorial, setEditorial] = useState(null);
   const [raceLoading, setRaceLoading] = useState(true);
@@ -267,7 +239,7 @@ export function BriefingRoom() {
     window.addEventListener("frontwing-auth-unauthorized", loadHistory);
     window.addEventListener("frontwing-history-updated", loadHistory);
     window.addEventListener("frontwing-prefill-query", prefillQuery);
-    const clock = setInterval(() => setNow(Date.now()), 1000);
+    const clock = setInterval(() => setNow(Date.now()), 60_000);
     return () => {
       clearInterval(clock);
       clearInterval(refreshTimer);
@@ -282,7 +254,7 @@ export function BriefingRoom() {
     if (!question.trim()) return;
     if (!localStorage.getItem("frontwing_token")) {
       window.dispatchEvent(new CustomEvent("frontwing-open-auth-modal"));
-      return;
+      return false;
     }
     const id = generateId();
     const investigation = {
@@ -309,19 +281,15 @@ export function BriefingRoom() {
   ];
 
   return (
-    <div className="home-workspace">
-      <section className="home-primary" aria-labelledby="home-heading">
-        <div className="home-investigate" id="race-engineer">
-          <span className="home-kicker">01 / THE RACE BRIEFING</span>
-          <h1 id="home-heading">
-            Where did the
-            <br />
-            <em>race change?</em>
-          </h1>
-          <p className="home-introduction">
-            Follow the gaps through a pit cycle, then replay the laps.
-            <br /><Link className="home-text-link" to="/race/latest">Open the latest race briefing</Link>
-          </p>
+    <main className="race-home">
+      <RaceContext race={race} loading={raceLoading} now={now}
+        onSchedule={() => setDialog("schedule")} onRetry={loadFeeds}/>
+      <FeaturedRace />
+      <section className="home-investigate" id="race-engineer" aria-labelledby="engineer-title">
+        <header>
+          <p className="desk-kicker"><i aria-hidden="true" />Race Engineer</p>
+          <h2 id="engineer-title">Ask the engineer<b>.</b></h2>
+        </header>
           <div className="home-query">
             <label htmlFor="home-question">Ask the race engineer</label>
             <QuestionBar
@@ -383,69 +351,7 @@ export function BriefingRoom() {
               <span aria-hidden="true">↗</span>
             </button>
           </div>
-        </div>
-        <RaceContext
-          race={race}
-          loading={raceLoading}
-          now={now}
-          onSchedule={() => setDialog("schedule")}
-          onRetry={loadFeeds}
-        />
-      </section>
-
-      <section className="home-explore" aria-labelledby="home-explore-heading">
-        <div className="home-explore-heading">
-          <div>
-            <span className="home-kicker">A DIFFERENT QUESTION?</span>
-            <h2 id="home-explore-heading">Take it to the pit wall.</h2>
-          </div>
-          <p>
-            Two dedicated workspaces for the decisions
-            <br className="home-desktop-break" /> and differences that shape a
-            race.
-          </p>
-        </div>
-        <div className="home-tool-list">
-          <article className="home-tool">
-            <span className="home-tool-index" aria-hidden="true">
-              02
-            </span>
-            <div>
-              <h3>Strategy Engineer</h3>
-              <p>
-                Change the pit lap or tyre compound. See how a different call
-                could have changed the result.
-              </p>
-            </div>
-            <Link className="home-tool-action" to="/strategy">
-              Test a strategy <span aria-hidden="true">↗</span>
-            </Link>
-          </article>
-          <article className="home-tool">
-            <span className="home-tool-index" aria-hidden="true">
-              03
-            </span>
-            <div>
-              <h3>Ghost Battle</h3>
-              <p>
-                Put authentic laps on the same track. Discover where a driver
-                gains time, corner by corner.
-              </p>
-            </div>
-            <Link className="home-tool-action" to="/ghost-battle">
-              Compare laps <span aria-hidden="true">↗</span>
-            </Link>
-          </article>
-        </div>
-        <div className="home-utility">
-          <div>
-            <span className="home-kicker">FROM THE PADDOCK</span>
-            <p>Keep up with the race beyond the data.</p>
-          </div>
-          <button className="home-text-link" onClick={() => setDialog("news")}>
-            News & race debriefs <span aria-hidden="true">+</span>
-          </button>
-        </div>
+        <button className="desk-link home-news" onClick={() => setDialog("news")}>News &amp; race debriefs <span aria-hidden="true">+</span></button>
       </section>
 
       {dialog === "schedule" && (
@@ -456,6 +362,8 @@ export function BriefingRoom() {
               {race?.location} {race?.season && ` / ${race.season}`}
             </p>
           </div>
+          <Countdown race={race}/>
+          {race?.freshness === "stale" && <p role="status">Last verified {race.last_updated ? new Date(race.last_updated).toLocaleString() : "at an earlier refresh"}</p>}
           {race?.sessions?.length ? (
             <>
               <div className="home-schedule-legend">
@@ -529,6 +437,6 @@ export function BriefingRoom() {
           </a>
         </Dialog>
       )}
-    </div>
+    </main>
   );
 }

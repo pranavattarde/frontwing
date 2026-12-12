@@ -1,0 +1,400 @@
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/fonts/barlow-condensed-extrabold.ttf") format("truetype");
+  font-weight: 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Barlow Condensed";
+  src: url("/fonts/barlow-condensed-extrabold-italic.ttf") format("truetype");
+  font-style: italic;
+  font-weight: 800;
+  font-display: swap;
+}
+:root {
+  color-scheme: light;
+  --paper: #f5f3ed;
+  --panel: #edece6;
+  --layer: #e3e1da;
+  --raised: #dad9d2;
+  --ink: #191a1e;
+  --muted: #55585d;
+  --quiet: #616269;
+  --rule: #c9c7be;
+  --keyline: #9a9891;
+  --red: #b81d17;
+  --brand-red: #e10600;
+  --button-red: #c81009;
+  --on-red: #fff9f4;
+  --success: #246047;
+  --warning: #78530d;
+  --fastest: #754690;
+  --wet: #28678d;
+  --font-display: "Barlow Condensed", "Arial Narrow", Impact, sans-serif;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #16171b;
+  --panel: #202126;
+  --layer: #292b31;
+  --raised: #35373d;
+  --ink: #f6f4ee;
+  --muted: #b8b9c0;
+  --quiet: #a3a5ac;
+  --rule: #3e4047;
+  --keyline: #666971;
+  --red: #ff665c;
+  --success: #87cfab;
+  --warning: #eac568;
+  --fastest: #d8aceb;
+  --wet: #90c8e4;
+}
+fw-appearance {
+  display: inline-flex;
+  align-items: stretch;
+  flex: none;
+  padding: 3px;
+  border: 1px solid var(--keyline);
+  background: var(--paper);
+  box-sizing: border-box;
+}
+fw-appearance button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 32px;
+  padding: 4px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font:
+    700 12px/1.2 "DM Sans",
+    Arial,
+    sans-serif;
+  cursor: pointer;
+}
+fw-appearance button[aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+fw-appearance svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+fw-appearance button:focus-visible {
+  position: relative;
+  z-index: 1;
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  fw-appearance button {
+    min-height: 36px;
+    min-width: 44px;
+    padding: 4px 7px;
+  }
+  fw-appearance svg {
+    width: 13px;
+    height: 13px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="paused"]) fw-appearance button {
+    transition:
+      background-color 0.14s,
+      color 0.14s;
+  }
+}
+
+/* The same masthead stays in place as the user crosses the three workspaces. */
+.desk-mast {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  background: var(--paper);
+  color: var(--ink);
+  border-top: 4px solid var(--brand-red);
+  border-bottom: 1px solid var(--keyline);
+}
+.desk-mast-inner,
+.desk-footer {
+  width: min(92%, 1600px);
+  margin-inline: auto;
+}
+.desk-mast-inner {
+  min-height: 73px;
+  display: flex;
+  align-items: center;
+  gap: clamp(22px, 4vw, 72px);
+}
+.desk-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  white-space: nowrap;
+  flex: none;
+}
+.desk-brand span {
+  font: italic 700 29px/1 var(--font-body);
+  letter-spacing: -0.075em;
+}
+.desk-nav {
+  display: flex;
+  align-self: stretch;
+  gap: clamp(14px, 2.2vw, 36px);
+}
+.desk-nav a {
+  position: relative;
+  display: flex;
+  align-items: center;
+  font: 700 14px/1.25 var(--font-body);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.desk-nav a[aria-current],
+.desk-nav a:hover {
+  color: var(--ink);
+}
+.desk-nav a[aria-current]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 3px;
+  background: var(--brand-red);
+}
+.desk-utilities {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-left: auto;
+}
+.desk-tools {
+  position: relative;
+}
+.desk-tools-trigger {
+  display: grid;
+  place-items: center;
+  width: 40px;
+  min-height: 40px;
+  border: 1px solid var(--keyline);
+  color: var(--ink);
+  background: var(--paper);
+}
+.desk-tools-trigger[aria-expanded="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.desk-tools-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 7px);
+  min-width: 245px;
+  background: var(--panel);
+  border: 1px solid var(--keyline);
+  z-index: 2;
+  padding: 4px;
+}
+.desk-tools-menu button {
+  display: flex;
+  width: 100%;
+  min-height: 42px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  text-align: left;
+  padding: 8px 10px;
+  color: var(--ink);
+  font: 700 14px var(--font-body);
+}
+.desk-tools-menu button:hover,
+.desk-tools-menu button:focus-visible {
+  background: var(--layer);
+}
+.desk-tools-menu kbd {
+  font: 11px var(--font-mono);
+  color: var(--quiet);
+}
+.desk-footer {
+  border-top: 1px solid var(--keyline);
+  padding: 22px 0 30px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px 24px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.desk-footer strong {
+  font-style: italic;
+  color: var(--ink);
+  letter-spacing: -0.045em;
+  font-size: 17px;
+}
+.desk-footer div span {
+  margin-inline: 7px;
+  color: var(--red);
+}
+.desk-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+}
+.desk-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  text-underline-offset: 4px;
+}
+.desk-footer a:hover {
+  text-decoration: underline;
+}
+@media (max-width: 1060px) {
+  .desk-mast-inner {
+    gap: 20px;
+  }
+  .desk-nav {
+    gap: 15px;
+  }
+  .desk-nav a {
+    font-size: 13px;
+  }
+}
+@media (max-width: 930px) {
+  .desk-mast-inner {
+    flex-wrap: wrap;
+    min-height: 0;
+    gap: 0 12px;
+    padding-top: 7px;
+  }
+  .desk-brand span {
+    font-size: 24px;
+  }
+  .desk-brand svg {
+    width: 34px;
+  }
+  .desk-brand {
+    gap: 4px;
+  }
+  .desk-nav {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+    gap: clamp(5px, 2vw, 18px);
+  }
+  .desk-nav a {
+    min-height: 44px;
+    font-size: clamp(12px, 2.9vw, 14px);
+  }
+  .desk-tools-trigger {
+    width: 42px;
+    min-height: 44px;
+  }
+  .desk-tools-menu {
+    top: calc(100% + 3px);
+  }
+  .desk-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="paused"])
+    :is(
+      .desk-tools-menu,
+      .search-panel,
+      .archive-layer:not([hidden]) .archive-panel
+    ) {
+    animation: desk-open 0.18s cubic-bezier(0.18, 0.8, 0.32, 1) both;
+  }
+  html:not([data-motion="paused"])
+    :is(.desk-nav a, .desk-tools-trigger, .desk-tools-menu button) {
+    transition:
+      color 0.15s,
+      background-color 0.15s;
+  }
+  html:not([data-motion="paused"]) .desk-nav a[aria-current]::after {
+    transform-origin: left;
+    animation: desk-underline 0.22s ease-out both;
+  }
+}
+@keyframes desk-open {
+  from {
+    opacity: 0.25;
+    transform: translateY(-5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes desk-underline {
+  from {
+    transform: scaleX(0.15);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html:focus-within,
+  html {
+    scroll-behavior: auto;
+  }
+}
+html[data-motion="paused"] *,
+html[data-motion="paused"] *::before,
+html[data-motion="paused"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-play-state: running !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0s !important;
+}
+
+@media (max-width: 359px) {
+  .desk-mast-inner {
+    width: calc(100% - 24px);
+    gap: 0 5px;
+  }
+  .desk-brand span {
+    font-size: 21px;
+  }
+  .desk-brand svg {
+    width: 29px;
+  }
+  .desk-utilities {
+    gap: 5px;
+  }
+  fw-appearance svg {
+    display: none;
+  }
+}
+@media (max-width: 465px) {
+  .desk-nav {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 4px;
+  }
+  .desk-nav a {
+    justify-content: center;
+    white-space: normal;
+    text-align: center;
+    text-wrap: balance;
+    line-height: 1.1;
+    padding: 6px 2px;
+  }
+  .desk-utilities {
+    gap: 5px;
+  }
+}
+@media (min-width: 360px) and (max-width: 385px) {
+  .desk-brand span {
+    font-size: 22px;
+  }
+  fw-appearance button {
+    padding-inline: 5px;
+  }
+}

@@ -2,10 +2,10 @@
 .ev-brief,
 .ev-workbench,
 .ev-strategy {
-  --ev-paper: #171b18;
-  --ev-rule: #454b43;
-  --ev-ink: #ebe9dc;
-  --ev-accent: #e88360;
+  --ev-paper: var(--panel);
+  --ev-rule: var(--rule);
+  --ev-ink: var(--ink);
+  --ev-accent: var(--red);
   color: var(--ev-ink);
   font-variant-numeric: tabular-nums;
 }
@@ -50,7 +50,7 @@
 .ev-moments small,
 .ev-pick legend {
   text-transform: uppercase;
-  color: #c4bca7;
+  color: var(--muted);
 }
 .ev-kicker {
   margin-bottom: 0.45rem;
@@ -83,19 +83,19 @@
   border-bottom: 0;
 }
 .ev-moments nav button[aria-pressed="true"] {
-  background: #d8d4c3;
-  color: #191d19;
+  background: var(--ink);
+  color: var(--paper);
 }
 .ev-moments nav button[aria-pressed="true"] small {
-  color: #4d5149;
+  color: var(--paper);
 }
 .ev-moments nav span,
 .ev-note,
 .ev-caption {
-  color: #afb4a8;
+  color: var(--muted);
 }
 .ev-moments nav button[aria-pressed="true"] span {
-  color: #42483f;
+  color: var(--paper);
 }
 .ev-story,
 .ev-panels > div,
@@ -164,8 +164,9 @@
 }
 .ev-action {
   background: var(--ev-ink);
-  color: #191d19;
-  padding: 0.55rem 0.9rem;
+  color: var(--paper);
+  min-height: 44px;
+  padding: 0.65rem 1rem;
   font-weight: 650;
   display: inline-block;
   text-align: center;
@@ -251,10 +252,10 @@
   accent-color: var(--ev-accent);
 }
 .ev-car-0 {
-  color: #e88360;
+  color: var(--red);
 }
 .ev-car-1 {
-  color: #8abecb;
+  color: var(--wet);
 }
 .ev-result {
   margin-top: 0.7rem;
@@ -281,7 +282,7 @@
     font-size: 0.83rem;
   }
   .ev-moments nav small {
-    font-size: 0.61rem;
+    font-size: 0.72rem;
   }
   .ev-panels > div {
     padding: 0.65rem;
@@ -297,4 +298,33 @@
   .ev-heading {
     align-items: flex-start;
   }
+}
+
+
+.ev-brief .ev-heading h2, .ev-strategy h2, .ev-title {
+  font: 800 clamp(2.15rem, 4vw, 3.8rem)/1 var(--font-display);
+  letter-spacing: -.025em;
+}
+.ev-gap span {
+  font: 800 clamp(2.1rem, 4vw, 3.6rem)/1 var(--font-display);
+  margin-top: .4rem;
+}
+.ev-gap small { color: var(--muted); margin-bottom: .3rem; }
+.ev-moments nav button[aria-pressed="true"] { background: var(--ink); }
+.ev-moments nav button:not([aria-pressed="true"]):hover { background: var(--panel); }
+.ev-brief summary,.ev-strategy summary { padding-block: .55rem; }
+.ev-brief details,.ev-strategy details,.ev-share { max-width: 100%; overflow-wrap: anywhere; }
+.ev-moments .ev-story { min-width: 0; }
+.ev-share input { min-width: 0; background: var(--paper); }
+.ev-share button { min-height: 44px; text-align: start; }
+.ev-action:focus-visible,.ev-link:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+.ev-brief .ev-actions .ev-action { background: var(--button-red); color: var(--on-red); }
+@media(max-width:620px) {
+  .ev-moments nav button { min-height: 74px; }
+  .ev-moments nav button span { font-size: .75rem; }
+  .ev-brief .ev-story { padding: 1rem .75rem; }
+  .ev-brief .ev-gap { gap: .6rem; }
+  .ev-brief .ev-gap strong { font-size: .95rem; }
+  .ev-brief .ev-gap span { font-size: 2rem; }
+  .ev-share input,.ev-pick select { font-size: 1rem; }
 }

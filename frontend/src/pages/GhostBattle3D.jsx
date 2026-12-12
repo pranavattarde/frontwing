@@ -1,36 +1,45 @@
-import React, { useState, useEffect, useRef } from "react";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { BriefingHeader } from "@/components/BriefingHeader";
-import { CircuitCanvas3D } from "@/components/ghost-battle/CircuitCanvas3D";
-import { GhostBattleControls } from "@/components/ghost-battle/GhostBattleControls";
-import { GhostBattleStatsTable } from "@/components/ghost-battle/GhostBattleStatsTable";
+import { useState, useEffect, useRef } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { RaceReplayDesk } from "@/components/ghost-battle/RaceReplayDesk";
 import F1Dropdown from "@/components/ghost-battle/F1Dropdown";
-import { GarageRoster } from "@/components/ghost-battle/GarageRoster";
+import {
+  GarageRoster,
+  GarageShowcar,
+} from "@/components/ghost-battle/GarageRoster";
 import {
   fetchGhostBattleYears,
   fetchGhostBattleGPs,
   fetchGhostBattleRoster,
   fetchGhostBattleData,
 } from "@/lib/api";
+import "@/components/ghost-battle/battle-desk.css";
 
 export function GhostBattle3D() {
-  const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const queryYear = searchParams.get("year");
   const { raceId } = useParams();
-  const querySession = searchParams.get("session") || searchParams.get("gp") || (!queryYear && raceId);
+  const requestedSession =
+    searchParams.get("session") ||
+    searchParams.get("gp") ||
+    (queryYear ? null : raceId);
+  const querySession = requestedSession === "latest" ? null : requestedSession;
   const queryDrivers = searchParams.get("drivers");
 
-const [years, setYears] = useState([]);
+  const [years, setYears] = useState([]);
   const [isLoadingYears, setIsLoadingYears] = useState(true);
   const [calendar, setCalendar] = useState(null);
   const [isLoadingGPs, setIsLoadingGPs] = useState(false);
   const [refreshTick, setRefreshTick] = useState(0);
-  const requestedYear = Number(querySession?.split("_")[0]) || Number(queryYear);
+  const requestedYear =
+    Number(querySession?.split("_")[0]) || Number(queryYear);
   const selectedYear = years.includes(requestedYear) ? requestedYear : years[0];
   const gps = calendar && calendar.year === selectedYear ? calendar.gps : [];
   const gp = querySession
-    ? gps.find(r => r.session_id === querySession || r.name.toLowerCase() === querySession.toLowerCase())
+    ? gps.find(
+        (r) =>
+          r.session_id === querySession ||
+          r.name.toLowerCase() === querySession.toLowerCase(),
+      )
     : gps.at(-1);
   const selectedSessionId = gp?.session_id || "";
   const selectedGpName = gp?.name || "";
@@ -48,65 +57,75 @@ const [years, setYears] = useState([]);
   const selectionContext = useRef(null);
   const [authRevision, setAuthRevision] = useState(0);
 
-  // Playback State
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
-  const [playbackSpeed, setPlaybackSpeed] = useState(1);
-  const animFrameRef = useRef(null);
-  const lastTimestampRef = useRef(null);
+  const [editing, setEditing] = useState(false);
 
   useEffect(() => {
     const authChanged = () => {
       requestGeneration.current++;
       setBattleData(null);
       setBattleError("");
-      setIsPlaying(false);
+      setEditing(false);
       setAuthRevision((revision) => revision + 1);
     };
-    const motionChanged = (event) => {
-      if (event.detail?.paused) setIsPlaying(false);
-    };
     window.addEventListener("frontwing-auth-changed", authChanged);
-    window.addEventListener("frontwing-motion-changed", motionChanged);
     return () => {
       window.removeEventListener("frontwing-auth-changed", authChanged);
-      window.removeEventListener("frontwing-motion-changed", motionChanged);
     };
   }, []);
 
-useEffect(() => {
-    const refresh = () => { if (!document.hidden) setRefreshTick(n => n + 1); };
+  useEffect(() => {
+    const refresh = () => {
+      if (!document.hidden) setRefreshTick((n) => n + 1);
+    };
     const timer = setInterval(refresh, 5 * 60_000);
     document.addEventListener("visibilitychange", refresh);
-    return () => { clearInterval(timer); document.removeEventListener("visibilitychange", refresh); };
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, []);
 
   useEffect(() => {
     let active = true;
-    fetchGhostBattleYears().then(data => {
-      if (active) setYears(data.years);
-    }).catch(() => {
-      if (active) setBattleError("The season calendar could not be refreshed.");
-    }).finally(() => { if (active) setIsLoadingYears(false); });
-    return () => { active = false; };
+    fetchGhostBattleYears()
+      .then((data) => {
+        if (active) setYears(data.years);
+      })
+      .catch(() => {
+        if (active)
+          setBattleError("The season calendar could not be refreshed.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingYears(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [authRevision, refreshTick]);
 
   useEffect(() => {
     if (!selectedYear) return;
     let active = true;
     setIsLoadingGPs(true);
-    fetchGhostBattleGPs(selectedYear).then(data => {
-      if (active) setCalendar({ year: selectedYear, gps: data.gps });
-    }).catch(() => {
-      if (active) setBattleError("The race calendar could not be refreshed.");
-    }).finally(() => { if (active) setIsLoadingGPs(false); });
-    return () => { active = false; };
+    fetchGhostBattleGPs(selectedYear)
+      .then((data) => {
+        if (active) setCalendar({ year: selectedYear, gps: data.gps });
+      })
+      .catch(() => {
+        if (active) setBattleError("The race calendar could not be refreshed.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingGPs(false);
+      });
+    return () => {
+      active = false;
+    };
   }, [selectedYear, refreshTick, authRevision]);
 
   useEffect(() => {
     setRoster(null);
     setBattleData(null);
-    setIsPlaying(false);
+    setEditing(false);
     setSelectedDriverCodes([]);
     setBattleError("");
     requestGeneration.current++;
@@ -117,22 +136,37 @@ useEffect(() => {
     if (!selectedSessionId) return;
     let active = true;
     setIsLoadingRoster(true);
-    fetchGhostBattleRoster(selectedSessionId).then(data => {
-      if (!active) return;
-      setRoster(data);
-      const eligible = new Set(data.drivers.map(d => d.code));
-      const context = [selectedSessionId, queryDrivers, authRevision].join(":");
-      const restore = selectionContext.current !== context;
-      selectionContext.current = context;
-      setSelectedDriverCodes(previous => {
-        const fromLink = queryDrivers?.split(",").map(code => code.trim().toUpperCase());
-        const defaults = data.drivers.slice(0, 2).map(d => d.code);
-        return (restore ? fromLink || defaults : previous).filter(code => eligible.has(code));
+    fetchGhostBattleRoster(selectedSessionId)
+      .then((data) => {
+        if (!active) return;
+        setRoster(data);
+        const eligible = new Set(data.drivers.map((d) => d.code));
+        const context = [selectedSessionId, queryDrivers, authRevision].join(
+          ":",
+        );
+        const restore = selectionContext.current !== context;
+        selectionContext.current = context;
+        setSelectedDriverCodes((previous) => {
+          const fromLink = queryDrivers
+            ?.split(",")
+            .map((code) => code.trim().toUpperCase());
+          const defaults = data.drivers.slice(0, 2).map((d) => d.code);
+          const selected = restore ? fromLink || defaults : previous;
+          return [
+            ...new Set(selected.filter((code) => eligible.has(code))),
+          ].slice(0, 22);
+        });
+      })
+      .catch(() => {
+        if (active)
+          setBattleError("The race entry list could not be refreshed.");
+      })
+      .finally(() => {
+        if (active) setIsLoadingRoster(false);
       });
-    }).catch(() => {
-      if (active) setBattleError("The race entry list could not be refreshed.");
-    }).finally(() => { if (active) setIsLoadingRoster(false); });
-    return () => { active = false; };
+    return () => {
+      active = false;
+    };
   }, [selectedSessionId, queryDrivers, refreshTick, authRevision]);
 
   // Handle Driver Toggle
@@ -169,324 +203,251 @@ useEffect(() => {
   };
 
   const battleSectionRef = useRef(null);
+  const setupRef = useRef(null);
+  const loadingRoster = isLoadingRoster || !roster;
+  const entryCount = roster?.drivers.length || 0;
+  const chosenTeam =
+    roster?.teams.find((team) =>
+      team.drivers.some((driver) => selectedDriverCodes.includes(driver.code)),
+    ) || roster?.teams[0];
+  const canGenerate =
+    selectedSessionId &&
+    !loadingRoster &&
+    !isLoadingBattle &&
+    selectedDriverCodes.length >= 2;
+  const lapPath = selectedSessionId
+    ? "/ghost-battle/" + encodeURIComponent(selectedSessionId) + "/laps"
+    : null;
 
-  // Step 4: Generate 3D Ghost Battle
-  const handleGenerateBattle = async () => {
+  async function handleGenerateBattle() {
+    if (!canGenerate) return;
     const generation = ++requestGeneration.current;
-    if (!selectedSessionId) {
-      setBattleError("Please select a completed Grand Prix session.");
-      return;
-    }
-    if (selectedDriverCodes.length < 2) {
-      setBattleError(
-        "Please select at least 2 drivers (maximum 22) for the ghost battle.",
-      );
-      return;
-    }
-
+    setIsLoadingBattle(true);
+    setBattleError("");
     try {
-      setIsLoadingBattle(true);
-      setBattleError("");
-      setIsPlaying(false);
-      setCurrentTime(0);
-
       const data = await fetchGhostBattleData(
         selectedSessionId,
         selectedDriverCodes,
       );
-      if (generation === requestGeneration.current && data?.drivers?.length >= 2) {
-        setBattleData(data);
-        setIsPlaying(document.documentElement.dataset.motion !== "paused");
-        setSearchParams({
-          session: selectedSessionId,
-          drivers: selectedDriverCodes.join(","),
-        });
-        setTimeout(() => {
-          battleSectionRef.current?.scrollIntoView({
-            behavior: "smooth",
-            block: "start",
-          });
-        }, 150);
+      if (generation !== requestGeneration.current) return;
+      if (!Array.isArray(data?.drivers) || data.drivers.length < 2) {
+        setBattleError(
+          "Fewer than two selected drivers have a complete recorded trace. Try a different pair.",
+        );
+        return;
       }
-    } catch (err) {
-      console.error("[GhostBattle3D] Battle load error:", err);
-      if (generation === requestGeneration.current) setBattleError(err.message || "Failed to generate 3D ghost battle.");
+      setBattleData(data);
+      setEditing(false);
+      setSearchParams({
+        session: selectedSessionId,
+        drivers: selectedDriverCodes.join(","),
+      });
+      requestAnimationFrame(() => battleSectionRef.current?.focus());
+    } catch (error) {
+      if (generation === requestGeneration.current)
+        setBattleError(error.message || "The replay could not be loaded.");
     } finally {
       if (generation === requestGeneration.current) setIsLoadingBattle(false);
     }
-  };
+  }
 
-  // Playback Animation Loop
-  const maxLapTime = battleData
-    ? Math.max(...battleData.drivers.map((d) => d.lap_time_s)) + 1.5
-    : 100;
-
-  useEffect(() => {
-    if (!isPlaying) {
-      lastTimestampRef.current = null;
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-      return;
-    }
-
-    const animate = (timestamp) => {
-      if (lastTimestampRef.current !== null) {
-        const deltaSec = (timestamp - lastTimestampRef.current) / 1000;
-        setCurrentTime((prev) => {
-          const next = prev + deltaSec * playbackSpeed;
-          if (next >= maxLapTime) {
-            setIsPlaying(false);
-            return maxLapTime;
-          }
-          return next;
-        });
-      }
-      lastTimestampRef.current = timestamp;
-      animFrameRef.current = requestAnimationFrame(animate);
-    };
-
-    animFrameRef.current = requestAnimationFrame(animate);
-
-    return () => {
-      if (animFrameRef.current) cancelAnimationFrame(animFrameRef.current);
-    };
-  }, [isPlaying, playbackSpeed, maxLapTime]);
-
-  const handleTogglePlay = () => {
-    if (currentTime >= maxLapTime) {
-      setCurrentTime(0);
-      setIsPlaying(true);
-    } else {
-      setIsPlaying((prev) => !prev);
-    }
-  };
-
-  const handleReset = () => {
-    setIsPlaying(false);
-    setCurrentTime(0);
-  };
-
-  const handleSeek = (newTime) => {
-    setCurrentTime(newTime);
-  };
+  if (battleData && !editing)
+    return (
+      <main className="battle-page">
+        <div
+          ref={battleSectionRef}
+          tabIndex={-1}
+          className="battle-replay-target"
+        >
+          <RaceReplayDesk
+            data={battleData}
+            onEdit={() => {
+              setEditing(true);
+              requestAnimationFrame(() => setupRef.current?.focus());
+            }}
+          />
+        </div>
+      </main>
+    );
 
   return (
-    <div className="workspace-page min-h-screen bg-canvas text-text-secondary flex flex-col font-sans selection:bg-accent-primary/20 selection:text-accent-primary">
-      {/* Header */}
-      <BriefingHeader
-        breadcrumbs={[
-          { label: "Home", href: "/" },
-          { label: "Ghost Battle 3D", href: "/ghost-battle" },
-        ]}
-        sessionState="idle"
-        onLogoClick={() => navigate("/")}
-      />
-
-      {/* Main Container */}
-      <main className="flex-1 w-full max-w-[1500px] mx-auto px-4 py-6 flex flex-col gap-8">
-        <section className="workspace-banner" aria-labelledby="battle-heading">
+    <main className="battle-page">
+      <header className="battle-intro">
+        <div className="battle-intro-copy">
+          <p className="battle-rubric">
+            Race analysis <span>/</span> Telemetry
+          </p>
+          <h1>
+            Ghost <em>Battle.</em>
+          </h1>
+          <p>
+            Run recorded fastest laps on the same clock. Follow the cars through
+            each corner and compare braking, speed and sector times.
+          </p>
+        </div>
+        <figure className="battle-feature">
+          <div className="battle-feature-image">
+            <GarageShowcar team={chosenTeam} />
+          </div>
+          <figcaption>
+            <span>
+              {chosenTeam?.name || chosenTeam?.team_name || "Constructor study"}
+            </span>
+            <b>{selectedGpName || "Race garage"}</b>
+          </figcaption>
+        </figure>
+      </header>
+      <nav className="battle-modes" aria-label="Ghost Battle views">
+        <span aria-current="page">3D replay</span>
+        {lapPath && <Link to={lapPath}>Compare recorded laps</Link>}
+        {selectedSessionId && (
+          <Link to={"/race/" + selectedSessionId}>Race briefing</Link>
+        )}
+      </nav>
+      <section className="battle-config" aria-labelledby="setup-title">
+        <div className="battle-section-heading">
           <div>
-            <div className="eyebrow">03 / THE GHOST BATTLE</div>
-            <h1 id="battle-heading">
-              SAME TRACK.
-              <br />
-              <em>DIFFERENT LIMITS.</em>
-            </h1>
-            <p>
-              One circuit. Up to 22 drivers. Compare authentic fastest laps in
-              3D, synchronised to the same clock. Every braking point tells a
-              story.
-            </p>
+            <p className="battle-rubric">Session archive</p>
+            <h2 id="setup-title" ref={setupRef} tabIndex={-1}>
+              Set up the replay
+            </h2>
           </div>
-          <div className="banner-actions">
-            <span className="banner-index" aria-hidden="true">
-              03
-            </span>
-            <span className="eyebrow">AUTHENTIC TELEMETRY / 3D REPLAY</span>
-          </div>
-        </section>
-
-        {/* 4-Step Selection Control Deck */}
-        <div className="battle-setup flex flex-col gap-6 p-5 rounded-card border border-border-subtle bg-surface-base/80 backdrop-blur-md shadow-card">
-          <div className="flex items-center justify-between border-b border-border-subtle pb-3">
-            <span className="text-mono-meta font-mono text-text-muted uppercase tracking-wider">
-              Configure Ghost Battle • Setup
-            </span>
-            <span className="text-mono-meta font-mono text-accent-primary font-semibold type-tabular">
-              {selectedDriverCodes.length}/22 Drivers Selected
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {/* Step 1: Season Dropdown */}
-            <div className="flex flex-col gap-1.5 relative z-30">
-              <label
-                htmlFor="year-select"
-                className="text-badge font-mono uppercase text-text-muted flex items-center justify-between"
-              >
-                <span>Step 1: Select Season</span>
-              </label>
-              <F1Dropdown
-                id="year-select"
-                value={selectedYear}
-                onChange={(val) => setSearchParams({ year: String(val) })}
-                disabled={isLoadingYears || isLoadingBattle}
-                placeholder="Select Season..."
-                accentColor="red"
-                options={years.map((y) => ({
-                  value: y,
-                  label: `${y} Season`,
-                }))}
-              />
-            </div>
-
-            {/* Step 2: Completed GP Dropdown */}
-            <div className="flex flex-col gap-1.5 relative z-20">
-              <label
-                htmlFor="gp-select"
-                className="text-badge font-mono uppercase text-text-muted flex items-center justify-between"
-              >
-                <span>Step 2: Select Grand Prix ({gps.length} Completed)</span>
-                {selectedGpName && (
-                  <span className="text-[9px] text-text-muted truncate max-w-[140px]">
-                    {selectedGpName}
-                  </span>
-                )}
-              </label>
-              <F1Dropdown
-                id="gp-select"
-                value={selectedSessionId}
-                onChange={(val) => {
-                  setSearchParams({ session: val });
-                }}
-                disabled={isLoadingGPs || gps.length === 0 || isLoadingBattle}
-                placeholder={
-                  isLoadingGPs
-                    ? "Loading Grand Prix..."
-                    : "Select Grand Prix..."
-                }
-                accentColor="red"
-                options={gps.map((gp) => ({
-                  value: gp.session_id,
-                  label: `Round ${gp.round}: ${gp.name}`,
-                  sublabel: `${gp.location}, ${gp.country} • ${gp.event_date}`,
-                }))}
-              />
-            </div>
-
-            {selectedSessionId && <Link className="text-accent-primary underline self-end py-2" to={"/ghost-battle/" + selectedSessionId + "/laps"}>Compare any two recorded laps</Link>}
-            {/* Step 4: Action Generate Button */}
-            <div className="flex flex-col justify-end relative z-10">
-              <button
-                id="btn-generate-battle"
-                onClick={handleGenerateBattle}
-                disabled={
-                  isLoadingBattle ||
-                  isLoadingRoster ||
-                  selectedDriverCodes.length < 2 ||
-                  selectedDriverCodes.length > 22
-                }
-                className="w-full btn-f1-primary text-xs uppercase tracking-wider py-2.5 px-4 flex items-center justify-center gap-2 cursor-pointer shadow-md"
-              >
-                {isLoadingBattle ? (
-                  <>
-                    <span className="w-3.5 h-3.5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    <span>Extracting 3D telemetry...</span>
-                  </>
-                ) : (
-                  <span>
-                    Generate 3D Ghost Battle ({selectedDriverCodes.length}{" "}
-                    Drivers) →
-                  </span>
-                )}
-              </button>
-            </div>
-          </div>
-
-          {/* Error Banner if any */}
-          {battleData && <p className="text-sm" role="status">
-            Recorded lap data from {[...new Set(battleData.drivers.map(d => d.source).filter(Boolean))].join(" and ")}.
-            {battleData.published_at && ` Updated ${new Date(battleData.published_at).toLocaleString()}.`}
-            {battleData.unavailable_drivers?.length > 0 && ` No complete position trace for ${battleData.unavailable_drivers.join(", ")}.`}
-          </p>}
-          {battleError && (
-            <div className="p-3 rounded-card bg-accent-danger/10 border border-accent-danger/40 text-accent-danger text-xs font-mono">
-              {battleError}
-            </div>
+          {battleData && (
+            <button
+              type="button"
+              className="battle-text-button"
+              onClick={() => setEditing(false)}
+            >
+              Return to loaded replay
+            </button>
           )}
-
-          {/* Step 3: F1 Broadcast Style Team & Driver Multi-Select */}
+        </div>
+        <div className="battle-config-line">
+          <div className="battle-field">
+            <label htmlFor="year-select">Season</label>
+            <F1Dropdown
+              id="year-select"
+              value={selectedYear}
+              onChange={(v) => setSearchParams({ year: String(v) })}
+              disabled={isLoadingYears || isLoadingBattle}
+              placeholder="Loading seasons…"
+              options={years.map((y) => ({ value: y, label: String(y) }))}
+            />
+          </div>
+          <div className="battle-field">
+            <label htmlFor="gp-select">Grand Prix</label>
+            <F1Dropdown
+              id="gp-select"
+              value={selectedSessionId}
+              onChange={(v) => setSearchParams({ session: v })}
+              disabled={isLoadingGPs || !gps.length || isLoadingBattle}
+              placeholder={
+                isLoadingGPs ? "Loading races…" : "Select a completed race"
+              }
+              options={gps.map((r) => ({
+                value: r.session_id,
+                label: "Round " + r.round + " · " + r.name,
+              }))}
+            />
+          </div>
+          <div className="battle-submit">
+            <span aria-live="polite">
+              {selectedDriverCodes.length
+                ? selectedDriverCodes.length + " drivers selected"
+                : "Select at least two drivers"}
+            </span>
+            <button
+              type="button"
+              className="battle-primary"
+              id="btn-generate-battle"
+              disabled={!canGenerate}
+              onClick={handleGenerateBattle}
+            >
+              {isLoadingBattle ? "Loading telemetry…" : "Generate 3D replay"}
+            </button>
+          </div>
+        </div>
+        {battleError && (
+          <p className="battle-status" role="alert">
+            {battleError}{" "}
+            <button
+              type="button"
+              className="battle-text-button"
+              onClick={() => {
+                setBattleError("");
+                setRefreshTick((t) => t + 1);
+              }}
+            >
+              Refresh archive
+            </button>
+          </p>
+        )}
+        {querySession && !isLoadingGPs && gps.length > 0 && !gp && (
+          <p className="battle-status" role="status">
+            This race is outside the available archive. Select a completed Grand
+            Prix.
+          </p>
+        )}
+      </section>
+      <section className="battle-grid-section" aria-labelledby="garage-title">
+        <div className="battle-section-heading">
+          <div>
+            <p className="battle-rubric">
+              {entryCount ? entryCount + " race entries" : "Race entries"}
+            </p>
+            <h2 id="garage-title">The garage</h2>
+          </div>
           {roster && (
-            <div className="flex flex-col gap-4 pt-4 border-t border-border-subtle">
-              <div className="flex items-center justify-between">
-                <span className="text-badge font-mono text-text-muted uppercase tracking-wider">
-                  Step 3: Select Teams & Drivers (
-                  {selectedGpName || "Grand Prix"} race entries)
-                </span>
-                <div className="flex gap-2">
-                  <button
-                    id="btn-select-all-drivers"
-                    onClick={() =>
-                      setSelectedDriverCodes(
-                        roster.drivers.slice(0, 22).map((d) => d.code),
-                      )
-                    }
-                    className="text-badge font-mono text-accent-primary  cursor-pointer"
-                  >
-                    Select All ({roster.drivers.length})
-                  </button>
-                  <span className="text-text-muted text-[10px]">•</span>
-                  <button
-                    id="btn-clear-drivers"
-                    onClick={() => setSelectedDriverCodes([])}
-                    className="text-badge font-mono text-text-muted  cursor-pointer"
-                  >
-                    Clear
-                  </button>
-                </div>
-              </div>
-
-              <GarageRoster teams={roster.teams} selected={selectedDriverCodes}
-                onTeam={handleToggleTeam} onDriver={handleToggleDriver} />
+            <div className="battle-grid-tools">
+              <button
+                type="button"
+                id="btn-select-all-drivers"
+                disabled={
+                  isLoadingBattle || selectedDriverCodes.length === entryCount
+                }
+                onClick={() =>
+                  setSelectedDriverCodes(
+                    roster.drivers.slice(0, 22).map((d) => d.code),
+                  )
+                }
+              >
+                Select all
+              </button>
+              <button
+                type="button"
+                id="btn-clear-drivers"
+                disabled={isLoadingBattle || !selectedDriverCodes.length}
+                onClick={() => setSelectedDriverCodes([])}
+              >
+                Clear
+              </button>
             </div>
           )}
         </div>
-
-        {/* 3D Scene Viewport & Controls */}
-        {battleData && (
-          <div
-            ref={battleSectionRef}
-            id="ghost-battle-view"
-            className="flex flex-col gap-6 animate-slide-up"
-          >
-            {/* 3D Canvas */}
-            <CircuitCanvas3D
-              circuit={battleData.circuit}
-              drivers={battleData.drivers}
-              currentTime={currentTime}
-            />
-
-            {/* Playback Controls */}
-            <GhostBattleControls
-              isPlaying={isPlaying}
-              onTogglePlay={handleTogglePlay}
-              currentTime={currentTime}
-              maxTime={maxLapTime}
-              onSeek={handleSeek}
-              playbackSpeed={playbackSpeed}
-              onChangeSpeed={(s) => setPlaybackSpeed(s)}
-              onReset={handleReset}
-            />
-
-            {/* Per-Driver Real Telemetry Scorecard */}
-            <GhostBattleStatsTable
-              drivers={battleData.drivers}
-              currentTime={currentTime}
-            />
-          </div>
+        {roster ? (
+          <>
+            <p className="battle-help">
+              Choose a constructor to add both cars, or select individual
+              drivers below.
+            </p>
+            <fieldset disabled={isLoadingBattle} aria-label="Teams and drivers">
+              <GarageRoster
+                teams={roster.teams}
+                selected={selectedDriverCodes}
+                onTeam={handleToggleTeam}
+                onDriver={handleToggleDriver}
+              />
+            </fieldset>
+          </>
+        ) : (
+          <p className="battle-status" role="status">
+            {isLoadingRoster
+              ? "Reading race entries…"
+              : "Choose a completed race to see its entry list."}
+          </p>
         )}
-      </main>
-    </div>
+      </section>
+    </main>
   );
 }
-
 export default GhostBattle3D;

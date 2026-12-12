@@ -19,7 +19,8 @@ import { PitWindowVisualizer } from "@/components/PitWindowVisualizer";
 import { ScoreCard } from "@/components/ScoreCard";
 import { SimulationCard } from "@/components/SimulationCard";
 import { TelemetryComparisonCard } from "@/components/TelemetryComparisonCard";
-import { cn, generateId } from "@/lib/utils";
+import { generateId } from "@/lib/utils";
+import "@/styles/analysis-desk.css";
 import { recoverTurn, submitEngineerQuery, fetchInvestigationById, fetchBackfillStatus } from "@/lib/api";
 export function normalizeStints(stintsList, isActual) {
   if (!stintsList || !Array.isArray(stintsList)) return [];
@@ -270,6 +271,20 @@ export function InvestigationThread() {
   const inFlightRef = useRef(false);
   const lastResponseRef = useRef(null);
   const [expandedTelemetry, setExpandedTelemetry] = useState(null);
+  const overlayRef = useRef(null);
+  useEffect(() => {
+    if (!expandedTelemetry) return;
+    const trigger = document.activeElement;
+    overlayRef.current?.focus();
+    const escape = (event) => {
+      if (event.key === "Escape") setExpandedTelemetry(null);
+    };
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      if (trigger?.isConnected) trigger.focus();
+    };
+  }, [expandedTelemetry]);
 
   const lastResponse = currentResponse || lastResponseRef.current;
   const sessionId = lastResponse?.evidence?.simulation_tool?.session_id ||
@@ -694,68 +709,41 @@ export function InvestigationThread() {
   }, [errorMsg, questionTitle, id]);
 
   if (errorMsg) {
+    const signedIn = !!localStorage.getItem("frontwing_token");
     return (
-      <div className="workspace-page min-h-screen bg-canvas flex flex-col items-center justify-center p-6 text-text-secondary">
-        <div className="max-w-md w-full border border-border-subtle bg-surface-base/90 rounded-card p-8 flex flex-col gap-6 items-center text-center shadow-card relative overflow-hidden backdrop-blur-md">
-          <div className="w-12 h-12 rounded-full border border-accent-danger/20 flex items-center justify-center bg-accent-danger/10 animate-pulse">
-            <span className="text-accent-danger font-bold text-lg font-mono">!</span>
-          </div>
-          <div className="flex flex-col gap-2">
-            <h2 className="text-base font-semibold text-text-primary">System Notice</h2>
-            <p className="text-text-muted text-xs leading-relaxed">{errorMsg}</p>
-          </div>
-          <div className="flex gap-4 w-full pt-2">
-            <button
-              onClick={handleRetryConnection}
-              className="flex-1 btn-f1-primary py-2.5 px-4 text-xs font-semibold rounded-badge"
-            >
-              Retry Connection
-            </button>
-            <button
-              onClick={handleGoHome}
-              className="flex-1 py-2.5 px-4 rounded-badge border border-border-subtle text-text-primary  transition-colors text-xs font-semibold"
-            >
-              Go Home
-            </button>
-          </div>
+      <main className="analysis-desk investigation-error">
+        <p className="desk-rubric">Race Engineer / Archive</p>
+        <h1>{signedIn ? "Investigation unavailable." : "Open a saved investigation."}</h1>
+        <p className="desk-dek" role="alert">
+          {signedIn ? errorMsg : "Sign in to the account that saved this investigation, or start a new question."}
+        </p>
+        <div className="desk-form-actions">
+          <button onClick={handleRetryConnection} className="desk-primary">{signedIn ? "Try again" : "Sign in"}</button>
+          <button onClick={handleGoHome} className="desk-secondary">Return to briefing</button>
         </div>
-      </div>
+      </main>
     );
   }
   return (
-    <div className="workspace-page min-h-screen bg-canvas text-text-secondary flex flex-col font-sans selection:bg-accent-primary/20 selection:text-accent-primary">
-      {/* Navigation Header */}
+    <div className="analysis-desk investigation-desk">
       <BriefingHeader
         breadcrumbs={breadcrumbs}
         sessionState={isStreaming ? "streaming" : isLoading ? "loading" : "idle"}
-        onLogoClick={() => navigate("/")}
         onBreadcrumbClick={(index) => {
-          if (index === 0) navigate("/");
-          if (index === 1) navigate(`/race/${sessionId}`);
+          if (breadcrumbs[index]?.href && breadcrumbs[index].href !== "#") navigate(breadcrumbs[index].href);
         }}
       />
-      {/* Main Investigation Canvas : Full Viewport Width */}
-      <div className="flex-1 flex w-full max-w-[1600px] mx-auto">
-        <main
-          className={cn(
-            "flex-1 flex flex-col justify-between py-6 px-4 lg:px-8 w-full transition-all duration-300",
-            expandedTelemetry ? "lg:w-7/12" : "w-full"
-          )}
-        >
-          {/* Question Header & Title Section */}
-          <div className="border-b border-border-subtle pb-4 mb-6 flex flex-col gap-3">
-            <div className="flex items-center justify-between">
-              <span className="text-mono-meta font-mono text-accent-primary tracking-widest">
-                Investigation Thread • {resolvedGrandPrix || sessionId || "Active Session"}
-              </span>
-            </div>
-            <h1 className="investigation-title text-text-primary">{questionTitle || "Live Telemetry Investigation"}</h1>
-          </div>
+      <div className="investigation-workspace">
+        <main className="investigation-main">
+          <header className="investigation-mast">
+            <p className="desk-rubric">Race Engineer{resolvedGrandPrix ? " / " + resolvedGrandPrix : ""}</p>
+            <h1>{questionTitle || "Opening investigation…"}</h1>
+          </header>
           {/* Messages list container */}
           <div className="flex flex-col gap-6 flex-1 pr-1">
             {/* Latency Bar */}
             {latency && !isLoading && (
-              <div className="flex items-center gap-4 text-[10px] font-mono text-text-muted border-b border-border-subtle pb-3 mb-2 animate-slide-up">
+              <div className="desk-meta">
                 <div>
                   <span>Response Time: </span>
                   <span className="text-timing-green type-tabular font-semibold">{latency}s</span>
@@ -768,7 +756,7 @@ export function InvestigationThread() {
                 <AIThinkingIndicator stage={loadingStage} detail={loadingDetail} />
                 <button
                   onClick={handleCancel}
-                  className="self-center px-4 py-1.5 border border-accent-primary/30  text-accent-primary  transition-colors rounded-badge font-mono text-[10px] uppercase tracking-widest"
+                  className="desk-secondary self-start"
                 >
                   Cancel Investigation
                 </button>
@@ -858,8 +846,8 @@ export function InvestigationThread() {
       />{
         /* Telemetry card inside thread */
       }<TelemetryCard
-        driverA={{ code: driverCodeA, color: "#FF8000", data: telemetryDataA }}
-        driverB={{ code: driverCodeB, color: "#E80020", data: telemetryDataB }}
+        driverA={{ code: driverCodeA, data: telemetryDataA }}
+        driverB={{ code: driverCodeB, data: telemetryDataB }}
         metric="speed"
         lapNumber={lapNumber}
         trackName={trackName}
@@ -903,8 +891,8 @@ export function InvestigationThread() {
             />
             {/* 4. Speed Trace */}
             <TelemetryCard
-              driverA={{ code: driverCodeA, color: "#00D2BE", data: telemetryDataA }}
-              driverB={driverCodeB ? { code: driverCodeB, color: "#FFD600", data: telemetryDataB } : null}
+              driverA={{ code: driverCodeA, data: telemetryDataA }}
+              driverB={driverCodeB ? { code: driverCodeB, data: telemetryDataB } : null}
               metric="speed"
               lapNumber={lapNumber}
               trackName={trackName}
@@ -941,9 +929,9 @@ export function InvestigationThread() {
     return null;
   })}</div>{
     /* Bottom-docked QuestionBar */
-  }<div className="border-t border-border-subtle pt-4 mt-6"><QuestionBar
+  }<div className="investigation-followup"><QuestionBar
     variant="inline"
-    placeholder="Ask a follow-up or enter custom what-if scenario..."
+    placeholder="Ask a follow-up question…"
     disabled={isStreaming || isLoading}
     onSubmit={handleFollowUpSubmit}
     prefillValue={prefillQuery}
@@ -955,39 +943,38 @@ export function InvestigationThread() {
     const telemetryDataA = telemetryToolData?.telemetry || [];
     const telemetryDataB = telemetryToolData?.comparative_telemetry || [];
     return (
-      <aside className="hidden lg:flex w-[600px] border-l border-border-subtle bg-surface-base flex-col animate-slide-in-right p-4 overflow-y-auto">
+      <aside className="investigation-overlay" aria-label="Expanded telemetry" ref={overlayRef} tabIndex={-1}>
         <div className="flex justify-between items-center border-b border-border-subtle pb-3 mb-4">
           <span className="text-mono-meta font-mono text-accent-primary tracking-widest">
-            Split-Screen Analysis • Overlay
+            Expanded telemetry
           </span>
           <button
             onClick={() => setExpandedTelemetry(null)}
             className="text-text-muted  font-mono text-mono-meta"
           >
-            [Close]
+            Close ×
           </button>
         </div>
         <div className="flex flex-col gap-6">
           <TelemetryCard
-            driverA={{ code: expandedTelemetry.driverA, color: "#00D2BE", data: telemetryDataA }}
-            driverB={{ code: expandedTelemetry.driverB || "", color: "#FFD600", data: telemetryDataB }}
+            driverA={{ code: expandedTelemetry.driverA, data: telemetryDataA }}
+            driverB={{ code: expandedTelemetry.driverB || "", data: telemetryDataB }}
             metric={expandedTelemetry.metric}
             lapNumber={expandedTelemetry.lapNumber}
             trackName={trackName}
-            highlightZone={{ startM: 1000, endM: 1500 }}
             variant="expanded"
           />
           <TelemetryCard
-            driverA={{ code: expandedTelemetry.driverA, color: "#00D2BE", data: telemetryDataA }}
-            driverB={{ code: expandedTelemetry.driverB || "", color: "#FFD600", data: telemetryDataB }}
+            driverA={{ code: expandedTelemetry.driverA, data: telemetryDataA }}
+            driverB={{ code: expandedTelemetry.driverB || "", data: telemetryDataB }}
             metric="throttle"
             lapNumber={expandedTelemetry.lapNumber}
             trackName={trackName}
             variant="expanded"
           />
           <TelemetryCard
-            driverA={{ code: expandedTelemetry.driverA, color: "#00D2BE", data: telemetryDataA }}
-            driverB={{ code: expandedTelemetry.driverB || "", color: "#FFD600", data: telemetryDataB }}
+            driverA={{ code: expandedTelemetry.driverA, data: telemetryDataA }}
+            driverB={{ code: expandedTelemetry.driverB || "", data: telemetryDataB }}
             metric="brake"
             lapNumber={expandedTelemetry.lapNumber}
             trackName={trackName}

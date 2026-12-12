@@ -4,6 +4,7 @@ import App from "./App";
 import "./index.css";
 import "./styles/racing.css";
 import "./styles/briefing.css";
+import "./styles/race-desk.css";
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <App />

@@ -1,34 +1,34 @@
 import { recoverTurn } from "@/lib/api";
 import React, { useState, useRef, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
-import { motion, AnimatePresence } from "framer-motion";
-import { BriefingHeader } from "@/components/BriefingHeader";
+import { useSearchParams } from "react-router-dom";
+import "@/styles/analysis-desk.css";
+import { MarkdownContent } from "@/components/MarkdownContent";
 import { StrategyReportCard } from "@/components/StrategyReportCard";
 import { WhatIfSimulationCard } from "@/components/WhatIfSimulationCard";
 import { submitStrategyQuery, fetchInvestigationById } from "@/lib/api";
-import { generateId, cn } from "@/lib/utils";
+import { generateId } from "@/lib/utils";
 
 const PRESET_QUERIES = [
   {
-    category: "Strategy Analysis",
+    category: "Race analysis",
     queries: [
       "Why did Verstappen finish P2 at the 2024 Dutch GP?",
       "What went wrong with Leclerc's strategy at the 2024 British GP?",
-      "Why did Russell finish P3 at the 2026 Miami Grand Prix?"
+      "How did Russell’s tyre strategy compare with his teammate at Miami?"
     ]
   },
   {
-    category: "What-If Counterfactuals",
+    category: "Pit scenarios",
     queries: [
       "What if Piastri pitted on lap 18 on hard tires at the 2024 Qatar GP?",
       "What if Hamilton pitted 5 laps earlier at the 2024 Dutch GP?",
-      "What if Verstappen had late braking into Turn 1 at Dutch GP?"
+      "What if Verstappen had switched to hard tyres at the Dutch GP?"
     ]
   }
 ];
 
 export function StrategyEngineer() {
-  const navigate = useNavigate();
+  const [presetGroup, setPresetGroup] = useState(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const paramId = searchParams.get("id");
 
@@ -40,7 +40,7 @@ export function StrategyEngineer() {
   const [submittedQuery, setSubmittedQuery] = useState("");
   const [error, setError] = useState(null);
 
-  const messagesEndRef = useRef(null);
+  const answerRef = useRef(null);
   const inputRef = useRef(null);
 
   // Restore history from paramId (?id=...)
@@ -99,6 +99,7 @@ export function StrategyEngineer() {
           }
         }
       } catch (err) {
+        if (isMounted) setError(err.message || "The saved strategy could not be opened.");
         console.warn("[StrategyEngineer] Failed to load history thread:", err);
       } finally {
         if (isMounted) setIsLoading(false);
@@ -106,14 +107,11 @@ export function StrategyEngineer() {
     }
     loadThread();
     return () => { isMounted = false; };
-  }, [paramId]);
+  }, [paramId, setSearchParams]);
 
-  // Auto-scroll to bottom of conversation on new messages or loading
   useEffect(() => {
-    if (chatHistory.length > 0 || isLoading) {
-      messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [chatHistory, isLoading]);
+    if (submittedQuery && chatHistory.length) answerRef.current?.focus({ preventScroll: true });
+  }, [chatHistory, submittedQuery]);
 
   const handleNewChat = () => {
     setSearchParams({}, { replace: true });
@@ -130,6 +128,10 @@ export function StrategyEngineer() {
     const textToSubmit = (queryText || question || "").trim();
     if (!textToSubmit || isLoading) return;
 
+    if (!localStorage.getItem("frontwing_token")) {
+      window.dispatchEvent(new CustomEvent("frontwing-open-auth-modal"));
+      return;
+    }
     setIsLoading(true);
     setSubmittedQuery(textToSubmit);
     setError(null);
@@ -207,10 +209,10 @@ export function StrategyEngineer() {
       }
     } catch (err) {
       console.error("[StrategyEngineer] Query error:", err);
-      setError(err.message || "Failed to execute strategy query. Please verify backend service.");
+      setQuestion(textToSubmit);
+      setError(err.message || "This strategy could not be analysed. Your question is ready to retry.");
     } finally {
       setIsLoading(false);
-      inputRef.current?.focus();
     }
   };
 
@@ -232,249 +234,61 @@ export function StrategyEngineer() {
     ];
   };
 
+  const selectQuestion = (text) => {
+    setQuestion(text);
+    inputRef.current?.focus();
+  };
+  const hasTurns = chatHistory.length > 0;
+  const suggestions = getContextualSuggestions();
+
   return (
-    <div className="workspace-page min-h-screen bg-canvas text-text-secondary flex flex-col font-sans selection:bg-accent-primary/20 selection:text-accent-primary">
-      {/* Top Header */}
-      <BriefingHeader
-        breadcrumbs={[{ label: "Strategy Engineer" }]}
-        sessionState={isLoading ? "loading" : "idle"}
-        onLogoClick={() => navigate("/")}
-        onBreadcrumbClick={() => navigate("/strategy")}
-      />
-
-      <main className="flex-1 max-w-[1440px] w-full mx-auto px-4 lg:px-8 py-6 space-y-6">
-        {/* Page Banner & Chat Controls */}
-        <div className="strategy-intro">
-          <section className="workspace-banner" aria-labelledby="strategy-heading">
-            <div>
-              <div className="eyebrow">02 / THE STRATEGY ENGINEER</div>
-              <h1 id="strategy-heading">CHANGE<br /><em>THE OUTCOME.</em></h1>
-              <p>Move the pit stop. Switch the compound. Find out what a different call could have changed, using the evidence from the race.</p>
-            </div>
-            <div className="banner-actions"><span className="banner-index" aria-hidden="true">02</span><button onClick={handleNewChat} className="btn-f1-primary">+ NEW STRATEGY</button></div>
-          </section>
-
-          {/* Active Conversation Context Bar */}
-          {activeContext.driver_name && (
-            <div className="mt-4 pt-3 border-t border-border-subtle flex flex-wrap items-center justify-between gap-2 text-xs font-mono type-tabular">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-timing-green animate-pulse" />
-                <span className="text-text-muted">Active Strategy Thread:</span>
-                <span className="text-accent-primary font-bold">{activeContext.driver_name}</span>
-                <span className="text-text-muted">•</span>
-                <span className="text-timing-yellow font-bold">
-                  {activeContext.grand_prix} {activeContext.season || ""}
-                </span>
-                <span className="text-text-muted">
-                  ({chatHistory.length} {chatHistory.length === 1 ? "query" : "queries"})
-                </span>
-              </div>
-              <button
-                onClick={handleNewChat}
-                className="text-[11px] text-text-muted   transition-colors"
-              >
-                Start different driver/session
-              </button>
-            </div>
-          )}
+    <main className="analysis-desk strategy-desk">
+      <header className={hasTurns ? "desk-hero is-thread" : "desk-hero"}>
+        <div>
+          <p className="desk-rubric">Pit wall / Race modelling</p>
+          <h1>Strategy <em>Engineer.</em></h1>
+          <p className="desk-dek">Review a driver’s race or change a pit call to see how the projected result moves.</p>
         </div>
-
-        {/* Initial Empty State Preset Query Suggestions */}
-        {chatHistory.length === 0 && !isLoading && (
-          <div className="workspace-presets space-y-4">
-            <div className="flex items-center justify-between border-b border-border-subtle pb-3">
-              <span className="text-xs font-mono font-bold text-text-primary tracking-wide flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-accent-primary" />
-                Suggested Strategy Scenarios:
-              </span>
-              <span className="text-[11px] font-mono text-text-muted">
-                Click any scenario or enter your own below
-              </span>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {PRESET_QUERIES.map((cat) => (
-                <div key={cat.category} className="space-y-2">
-                  <span className="text-[11px] font-mono font-bold text-accent-primary tracking-wide">
-                    {cat.category}
-                  </span>
-                  <div className="flex flex-col gap-2">
-                    {cat.queries.map((preset) => (
-                      <button
-                        key={preset}
-                        onClick={() => {
-                          setQuestion(preset);
-                          inputRef.current?.focus();
-                        }}
-                        className="p-3 text-left text-xs font-mono rounded bg-surface-raised border border-border-subtle   text-text-secondary  transition-all group flex items-center justify-between gap-2 shadow-sm"
-                      >
-                        <span>{preset}</span>
-                        <span className="text-text-muted  transition-colors">→</span>
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Threaded Conversation Messages Stream */}
-        {chatHistory.length > 0 && (
-          <div className="space-y-8">
-            {chatHistory.map((turn, index) => (
-              <div key={turn.id} className="space-y-4">
-                {/* User Query Banner */}
-                <div className="flex items-center gap-3 p-3.5 rounded bg-surface-raised border border-border-subtle shadow-xs">
-                  <div className="w-7 h-7 rounded-full bg-accent-primary/15 border border-accent-primary/30 flex items-center justify-center text-xs font-mono font-bold text-accent-primary shrink-0">
-                    Q{index + 1}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[10px] font-mono text-text-muted tracking-wide">
-                        Race Engineer Inquiry
-                      </span>
-                      <span className="text-[10px] font-mono text-text-muted type-tabular">
-                        {new Date(turn.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}
-                      </span>
-                    </div>
-                    <p className="text-sm font-sans font-bold text-text-primary mt-0.5 break-words">
-                      "{turn.question}"
-                    </p>
-                  </div>
-                </div>
-
-                {/* Assistant Strategy Report / Simulation Card */}
-                {turn.response && (
-                  <div className="pl-0 sm:pl-3 space-y-4">
-                    {(turn.response.needs_clarification || turn.response.status === "data_unavailable") && (
-                      <p role="status" className="border border-border-subtle bg-surface-raised p-4 text-text-primary">
-                        {turn.response.message}
-                      </p>
-                    )}
-                    {turn.response.query_type === "strategy_analysis" && turn.response.strategy_report && (
-                      <StrategyReportCard
-                        report={turn.response.strategy_report}
-                        driverName={turn.response.driver_name}
-                        grandPrix={turn.response.grand_prix}
-                        season={turn.response.season}
-                        latencyMs={turn.response.latency_ms}
-                      />
-                    )}
-
-                    {turn.response.query_type === "strategy_whatif" && turn.response.whatif_simulation && (
-                      <WhatIfSimulationCard
-                        simulation={turn.response.whatif_simulation}
-                        sessionId={turn.response.session_id}
-                        driverName={turn.response.driver_name}
-                        grandPrix={turn.response.grand_prix}
-                        season={turn.response.season}
-                        latencyMs={turn.response.latency_ms}
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
-
-        {/* Loading Indicator */}
-        <AnimatePresence>
-          {isLoading && (() => {
-            return (
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                className="rounded border border-border-subtle bg-surface-base p-6 text-center shadow-sm"
-              >
-                <div className="inline-flex items-center gap-3">
-                  <div className="w-5 h-5 border-2 border-accent-primary border-t-transparent rounded-full animate-spin" />
-                  <span className="font-mono text-sm font-semibold text-text-primary tracking-wide">
-                    Preparing your strategy report…
-                  </span>
-                </div>
-                <p className="text-xs text-text-muted mt-2">
-                  Your investigation can be reopened from the homepage.
-                </p>
-              </motion.div>
-            );
-          })()}
-        </AnimatePresence>
-
-        {/* Error Banner */}
-        {error && (
-          <motion.div
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            className="rounded border border-accent-danger/40 bg-accent-danger/10 p-4 text-accent-danger"
-          >
-            <div className="flex items-center gap-2 mb-1">
-              <span className="text-xs font-mono font-bold">Error Executing Strategy Query</span>
-            </div>
-            <p className="text-sm font-mono">{error}</p>
-          </motion.div>
-        )}
-
-        {/* Dynamic Contextual Follow-up Suggestions for Existing Thread */}
-        {chatHistory.length > 0 && !isLoading && (
-          <div className="p-3 rounded border border-border-subtle bg-surface-base flex flex-col gap-2">
-            <span className="text-[10px] font-mono text-text-muted tracking-wide flex items-center gap-1.5">
-              <span className="text-accent-primary font-bold"></span> Continuation Suggestions:
-            </span>
-            <div className="flex flex-wrap gap-2">
-              {getContextualSuggestions().map((suggestion) => (
-                <button
-                  key={suggestion}
-                  onClick={() => {
-                    setQuestion(suggestion);
-                    inputRef.current?.focus();
-                  }}
-                  disabled={isLoading}
-                  className="btn-f1-secondary text-xs px-3 py-1.5 rounded text-left truncate max-w-full"
-                >
-                  {suggestion}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* Dedicated Chat Input Bar */}
-        <div className="strategy-composer sticky bottom-4 z-30 rounded border border-border-subtle bg-surface-base/95 backdrop-blur-md p-3.5 shadow-xl">
-          <form onSubmit={handleSubmitForm} className="relative flex items-center">
-            <div className="absolute left-3.5 flex items-center pointer-events-none">
-              <span className="text-accent-primary font-mono text-xs font-bold tracking-wider">
-                {activeContext.driver_name ? `${activeContext.driver_name.split(" ").pop()} >` : "Strategy >"}
-              </span>
-            </div>
-            <input
-              ref={inputRef}
-              aria-label="Strategy question"
-              type="text"
-              value={question}
-              onChange={(e) => setQuestion(e.target.value)}
-              placeholder={
-                chatHistory.length > 0
-                  ? `Ask follow-up (e.g. 'what if he pitted on lap 18 instead?' or 'what if he switched to softs?')`
-                  : "Ask strategy question (e.g. 'Why did Hamilton finish P3 at Silverstone?' or 'What if Piastri pitted on lap 18 at Qatar?')"
-              }
-              className="w-full bg-surface-raised border border-border-subtle rounded pl-32 sm:pl-36 pr-28 py-3 text-sm text-text-primary placeholder:text-text-muted focus:outline-none focus:border-border-focus focus:ring-1 focus:ring-border-focus transition-all font-sans"
-              disabled={isLoading}
-            />
-            <button
-              type="submit"
-              disabled={isLoading || !question.trim()}
-              className="absolute right-2 btn-f1-primary px-4 py-2 text-xs"
-            >
-              {isLoading ? "Running..." : "Analyze"}
-            </button>
-          </form>
-        </div>
-
-        <div ref={messagesEndRef} />
-      </main>
-    </div>
+        {!hasTurns && <figure className="desk-image"><img src="/pit-stop-illustration.webp" alt="A pit crew changing a slick front tyre." /><figcaption>Pit lane illustration</figcaption></figure>}
+        {hasTurns && <button className="desk-secondary" onClick={handleNewChat} disabled={isLoading}>New strategy</button>}
+      </header>
+      {hasTurns && (
+        <section className="desk-turns" aria-label="Strategy reports">
+          {chatHistory.map((turn, idx) => {
+            const response = turn.response || {};
+            const report = response.query_type === "strategy_analysis" && response.strategy_report;
+            const simulation = response.query_type === "strategy_whatif" && response.whatif_simulation;
+            return <article className="desk-turn" key={turn.id}>
+              <header>
+                <p className="desk-rubric">Strategy question {String(idx + 1).padStart(2, "0")}</p>
+                <h2 tabIndex={-1} ref={idx === chatHistory.length - 1 ? answerRef : null}>{turn.question}</h2>
+                <p className="desk-meta">{[response.driver_name, response.grand_prix, response.season].filter(Boolean).join(" / ")}</p>
+              </header>
+              {report && <StrategyReportCard report={report} driverName={response.driver_name} grandPrix={response.grand_prix} season={response.season} latencyMs={response.latency_ms}/>}
+              {simulation && <WhatIfSimulationCard simulation={simulation} sessionId={response.session_id} driverName={response.driver_name} grandPrix={response.grand_prix} season={response.season} latencyMs={response.latency_ms}/>}
+              {!report && !simulation && <div className="desk-notice" role="status"><MarkdownContent content={response.message || response.final_answer || response.executive_summary || response.error || "The service returned no report for this question."}/></div>}
+            </article>;
+          })}
+        </section>
+      )}
+      {isLoading && <div role="status" className="desk-notice desk-loading"><strong>{submittedQuery ? "Preparing your strategy report…" : "Opening your strategy…"}</strong><p>{submittedQuery || "Reading saved race evidence."}</p></div>}
+      {error && <div role="alert" className="desk-notice"><strong>Strategy unavailable</strong><p>{error}</p></div>}
+      <div className="strategy-station">
+        <form onSubmit={handleSubmitForm} className="desk-form">
+          <p className="desk-rubric">{hasTurns ? "Continue the analysis" : "Scenario input"}</p>
+          <h2><label htmlFor="strategy-question">{hasTurns ? "Follow up." : "Your pit call."}</label></h2>
+          <textarea ref={inputRef} aria-label="Strategy question" id="strategy-question" rows="3" value={question} onChange={event=>setQuestion(event.target.value)} disabled={isLoading}
+            placeholder={hasTurns ? "What if he boxed two laps earlier?" : "Which driver, race and strategy would you like to investigate?"}
+            onKeyDown={event=>{if (event.key==="Enter" && (event.ctrlKey || event.metaKey)) {event.preventDefault();handleExecuteQuery(question);}}}/>
+          <div className="desk-form-actions"><button type="submit" className="desk-primary" disabled={isLoading || !question.trim()}>{isLoading ? "Analysing…" : "Analyse strategy"}</button>
+            <span className="desk-meta">{hasTurns && activeContext.driver_name ? activeContext.driver_name : "Ctrl / ⌘ + Enter"}</span></div>
+        </form>
+        <section className="desk-scenarios" aria-label="Suggested questions">
+          <h2>{hasTurns && suggestions.length ? "Follow-up questions" : "Starting scenarios"}</h2>
+          {(!hasTurns || !suggestions.length) && <div className="desk-tabs" role="group" aria-label="Scenario type">{PRESET_QUERIES.map((item,i)=><button key={item.category} type="button" aria-pressed={i===presetGroup} onClick={()=>setPresetGroup(i)}>{item.category}</button>)}</div>}
+          <div className="desk-options" key={hasTurns ? "followups" : presetGroup}>{(hasTurns && suggestions.length ? suggestions : PRESET_QUERIES[presetGroup].queries).map(text=><button key={text} type="button" disabled={isLoading} onClick={()=>selectQuestion(text)}>{text}</button>)}</div>
+        </section>
+      </div>
+    </main>
   );
 }

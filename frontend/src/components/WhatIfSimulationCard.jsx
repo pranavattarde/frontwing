@@ -17,7 +17,7 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
         className="rounded border border-accent-danger/40 bg-surface-base p-6 shadow-sm"
       >
         <div className="flex items-center gap-2 mb-3">
-          <span className="px-2 py-0.5 text-xs font-mono font-bold bg-accent-danger text-text-primary rounded-sm">
+          <span className="px-2 py-0.5 text-xs font-mono font-bold bg-text-primary text-surface-canvas rounded-sm">
             ! Simulation Boundary
           </span>
           <span className="text-xs font-mono text-text-muted">
@@ -34,7 +34,7 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
         </p>
 
         <div className="p-3 bg-surface-raised border border-border-subtle rounded">
-          <span className="text-[11px] font-mono text-text-muted block mb-1">
+          <span className="text-xs font-mono text-text-muted block mb-1">
             What can be simulated:
           </span>
           <ul className="text-xs font-mono text-text-secondary space-y-1">
@@ -53,18 +53,18 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
     analysis_summary = ""
   } = simulation;
 
-  const netDelta = simulated_scenario.net_time_delta_s ?? 0;
+  const netDelta = simulated_scenario.net_time_delta_s;
   const netDeltaSign = netDelta >= 0 ? "+" : "";
-  const posChange = simulated_scenario.position_change ?? 0;
-  const posChangeStr = posChange > 0 ? `+${posChange}` : `${posChange}`;
+  const posChange = simulated_scenario.position_change;
+  const posChangeStr = posChange == null ? "N/A" : posChange > 0 ? `+${posChange}` : `${posChange}`;
 
   const getCompoundColor = (compound) => {
     const c = String(compound || "").toUpperCase();
     if (c.includes("SOFT")) return "bg-accent-danger/15 text-accent-danger border-accent-danger/30";
     if (c.includes("MEDIUM")) return "bg-timing-yellow/15 text-timing-yellow border-timing-yellow/30";
-    if (c.includes("HARD")) return "bg-white/10 text-white border-white/30";
+    if (c.includes("HARD")) return "bg-surface-raised text-text-primary border-border-medium";
     if (c.includes("INTER")) return "bg-timing-green/15 text-timing-green border-timing-green/30";
-    if (c.includes("WET")) return "bg-[#0070FF]/15 text-[#3671C6] border-[#0070FF]/30";
+    if (c.includes("WET")) return "bg-surface-raised text-tyre-wet border-tyre-wet";
     return "bg-surface-raised text-text-muted border-border-subtle";
   };
 
@@ -80,7 +80,7 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
         
         <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
           <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 text-[11px] font-mono font-bold tracking-wider uppercase bg-accent-primary text-text-primary rounded-sm">
+            <span className="px-2.5 py-1 text-xs font-mono font-bold tracking-wider uppercase bg-text-primary text-surface-canvas rounded-sm">
               Counterfactual Simulation
             </span>
             <span className="text-xs font-mono text-text-muted">
@@ -102,7 +102,7 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
               <span className="text-xs font-mono font-bold text-text-muted tracking-wider">
                 Original Race Outcome
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-base border border-border-subtle text-text-muted">
+              <span className="text-xs font-mono px-2 py-0.5 rounded bg-surface-base border border-border-subtle text-text-muted">
                 Actual
               </span>
             </div>
@@ -111,19 +111,19 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
               <div className="flex items-baseline justify-between">
                 <span className="text-xs font-mono text-text-muted">Finish Position:</span>
                 <span className="text-2xl font-mono font-bold text-text-primary">
-                  P{original_scenario.finish_position ?? ":"}
+                  P{original_scenario.finish_position ?? "N/A"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono text-text-muted">Actual Pit Stop:</span>
                 <span className="text-sm font-mono font-bold text-text-primary">
-                  Lap {original_scenario.pit_lap ?? ":"}
+                  Lap {original_scenario.pit_lap ?? "N/A"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono text-text-muted">Tyre Compound:</span>
                 <span className={cn("px-2 py-0.5 text-xs font-mono font-bold border rounded", getCompoundColor(original_scenario.compound))}>
-                  {original_scenario.compound || "HARD"}
+                  {original_scenario.compound || "N/A"}
                 </span>
               </div>
             </div>
@@ -135,7 +135,7 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
               <span className="text-xs font-mono font-bold text-accent-primary tracking-wider">
                 Simulated Counterfactual
               </span>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-accent-primary text-text-primary font-bold">
+              <span className="text-xs font-mono px-2 py-0.5 rounded bg-text-primary text-surface-canvas font-bold">
                 Simulated
               </span>
             </div>
@@ -145,7 +145,7 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
                 <span className="text-xs font-mono text-text-muted">Projected Finish:</span>
                 <div className="flex items-baseline gap-2">
                   <span className="text-2xl font-mono font-bold text-accent-primary">
-                    P{simulated_scenario.finish_position ?? ":"}
+                    P{simulated_scenario.finish_position ?? "N/A"}
                   </span>
                   <span className={cn(
                     "text-xs font-mono font-bold",
@@ -158,13 +158,13 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono text-text-muted">Simulated Pit Stop:</span>
                 <span className="text-sm font-mono font-bold text-text-primary">
-                  Lap {simulated_scenario.simulated_pit_lap ?? ":"}
+                  Lap {simulated_scenario.simulated_pit_lap ?? "N/A"}
                 </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-xs font-mono text-text-muted">Target Compound:</span>
                 <span className={cn("px-2 py-0.5 text-xs font-mono font-bold border rounded", getCompoundColor(simulated_scenario.target_compound))}>
-                  {simulated_scenario.target_compound || "HARD"}
+                  {simulated_scenario.target_compound || "N/A"}
                 </span>
               </div>
             </div>
@@ -174,30 +174,30 @@ export function WhatIfSimulationCard({ sessionId, simulation, driverName, grandP
         {/* Net Time Delta Callout */}
         <div className="p-4 rounded bg-surface-base border border-border-subtle flex flex-wrap items-center justify-between gap-4 mb-4 type-tabular">
           <div>
-            <span className="text-[10px] font-mono text-text-muted uppercase block">
+            <span className="text-xs font-mono text-text-muted uppercase block">
               Net Race Time Delta
             </span>
             <span className={cn(
               "text-2xl font-mono font-bold",
-              netDelta >= 0 ? "text-timing-green" : "text-accent-danger"
+              netDelta == null ? "text-text-muted" : netDelta >= 0 ? "text-timing-green" : "text-accent-danger"
             )}>
-              {netDeltaSign}{netDelta}s {netDelta >= 0 ? "Time Gained" : "Time Lost"}
+              {netDelta == null ? "N/A" : `${netDeltaSign}${netDelta}s ${netDelta >= 0 ? "Time gained" : "Time lost"}`}
             </span>
           </div>
 
           {/* Physics trade-off breakdown */}
           <div className="flex flex-wrap gap-2 text-xs font-mono">
             <div className="px-3 py-1.5 rounded bg-surface-raised border border-border-subtle">
-              <span className="text-text-muted block text-[10px]">Undercut Gain</span>
-              <span className="font-bold text-text-primary">{simulated_scenario.undercut_gain_s || 0}s</span>
+              <span className="text-text-muted block text-xs">Undercut Gain</span>
+              <span className="font-bold text-text-primary">{simulated_scenario.undercut_gain_s == null ? "N/A" : simulated_scenario.undercut_gain_s + "s"}</span>
             </div>
             <div className="px-3 py-1.5 rounded bg-surface-raised border border-border-subtle">
-              <span className="text-text-muted block text-[10px]">Traffic Loss</span>
-              <span className="font-bold text-text-primary">{simulated_scenario.traffic_loss_s || 0}s</span>
+              <span className="text-text-muted block text-xs">Traffic Loss</span>
+              <span className="font-bold text-text-primary">{simulated_scenario.traffic_loss_s == null ? "N/A" : simulated_scenario.traffic_loss_s + "s"}</span>
             </div>
             <div className="px-3 py-1.5 rounded bg-surface-raised border border-border-subtle">
-              <span className="text-text-muted block text-[10px]">Pit Lane Loss</span>
-              <span className="font-bold text-text-primary">{simulated_scenario.pit_loss_s || 22.0}s</span>
+              <span className="text-text-muted block text-xs">Pit Lane Loss</span>
+              <span className="font-bold text-text-primary">{simulated_scenario.pit_loss_s == null ? "N/A" : simulated_scenario.pit_loss_s + "s"}</span>
             </div>
           </div>
         </div>

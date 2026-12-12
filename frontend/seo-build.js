@@ -7,11 +7,22 @@ const escape = (s) => s.replaceAll('&', '&amp;').replaceAll('"', '&quot;').repla
 // Real HTML documents, identical for people and crawlers, with the React tools intact.
 export function seoDocuments() {
   let output;
+  let building;
   return {
     name: 'frontwing-public-documents',
-    apply: 'build',
-    configResolved(config) { output = path.resolve(config.root, config.build.outDir); },
+    configureServer(server) {
+      // Vite's SPA fallback otherwise intercepts the three public reading pages.
+      server.middlewares.use((request, _response, next) => {
+        const [pathname, query] = (request.url || '').split('?');
+        if (/^\/(?:about|guides\/f1-(?:telemetry|strategy))\/?$/.test(pathname)) {
+          request.url = pathname.replace(/\/?$/, '/index.html') + (query ? '?' + query : '');
+        }
+        next();
+      });
+    },
+    configResolved(config) { building = config.command === 'build'; output = path.resolve(config.root, config.build.outDir); },
     async closeBundle() {
+      if (!building) return;
       const release = process.env.VERCEL_GIT_COMMIT_SHA || process.env.GITHUB_SHA || process.env.RELEASE_SHA || null;
       await fs.writeFile(path.join(output, 'release.json'), JSON.stringify({ release }));
       const home = await fs.readFile(path.join(output, 'index.html'), 'utf8');

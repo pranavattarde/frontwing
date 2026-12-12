@@ -248,13 +248,13 @@ export function TelemetryComparisonCard({
             driverA={{
               code: codeA,
               name: nameA,
-              color: "#E10600",
+              color: "var(--red)",
               data: telemetryDataA
             }}
             driverB={{
               code: codeB,
               name: nameB,
-              color: "#FFD600",
+              color: "var(--wet)",
               data: telemetryDataB
             }}
             lapNumber={lapNumberA}

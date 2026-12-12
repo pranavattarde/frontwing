@@ -1,3 +1,9 @@
+## 2026-12-12 · Race desk and shared appearance
+
+- Added persistent light and dark themes to the application, static guides, archive and account forms.
+- Connected the latest classified race to a lap-by-lap timing chart, the selected briefing moment and Ghost Battle. The new read-only gateway endpoint uses existing race evidence.
+- Updated the garage, 3D replay, lap comparison, strategy, investigation and classification layouts for phones and desktop.
+
 ## 2026-11-30 · Published races and 3D replay
 
 - Added scheduled ingestion of the latest classified race, including lap timing and a stored replay for its first two finishers. Upcoming sessions become selectable for replay after results are published.

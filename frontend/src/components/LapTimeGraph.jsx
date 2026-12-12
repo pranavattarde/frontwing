@@ -68,7 +68,7 @@ export function LapTimeGraph({
               x={padding - 10}
               y={padding - 18}
               textAnchor="start"
-              fill="#8E9AA8"
+              fill="var(--muted)"
               fontSize="10"
               fontWeight="bold"
               className="font-mono tracking-wider"
@@ -82,8 +82,8 @@ export function LapTimeGraph({
               const yPos = getY(yVal);
               return (
                 <g key={idx}>
-                  <line x1={padding} y1={yPos} x2={width - padding} y2={yPos} stroke="#1C2025" strokeDasharray="3 3" />
-                  <text x={padding - 8} y={yPos + 4} textAnchor="end" fill="#8E9AA8" fontSize="11" fontWeight="600" className="font-mono type-tabular">
+                  <line x1={padding} y1={yPos} x2={width - padding} y2={yPos} stroke="var(--rule)" strokeDasharray="3 3" />
+                  <text x={padding - 8} y={yPos + 4} textAnchor="end" fill="var(--muted)" fontSize="11" fontWeight="600" className="font-mono type-tabular">
                     {yVal.toFixed(1)}s
                   </text>
                 </g>
@@ -104,8 +104,8 @@ export function LapTimeGraph({
                 const xPos = getX(l);
                 return (
                   <g key={`x-tick-${l}`}>
-                    <line x1={xPos} y1={height - padding} x2={xPos} y2={height - padding + 4} stroke="#2D3748" strokeWidth="1" />
-                    <text x={xPos} y={height - padding + 16} textAnchor="middle" fill="#8E9AA8" fontSize="10" fontWeight="600" className="font-mono type-tabular">
+                    <line x1={xPos} y1={height - padding} x2={xPos} y2={height - padding + 4} stroke="var(--keyline)" strokeWidth="1" />
+                    <text x={xPos} y={height - padding + 16} textAnchor="middle" fill="var(--muted)" fontSize="10" fontWeight="600" className="font-mono type-tabular">
                       L{l}
                     </text>
                   </g>
@@ -118,7 +118,7 @@ export function LapTimeGraph({
               x={width / 2}
               y={height - padding + 30}
               textAnchor="middle"
-              fill="#8E9AA8"
+              fill="var(--muted)"
               fontSize="10"
               fontWeight="bold"
               className="font-mono tracking-wider"
@@ -126,8 +126,8 @@ export function LapTimeGraph({
               Lap Number →
             </text>
 
-            <path d={pathA} fill="none" stroke="#E10600" strokeWidth="2.5" strokeLinecap="round" />
-            {pathB && <path d={pathB} fill="none" stroke="#FFD600" strokeWidth="2" strokeDasharray="4 2" />}
+            <path d={pathA} fill="none" stroke="var(--red)" strokeWidth="2.5" strokeLinecap="round" />
+            {pathB && <path d={pathB} fill="none" stroke="var(--warning)" strokeWidth="2" strokeDasharray="4 2" />}
 
             {data.map((d, i) => {
               const isHovered = hoveredLap?.lap === d.lap;
@@ -138,8 +138,8 @@ export function LapTimeGraph({
                   cx={getX(d.lap)}
                   cy={getY(d.lap_time)}
                   r={isHovered ? 6.5 : 3.5}
-                  fill={isPB ? "#00D26A" : "#E10600"}
-                  stroke={isHovered ? "#FFFFFF" : "rgba(0,0,0,0.5)"}
+                  fill={isPB ? "var(--success)" : "var(--red)"}
+                  stroke={isHovered ? "var(--ink)" : "rgba(0,0,0,0.5)"}
                   strokeWidth={isHovered ? 2 : 0.5}
                   className="cursor-pointer transition-[r,stroke-width] duration-150 ease-out"
                   onMouseEnter={() => setHoveredLap(d)}
@@ -209,8 +209,8 @@ export function LapTimeGraph({
                   const yPos = 200 - pct * 180;
                   return (
                     <g key={idx}>
-                      <line x1={60} y1={yPos} x2={760} y2={yPos} stroke="#1C2025" strokeDasharray="3 3" />
-                      <text x={50} y={yPos + 5} textAnchor="end" fill="#8E9AA8" fontSize="13" fontWeight="bold" className="font-mono type-tabular">
+                      <line x1={60} y1={yPos} x2={760} y2={yPos} stroke="var(--rule)" strokeDasharray="3 3" />
+                      <text x={50} y={yPos + 5} textAnchor="end" fill="var(--muted)" fontSize="13" fontWeight="bold" className="font-mono type-tabular">
                         {yVal.toFixed(1)}s
                       </text>
                     </g>
@@ -220,7 +220,7 @@ export function LapTimeGraph({
                 <path
                   d={data.map((d, i) => `${i === 0 ? "M" : "L"} ${60 + ((d.lap - minLap) / Math.max(1, maxLap - minLap)) * 700} ${200 - ((d.lap_time - minTime) / Math.max(0.1, maxTime - minTime)) * 180}`).join(" ")}
                   fill="none"
-                  stroke="#E10600"
+                  stroke="var(--red)"
                   strokeWidth="3"
                 />
 
@@ -233,7 +233,7 @@ export function LapTimeGraph({
                       cx={cx}
                       cy={cy}
                       r={4.5}
-                      fill={d.lap_time === fastestLapTime ? "#00D26A" : "#E10600"}
+                      fill={d.lap_time === fastestLapTime ? "var(--success)" : "var(--red)"}
                     />
                   );
                 })}

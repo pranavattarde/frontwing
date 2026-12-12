@@ -1,0 +1,432 @@
+.race-replay {
+  --pit-ink: var(--ink);
+  --pit-dim: var(--muted);
+  --pit-line: var(--rule);
+  --pit-bg: var(--panel);
+  color: var(--pit-ink);
+  background: var(--pit-bg);
+  border: 1px solid var(--pit-line);
+  scroll-margin-top: 1rem;
+}
+.replay-heading,
+.replay-transport-head,
+.replay-keys,
+.replay-board-head label {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.replay-heading {
+  padding: 0.8rem 1rem;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--pit-line);
+}
+.replay-heading p,
+.replay-board-head label,
+.replay-source,
+.replay-instruments dt,
+.replay-session-best p {
+  font: 0.72rem var(--font-mono, monospace);
+  letter-spacing: 0.04em;
+  color: var(--pit-dim);
+}
+.replay-heading h2 {
+  font-size: clamp(1.35rem, 3vw, 2.2rem);
+  font-weight: 650;
+  line-height: 1.12;
+  letter-spacing: -0.035em;
+}
+.replay-desk {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) minmax(20rem, 1fr);
+  align-items: stretch;
+}
+.replay-driving-view {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.replay-driving-view .battle-canvas {
+  flex: 1;
+  height: clamp(290px, 46vh, 620px);
+  min-height: 280px;
+}
+.replay-transport,
+.replay-board,
+.replay-source {
+  padding: 0.75rem 1rem;
+}
+.replay-transport {
+  border-block: 1px solid var(--pit-line);
+}
+.replay-transport-head b {
+  margin-right: auto;
+}
+.replay-transport-head output,
+.replay-instruments dd {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.replay-transport-head span,
+.replay-grid caption small {
+  color: var(--pit-dim);
+  font-size: 0.75rem;
+}
+.replay-transport input {
+  width: 100%;
+  min-height: 1.85rem;
+  accent-color: var(--red);
+}
+.replay-keys button,
+.replay-keys select,
+.replay-board select,
+.replay-plain {
+  border: 1px solid var(--pit-line);
+  padding: 0.4rem 0.65rem;
+  background: var(--paper);
+  color: var(--pit-ink);
+}
+.replay-keys .replay-play {
+  min-width: 5rem;
+  background: var(--pit-ink);
+  color: var(--paper);
+  font-weight: 700;
+}
+.replay-keys label {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+.replay-board {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.7rem;
+  border-left: 1px solid var(--pit-line);
+}
+.replay-board-head label {
+  justify-content: space-between;
+}
+.replay-board-head p {
+  font-size: 0.8rem;
+  margin-top: 0.5rem;
+}
+.replay-instruments {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.5rem;
+  border-block: 1px solid var(--pit-line);
+  padding-block: 0.6rem;
+}
+.replay-instruments dd {
+  font-size: clamp(0.95rem, 1.6vw, 1.45rem);
+  font-weight: 650;
+}
+.replay-instruments small {
+  font-size: 0.66rem;
+  font-weight: 400;
+}
+.replay-table-scroll {
+  overflow: auto;
+  min-width: 0;
+  max-height: clamp(6rem, 17vh, 14rem);
+  scrollbar-width: thin;
+}
+.replay-grid {
+  width: 100%;
+  font: 0.73rem var(--font-mono, monospace);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.replay-grid caption,
+.replay-session-best p {
+  text-align: left;
+  color: var(--pit-ink);
+  font-size: 0.77rem;
+  margin-bottom: 0.3rem;
+  font-weight: 600;
+}
+.replay-grid thead th {
+  position: sticky;
+  top: 0;
+  background: var(--pit-bg);
+  color: var(--pit-dim);
+}
+.replay-grid :is(td, th) {
+  padding: 0.24rem 0.32rem;
+  border-bottom: 1px solid var(--pit-line);
+  font-weight: 400;
+}
+.replay-grid th:first-child {
+  position: sticky;
+  left: 0;
+  text-align: left;
+  background: var(--pit-bg);
+}
+.replay-grid tbody button {
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.17rem;
+}
+.replay-grid [aria-current="true"] th,
+.replay-grid strong {
+  color: var(--red);
+  font-weight: 700;
+}
+.replay-session-best span {
+  display: inline-block;
+  margin: 0 0.6rem 0.2rem 0;
+  font-size: 0.73rem;
+  color: var(--pit-dim);
+}
+.replay-session-best b {
+  color: var(--pit-ink);
+}
+.replay-source {
+  line-height: 1.5;
+  border-top: 1px solid var(--pit-line);
+}
+@media (max-width: 760px) {
+  .replay-desk {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .replay-board {
+    border-left: 0;
+  }
+  .replay-driving-view .battle-canvas {
+    min-height: 180px;
+    height: clamp(180px, 33svh, 320px);
+    flex: auto;
+  }
+  .replay-board,
+  .replay-transport,
+  .replay-heading {
+    padding: 0.6rem 0.7rem;
+  }
+  .replay-instruments {
+    gap: 0.25rem;
+  }
+  .replay-board-head p {
+    margin-top: 0.2rem;
+  }
+  .replay-driving-view .battle-canvas canvas {
+    touch-action: pan-y;
+  }
+  .replay-keys button,
+  .replay-plain,
+  .replay-keys select {
+    min-height: 2.5rem;
+  }
+}
+
+.race-replay .replay-heading {
+  background: var(--paper);
+  padding: clamp(1rem, 2vw, 2rem);
+  border-top: 3px solid var(--red);
+}
+.race-replay .replay-heading h1 {
+  font: 800 clamp(2.1rem, 3.7vw, 4.6rem) / 0.97 var(--font-display);
+  color: var(--ink);
+  letter-spacing: -0.035em;
+  margin: 0.35rem 0 0;
+}
+.race-replay .replay-transport,
+.race-replay .replay-board {
+  padding: clamp(0.8rem, 1.35vw, 1.45rem);
+}
+.race-replay :is(button, select) {
+  cursor: pointer;
+  min-height: 42px;
+}
+.race-replay .replay-board-head label,
+.race-replay .replay-grid caption {
+  font-weight: 700;
+  color: var(--ink);
+}
+.race-replay .replay-grid caption,
+.race-replay .replay-board-head label {
+  font-size: 0.88rem;
+}
+.race-replay .replay-instruments dt {
+  font-size: 0.77rem;
+}
+.race-replay .replay-instruments dd {
+  font: 800 clamp(1.36rem, 2.5vw, 2.35rem) / 1.1 var(--font-display);
+  color: var(--ink);
+  margin-top: 0.15rem;
+}
+.race-replay .replay-source {
+  font: 400 0.85rem/1.5 var(--font-sans, sans-serif);
+  color: var(--muted);
+}
+.race-replay .replay-plain {
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0.55rem 1rem;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.race-replay .replay-keys button {
+  padding-inline: 1rem;
+}
+.race-replay .replay-play {
+  background: #be140c;
+  color: #fff8f0;
+  border-color: #be140c;
+}
+.replay-table-scroll:focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 1px;
+}
+@media (max-width: 760px) {
+  .race-replay .replay-transport-head {
+    gap: 0.5rem;
+  }
+  .race-replay .replay-grid td,
+  .race-replay .replay-grid th {
+    padding: 0.18rem 0.3rem;
+  }
+  .race-replay .replay-instruments {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .race-replay .replay-board {
+    border-top: 1px solid var(--rule);
+  }
+}
+
+.replay-driving-view .replay-view {
+  flex: 1;
+  min-width: 0;
+}
+.replay-instruments[data-count="6"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.replay-instruments dd small {
+  font-family: var(--font-body);
+  font-size: 0.75rem;
+}
+.replay-board select {
+  max-width: 100%;
+}
+.replay-board-head {
+  min-width: 0;
+}
+.replay-transport,
+.replay-transport label,
+.replay-board label {
+  min-width: 0;
+}
+.replay-keys select {
+  padding-inline: 0.4rem;
+}
+.replay-keys button,
+.replay-keys label {
+  font-size: 0.9rem;
+}
+.replay-board .replay-grid tbody button {
+  min-height: 32px;
+}
+.replay-heading,
+.replay-source {
+  overflow-wrap: anywhere;
+}
+.replay-stage[data-camera="map"] .replay-camera-caption {
+  position: static;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.65rem;
+  max-width: 100%;
+  padding: 0.45rem 0.7rem;
+}
+.replay-stage[data-camera="map"] {
+  display: flex;
+  flex-direction: column;
+}
+.replay-stage[data-camera="map"] .replay-plan {
+  min-height: 0;
+  flex: 1;
+}
+.replay-stage[data-camera="map"] .replay-camera-caption small {
+  display: none;
+}
+@media (max-width: 760px) {
+  .race-replay .replay-heading {
+    padding: 0.8rem;
+    gap: 0.6rem;
+  }
+  .race-replay .replay-heading h1 {
+    font-size: clamp(1.6rem, 6vw, 2.4rem);
+  }
+  .race-replay .replay-instruments {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .race-replay .replay-instruments dt {
+    font-size: 0.75rem;
+    letter-spacing: 0;
+  }
+  .race-replay .replay-instruments dd {
+    font-size: clamp(1.25rem, 5.7vw, 1.8rem);
+  }
+  .race-replay .replay-board-head label {
+    gap: 0.3rem;
+    font-size: 0.8rem;
+  }
+  .race-replay .replay-board-head select {
+    font-size: 0.8rem;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .race-replay .replay-keys {
+    gap: 0.35rem;
+  }
+  .race-replay .replay-keys button {
+    padding-inline: 0.6rem;
+    min-width: 0;
+  }
+  .race-replay .replay-keys label {
+    gap: 0.3rem;
+  }
+  .race-replay .replay-transport-head {
+    font-size: 0.86rem;
+  }
+  .race-replay .replay-grid caption {
+    white-space: normal;
+    line-height: 1.35;
+  }
+  .race-replay .replay-grid {
+    font-size: 0.75rem;
+  }
+  .race-replay .replay-transport-head b {
+    font-size: 0.85rem;
+  }
+  .race-replay .replay-transport input {
+    min-width: 0;
+  }
+  .race-replay .replay-heading .replay-plain {
+    min-height: 38px;
+    font-size: 0.8rem;
+    padding: 0.4rem 0.6rem;
+  }
+}
+@media (max-width: 365px) {
+  .race-replay .replay-instruments {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .replay-modes button {
+    font-size: 0.7rem;
+    padding-inline: 0.42rem;
+  }
+  .replay-transport-head b {
+    width: 100%;
+  }
+  .replay-keys label {
+    font-size: 0.82rem;
+  }
+  .race-replay .replay-grid :is(td, th) {
+    padding-inline: 0.18rem;
+  }
+}

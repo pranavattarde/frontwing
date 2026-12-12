@@ -536,3 +536,8 @@ All tests under `ai_services/tests/` are organized into 8 domain-focused modules
 
 - When Ghost Battle publishes its generated selection through `setSearchParams`, setup effects must recognize that state as already loaded. Re-fetching the roster in response to the same URL update clears `battleData` and makes a successful replay disappear. Preserve the generated selection guard and clear it for actual account/selection changes.
 - Team selection thumbnails should remain static SVGs. Mounting one Canvas per team unnecessarily allocates ten extra WebGL contexts. Keep the actual replay in one lazy-loaded, demand-rendered Canvas, with camera framing derived from authentic track bounds and viewport aspect ratio.
+
+
+## 2026-12-12 — Appearance across reading pages and React
+
+The guides and About page serve static HTML. Keep the shared appearance script, stylesheet and theme control on both document types. Check a direct guide URL and return to React after changing the preference. The archive browser test covers this boundary.

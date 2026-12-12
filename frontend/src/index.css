@@ -8,7 +8,6 @@
     border-color: var(--border-subtle);
   }
   html {
-    color-scheme: dark;
     scroll-behavior: smooth;
     scroll-padding-top: 105px;
   }
@@ -45,7 +44,7 @@
   }
   ::selection {
     background: var(--racing-red);
-    color: var(--paper);
+    color: var(--on-red);
   }
   ::-webkit-scrollbar {
     width: 5px;
@@ -126,7 +125,7 @@
   }
   .btn-f1-primary {
     background: var(--racing-red);
-    color: var(--paper);
+    color: var(--on-red);
     border-color: var(--racing-red);
   }
   .btn-f1-secondary {

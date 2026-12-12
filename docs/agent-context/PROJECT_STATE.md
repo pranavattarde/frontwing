@@ -1,21 +1,14 @@
 # PROJECT STATE -- FrontWing
 
-Last updated 2026-11-30 on `main`.
+Last updated 2026-12-12 on `main`.
 
 ## Current design direction
 
-The user rejected the earlier compact homepage because it reduced type sizes and compressed unrelated content to hit a literal screen count. That layout is superseded. Do not restore it or use viewport height as the main acceptance criterion.
+The homepage leads with the latest classified race, a measured position change, a selectable timing chart and a link to the same lap in Ghost Battle. Race Engineer lives below the timing evidence and is reachable directly at `/#race-engineer`. The race calendar, news and investigation history open on demand. Long session work belongs in the race briefing, replay or strategy workspace.
 
-The homepage now has a single investigation workspace with a visible field label and Investigate button. The current race is supporting context beside it on desktop; phones show a concise weekend summary above the question area. Full schedules and news open on demand. Strategy Engineer and Ghost Battle have separate readable entry rows. History, saved items, pinning, groups and deletion remain in the canonical archive; authenticated users can continue their latest investigation from the homepage.
+The shared header uses locally hosted Barlow Condensed and DM Sans. React and the static reading pages load `public/appearance.js` and `public/appearance.css` before first paint. The default follows system appearance until the user chooses Light or Dark. Check both themes on the workspace routes, static reading pages, narrow phones and desktop. Motion respects reduced-motion and the paddock menu preference.
 
-## UX acceptance criteria
-
-- Primary copy is 18 px on desktop and 17 px on phones. Input is 16 px or larger. Labels and controls retain comfortable sizes; metadata is at least 12 px.
-- The enabled Investigate button has 4.90:1 text contrast. Interactive targets are at least 44 px.
-- Keep one clear primary action, readable hierarchy, purposeful spacing and progressive disclosure. Avoid miniature timetables, duplicate hero/query sections, mixed-content tab walls and decorative fake 3D demos.
-- Suggested question intents only prefill; explicit submission remains necessary. The race calendar loads independently of the editorial feed.
-- Dialogs have accessible names, focus traps, Escape support, body scroll locking and focus restoration. Existing motion pause and reduced-motion preferences are honored.
-- Keep the original exclusions, including no hover animation, gradients, shadows, soft cards, Lucide or team-car advertising on the homepage.
+The homepage reads `/api/sessions/latest/feature` from the gateway. The query joins the latest classified session, its moment and the measured lap endpoints from one database snapshot. The older catalogue fallback shows only the measured start and end gaps. Keep missing laps visibly unavailable.
 
 ## Homepage UX checks from October 2026
 

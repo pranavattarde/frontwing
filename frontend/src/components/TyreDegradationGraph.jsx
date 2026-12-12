@@ -2,10 +2,10 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 export const getTyreWearColor = (pct) => {
-  if (pct === null || pct === undefined) return "#8E9AA8";
-  if (pct <= 30) return "#00D26A"; // Low degradation (0-30%): Timing Green
-  if (pct <= 70) return "#FFD600"; // Moderate degradation (31-70%): Timing Yellow
-  return "#E10600";               // High degradation (>70%): Speed Red
+  if (pct === null || pct === undefined) return "var(--muted)";
+  if (pct <= 30) return "var(--success)"; // Low degradation (0-30%): Timing Green
+  if (pct <= 70) return "var(--warning)"; // Moderate degradation (31-70%): Timing Yellow
+  return "var(--red)";               // High degradation (>70%): Speed Red
 };
 
 export function TyreDegradationGraph({
@@ -82,7 +82,7 @@ export function TyreDegradationGraph({
               x={padding - 10}
               y={padding - 18}
               textAnchor="start"
-              fill="#8E9AA8"
+              fill="var(--muted)"
               fontSize="9"
               fontWeight="bold"
               className="font-mono tracking-wider"
@@ -95,8 +95,8 @@ export function TyreDegradationGraph({
               const yPos = getYWear(pct);
               return (
                 <g key={idx}>
-                  <line x1={padding} y1={yPos} x2={width - padding} y2={yPos} stroke="#1C2025" strokeDasharray="3 3" />
-                  <text x={padding - 8} y={yPos + 4} textAnchor="end" fill="#8E9AA8" fontSize="11" fontWeight="600" className="font-mono">
+                  <line x1={padding} y1={yPos} x2={width - padding} y2={yPos} stroke="var(--rule)" strokeDasharray="3 3" />
+                  <text x={padding - 8} y={yPos + 4} textAnchor="end" fill="var(--muted)" fontSize="11" fontWeight="600" className="font-mono">
                     {pct}%
                   </text>
                 </g>
@@ -117,8 +117,8 @@ export function TyreDegradationGraph({
                 const xPos = getX(l);
                 return (
                   <g key={`x-tick-${l}`}>
-                    <line x1={xPos} y1={height - padding} x2={xPos} y2={height - padding + 4} stroke="#2D3748" strokeWidth="1" />
-                    <text x={xPos} y={height - padding + 16} textAnchor="middle" fill="#8E9AA8" fontSize="10" fontWeight="600" className="font-mono">
+                    <line x1={xPos} y1={height - padding} x2={xPos} y2={height - padding + 4} stroke="var(--keyline)" strokeWidth="1" />
+                    <text x={xPos} y={height - padding + 16} textAnchor="middle" fill="var(--muted)" fontSize="10" fontWeight="600" className="font-mono">
                       L{l}
                     </text>
                   </g>
@@ -131,7 +131,7 @@ export function TyreDegradationGraph({
               x={width / 2}
               y={height - padding + 30}
               textAnchor="middle"
-              fill="#8E9AA8"
+              fill="var(--muted)"
               fontSize="10"
               fontWeight="bold"
               className="font-mono tracking-wider"
@@ -149,7 +149,7 @@ export function TyreDegradationGraph({
                   key={stintId}
                   d={pathD}
                   fill="none"
-                  stroke="#F59E0B"
+                  stroke="var(--warning)"
                   strokeWidth="2.5"
                   strokeLinecap="round"
                 />
@@ -166,7 +166,7 @@ export function TyreDegradationGraph({
                   cy={getYWear(d.wear_pct)}
                   r={isHovered ? 6 : 4}
                   fill={getTyreWearColor(d.wear_pct)}
-                  stroke={isHovered ? "#FFFFFF" : "rgba(0,0,0,0.5)"}
+                  stroke={isHovered ? "var(--ink)" : "rgba(0,0,0,0.5)"}
                   strokeWidth={isHovered ? 2 : 0.5}
                   className="cursor-pointer transition-[r,stroke-width] duration-150 ease-out"
                   onMouseEnter={() => setHoveredPoint(d)}
@@ -266,8 +266,8 @@ export function TyreDegradationGraph({
                   const yPos = 20 + ((100 - pct) / 100) * 160;
                   return (
                     <g key={idx}>
-                      <line x1={60} y1={yPos} x2={760} y2={yPos} stroke="#1C2025" strokeDasharray="3 3" />
-                      <text x={50} y={yPos + 5} textAnchor="end" fill="#8E9AA8" fontSize="13" fontWeight="bold" className="font-mono type-tabular">
+                      <line x1={60} y1={yPos} x2={760} y2={yPos} stroke="var(--rule)" strokeDasharray="3 3" />
+                      <text x={50} y={yPos + 5} textAnchor="end" fill="var(--muted)" fontSize="13" fontWeight="bold" className="font-mono type-tabular">
                         {pct}%
                       </text>
                     </g>
@@ -283,7 +283,7 @@ export function TyreDegradationGraph({
                       key={stintId}
                       d={pathD}
                       fill="none"
-                      stroke="#FFD600"
+                      stroke="var(--warning)"
                       strokeWidth="3"
                     />
                   );

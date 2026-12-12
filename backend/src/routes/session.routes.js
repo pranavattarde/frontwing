@@ -9,6 +9,17 @@ const { fetchAI } = require('../services/ai-client');
 const { z } = require('zod');
 const router = Router();
 
+const { featuredRace } = require('../services/featured-race.service');
+
+router.get('/latest/feature', async (req, res, next) => {
+  try {
+    const race = await featuredRace();
+    if (!race) return res.status(404).json({ error: 'No classified race is available yet.' });
+    res.set('Cache-Control', 'public, max-age=60');
+    return res.json(race);
+  } catch (error) { next(error); }
+});
+
 router.get('/:id/briefing', async (req, res, next) => {
   try {
     let briefing = await sessionBriefing(req.params.id);

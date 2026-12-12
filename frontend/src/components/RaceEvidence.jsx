@@ -51,7 +51,7 @@ function Gap({ label, a, b, value }) {
   return (
     <div>
       <small>{label}</small>
-      <strong>{value > 0 ? a : b} ahead</strong>
+      <strong>{value === 0 ? "Level" : (value > 0 ? a : b) + " ahead"}</strong>
       <span>{Math.abs(value).toFixed(3)} s</span>
     </div>
   );
@@ -123,7 +123,7 @@ export function RaceMoments({ session }) {
                 </button>
               ))}
             </nav>
-            <article className="ev-story">
+            <article className="ev-story" key={selected.id} aria-live="polite">
               <p className="ev-kicker">
                 {selected.kind === "pit"
                   ? "Across the pit stops"

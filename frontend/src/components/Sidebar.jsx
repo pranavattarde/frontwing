@@ -15,7 +15,6 @@ import {
   getCurrentUser,
   getMe,
 } from "@/lib/api";
-import { FrontWingLogo } from "./FrontWingLogo";
 
 export function Sidebar({ className, onNavigate }) {
   const routerNavigate = useNavigate();
@@ -56,23 +55,6 @@ export function Sidebar({ className, onNavigate }) {
   const [name, setName] = useState("");
   const [authError, setAuthError] = useState("");
   const [isSubmittingAuth, setIsSubmittingAuth] = useState(false);
-  const [isMobileOpen, setIsMobileOpen] = useState(false);
-
-  // Collapsible Sidebar preference (persisted across sessions via localStorage)
-  const [isCollapsed, setIsCollapsed] = useState(false);
-
-  const toggleCollapse = useCallback(() => {
-    setIsCollapsed((prev) => {
-      const next = !prev;
-      try {
-        localStorage.setItem("frontwing_sidebar_collapsed", String(next));
-      } catch (err) {
-        console.warn("[Sidebar] Could not save collapsed state:", err.message);
-      }
-      return next;
-    });
-  }, []);
-
   const menuRef = useRef(null);
 
   // Helper to sort history items: pinned first, then newest timestamp
@@ -244,41 +226,17 @@ export function Sidebar({ className, onNavigate }) {
     loadUserHistory();
   }, [loadUserHistory, user]);
 
-  // Dispatch window resize event after collapse/expand transition so charts and canvases reflow cleanly
   useEffect(() => {
-    const timer = setTimeout(() => {
-      window.dispatchEvent(new Event("resize"));
-    }, 250);
-    return () => clearTimeout(timer);
-  }, [isCollapsed]);
-
-  // Keyboard shortcut Ctrl+B / Cmd+B to toggle sidebar, Ctrl+N / Cmd+N for new investigation, and custom events
-  useEffect(() => {
-    const handleToggle = () => setIsCollapsed(false);
-    const handleOpenMobile = () => setIsMobileOpen((prev) => !prev);
-    window.addEventListener("frontwing-toggle-sidebar", handleToggle);
-    window.addEventListener("toggle-sidebar", handleOpenMobile);
-
-    const handleKeyDown = (e) => {
-      if (["INPUT", "TEXTAREA"].includes(e.target?.tagName)) return;
-
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "n") {
-        e.preventDefault();
-        navigate("/");
-        setIsMobileOpen(false);
-        setTimeout(() => {
-          window.dispatchEvent(new CustomEvent("frontwing-focus-input"));
-        }, 50);
+    const handleKeyDown = (event) => {
+      if (["INPUT", "TEXTAREA"].includes(event.target?.tagName)) return;
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
+        event.preventDefault();
+        navigate("/#race-engineer");
       }
     };
-
     window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      window.removeEventListener("frontwing-toggle-sidebar", handleToggle);
-      window.removeEventListener("toggle-sidebar", handleOpenMobile);
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [toggleCollapse, navigate]);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [navigate]);
 
   // Auth Submit
   const handleAuthSubmit = async (e) => {
@@ -497,7 +455,6 @@ export function Sidebar({ className, onNavigate }) {
     }
   };
 
-  const isCurrentRoute = (path) => location.pathname === path;
 
   // Split history into Pinned, Grouped, and Ungrouped
   const pinnedItems = historyItems.filter((it) => it.pinned);
@@ -545,7 +502,6 @@ export function Sidebar({ className, onNavigate }) {
             } else {
               navigate(`/investigate/${item.id}`);
             }
-            setIsMobileOpen(false);
           }
         }}
       >
@@ -779,334 +735,23 @@ export function Sidebar({ className, onNavigate }) {
 
   return (
     <>
-      {/* Main Sidebar Shell */}
-      <aside
-        className={cn(
-          "h-screen border-r border-border-subtle bg-surface-base flex flex-col justify-between shrink-0 z-40 overflow-hidden",
-          "transition-[width] duration-[240ms] [transition-timing-function:cubic-bezier(0.2,0,0,1)] select-none",
-          "fixed top-0 left-0 md:static md:translate-x-0",
-          isCollapsed ? "w-16" : "w-64",
-          isMobileOpen
-            ? "translate-x-0 shadow-2xl"
-            : "-translate-x-full md:translate-x-0",
-          className,
-        )}
-      >
-        {isCollapsed ? (
-          /* COLLAPSED SLIM ICON-ONLY RAIL (w-16) */
-          <div className="flex flex-col justify-between h-full w-16 py-3 items-center animate-fade-in">
-            {/* Top: Logo + Expand Toggle + Primary Actions */}
-            <div className="flex flex-col items-center gap-2 w-full">
-              {/* Logo Mark */}
-              <button
-                onClick={() => navigate("/")}
-                title="FrontWing Home"
-                className="p-1.5 rounded  transition-colors group"
-                aria-label="FrontWing Home"
-              >
-                <FrontWingLogo variant="mark" size={24} />
+      <aside className={cn("flex flex-col bg-surface-base", className)}>
+          <div className="flex flex-col h-full">
+            <div className="archive-actions">
+              <button onClick={() => navigate("/#race-engineer")}>
+                New investigation <kbd>Ctrl N</kbd>
               </button>
-
-              {/* Expand Toggle Control */}
-              <button
-                onClick={toggleCollapse}
-                title="Expand Sidebar (Ctrl+B)"
-                className="p-1.5 rounded  text-text-muted  transition-colors"
-                aria-label="Expand Sidebar"
-              >
-                <svg
-                  className="w-4 h-4"
-                  fill="none"
-                  viewBox="0 0 24 24"
-                  stroke="currentColor"
-                  strokeWidth={2}
-                >
-                  <path
-                    strokeLinecap="round"
-                    strokeLinejoin="round"
-                    d="M13 5l7 7-7 7M5 5l7 7-7 7"
-                  />
-                </svg>
+              <button onClick={() => window.dispatchEvent(new CustomEvent("toggle-search-overlay"))}>
+                Search <kbd>Ctrl K</kbd>
               </button>
-
-              <div className="w-8 h-[1px] bg-border-subtle my-0.5" />
-
-              {/* New Investigation Icon Button */}
-              <button
-                onClick={() => {
-                  navigate("/");
-                  window.dispatchEvent(
-                    new CustomEvent("frontwing-focus-input"),
-                  );
-                }}
-                title="New Investigation (Ctrl+N)"
-                className="w-10 h-10 rounded flex items-center justify-center text-accent-primary  border border-border-subtle/50  transition-colors shadow-xs"
-                aria-label="New Investigation"
-              >
-                <span className="text-base font-bold leading-none">＋</span>
-              </button>
-
-              {/* Search Icon Button */}
-              <button
-                onClick={() =>
-                  window.dispatchEvent(new CustomEvent("toggle-search-overlay"))
-                }
-                title="Search Investigations (Ctrl+K)"
-                className="w-10 h-10 rounded flex items-center justify-center text-text-muted   transition-colors text-sm"
-                aria-label="Search Investigations"
-              >
-                <span>/</span>
-              </button>
-
-              <div className="w-8 h-[1px] bg-border-subtle my-0.5" />
-
-              {/* Navigation Icons (Strictly no text labels) */}
-              <button
-                onClick={() => navigate("/")}
-                title="Briefing Room"
-                className={cn(
-                  "w-10 h-10 rounded flex items-center justify-center transition-colors text-base relative",
-                  isCurrentRoute("/")
-                    ? "bg-surface-raised text-accent-primary  shadow-sm"
-                    : "text-text-muted  ",
-                )}
-                aria-label="Briefing Room"
-              >
-                <span>01</span>
-              </button>
-
-              <button
-                onClick={() => navigate("/strategy")}
-                title="Strategy Engineer"
-                className={cn(
-                  "w-10 h-10 rounded flex items-center justify-center transition-colors text-base relative",
-                  isCurrentRoute("/strategy")
-                    ? "bg-surface-raised text-accent-primary  shadow-sm"
-                    : "text-text-muted  ",
-                )}
-                aria-label="Strategy Engineer"
-              >
-                <span>02</span>
-              </button>
-
-              <button
-                onClick={() => navigate("/ghost-battle")}
-                title="Ghost Battle"
-                className={cn(
-                  "w-10 h-10 rounded flex items-center justify-center transition-colors text-base relative",
-                  isCurrentRoute("/ghost-battle")
-                    ? "bg-surface-raised text-accent-primary  shadow-sm"
-                    : "text-text-muted  ",
-                )}
-                aria-label="Ghost Battle"
-              >
-                <span>03</span>
-              </button>
-            </div>
-
-            {/* Center: Pinned Quick Access Pips (if any) */}
-            <div className="flex flex-col items-center gap-1.5 w-full flex-1 overflow-y-auto overflow-x-hidden my-2 py-1">
-              {pinnedItems.length > 0 && (
-                <>
-                  <div className="w-8 h-[1px] bg-border-subtle my-0.5" />
-                  {pinnedItems.slice(0, 3).map((item) => (
-                    <button
-                      key={item.id}
-                      onClick={() => {
-                        const isStrategy =
-                          item.investigation_metadata?.type === "strategy" ||
-                          item.session === "Strategy" ||
-                          item.provider_used === "strategy-planner";
-                        if (isStrategy) {
-                          navigate(`/strategy?id=${item.id}`);
-                        } else {
-                          navigate(`/investigate/${item.id}`);
-                        }
-                      }}
-                      title={`P ${item.display_title || item.question}`}
-                      className="w-10 h-8 rounded flex items-center justify-center text-accent-primary  transition-colors text-xs"
-                      aria-label={`Pinned Investigation: ${item.display_title || item.question}`}
-                    >
-                      <span>P</span>
-                    </button>
-                  ))}
-                </>
-              )}
-            </div>
-
-            {/* Bottom: User Avatar (Strictly no text labels) */}
-            <div className="flex flex-col items-center gap-2 w-full pt-2 border-t border-border-subtle">
-              <button
-                onClick={() => {
-                  if (!user) {
-                    setIsAuthOpen(true);
-                  }
-                  toggleCollapse();
-                }}
-                title={
-                  user
-                    ? `${user.name || "Pit Wall Engineer"} • ${user.email} (Click to expand)`
-                    : "Sign In / Register"
-                }
-                className="w-9 h-9 rounded-full bg-accent-primary/20 border border-accent-primary/50 text-accent-primary font-mono font-bold flex items-center justify-center text-xs   transition-all shadow-sm"
-                aria-label="User Profile"
-              >
-                {user ? (
-                  user.name ? (
-                    user.name.slice(0, 2).toUpperCase()
-                  ) : (
-                    user.email.slice(0, 2).toUpperCase()
-                  )
-                ) : (
-                  <span>+</span>
-                )}
-              </button>
-            </div>
-          </div>
-        ) : (
-          /* EXPANDED FULL SIDEBAR (w-64) */
-          <div className="flex flex-col justify-between h-full w-64 min-w-[256px] animate-fade-in">
-            {/* Top: Branding & Primary Navigation */}
-            <div className="flex flex-col border-b border-border-subtle">
-              <div className="p-3.5 flex items-center justify-between">
-                <button
-                  onClick={() => navigate("/")}
-                  className="focus-visible:outline-none"
-                  title="FrontWing Home"
-                >
-                  <FrontWingLogo variant="full" size="md" />
-                </button>
-                <div className="flex items-center gap-1">
-                  <button
-                    onClick={toggleCollapse}
-                    title="Collapse Sidebar (Ctrl+B)"
-                    className="p-1.5 rounded  text-text-muted  transition-colors"
-                    aria-label="Collapse Sidebar"
-                  >
-                    <svg
-                      className="w-4 h-4"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      strokeWidth={2}
-                    >
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        d="M11 19l-7-7 7-7m8 14l-7-7 7-7"
-                      />
-                    </svg>
-                  </button>
-                  <button
-                    onClick={() => setIsMobileOpen(false)}
-                    className="md:hidden text-text-muted  p-1"
-                    aria-label="Close Mobile Sidebar"
-                  >
-                    ×
-                  </button>
-                </div>
-              </div>
-
-              {/* Quick Actions: New Investigation + Search */}
-              <div className="px-3 pb-2.5 flex flex-col gap-1.5 font-mono text-xs">
-                <button
-                  onClick={() => {
-                    navigate("/");
-                    setIsMobileOpen(false);
-                    window.dispatchEvent(
-                      new CustomEvent("frontwing-focus-input"),
-                    );
-                  }}
-                  className="flex items-center justify-between px-3 py-1.5 rounded bg-surface-canvas  border border-border-subtle text-text-primary transition-colors group shadow-xs"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-accent-primary font-bold text-sm">
-                      ＋
-                    </span>
-                    <span className="font-semibold text-[11px]">
-                      New Investigation
-                    </span>
-                  </div>
-                  <span className="text-[10px] text-text-muted">Ctrl+N</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setIsMobileOpen(false);
-                    window.dispatchEvent(
-                      new CustomEvent("toggle-search-overlay"),
-                    );
-                  }}
-                  className="flex items-center justify-between px-3 py-1.5 rounded bg-surface-canvas  border border-border-subtle text-text-muted  transition-colors"
-                >
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs">/</span>
-                    <span className="text-[11px]">Search</span>
-                  </div>
-                  <kbd className="text-[9px] bg-surface-base px-1.5 py-0.5 rounded border border-border-subtle">
-                    Ctrl+K
-                  </kbd>
-                </button>
-              </div>
-
-              {/* Navigation Links */}
-              <div className="px-3 pb-3 flex flex-col gap-1 text-xs font-mono border-t border-border-subtle/50 pt-2">
-                <button
-                  onClick={() => {
-                    navigate("/");
-                    setIsMobileOpen(false);
-                  }}
-                  className={cn(
-                    "flex items-center gap-2.5 px-3 py-2 rounded-sm transition-colors text-left",
-                    isCurrentRoute("/")
-                      ? "bg-surface-raised text-text-primary  font-bold shadow-sm"
-                      : "text-text-muted  ",
-                  )}
-                >
-                  <span>01</span>
-                  <span>Briefing Room</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    navigate("/strategy");
-                    setIsMobileOpen(false);
-                  }}
-                  className={cn(
-                    "flex items-center gap-2.5 px-3 py-2 rounded-sm transition-colors text-left",
-                    isCurrentRoute("/strategy")
-                      ? "bg-surface-raised text-text-primary  font-bold shadow-sm"
-                      : "text-text-muted  ",
-                  )}
-                >
-                  <span>02</span>
-                  <span>Strategy Engineer</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    navigate("/ghost-battle");
-                    setIsMobileOpen(false);
-                  }}
-                  className={cn(
-                    "flex items-center gap-2.5 px-3 py-2 rounded-sm transition-colors text-left",
-                    isCurrentRoute("/ghost-battle")
-                      ? "bg-surface-raised text-text-primary  font-bold shadow-sm"
-                      : "text-text-muted  ",
-                  )}
-                >
-                  <span>03</span>
-                  <span>Ghost Battle</span>
-                </button>
-              </div>
             </div>
 
             {/* Center: Real User Investigation History & Groups */}
-            <div className="flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2">
+            <div className={user ? "flex-1 flex flex-col min-h-0 overflow-y-auto p-3 gap-2" : "archive-guest"}>
               {/* History Header & Add Group Button */}
-              <div className="flex items-center justify-between text-mono-meta font-mono text-[10px] text-text-muted tracking-wider pb-1">
+              <div className="flex items-center justify-between text-mono-meta font-mono text-[10px] text-text-muted tracking-wider pb-1" hidden={!user}>
                 <div className="flex items-center gap-1.5">
-                  <span>Investigations</span>
+                  {user && <span>Investigations</span>}
                   {isLoadingHistory && (
                     <span className="w-1.5 h-1.5 rounded-full bg-accent-primary animate-ping" />
                   )}
@@ -1160,22 +805,10 @@ export function Sidebar({ className, onNavigate }) {
               )}
 
               {!user ? (
-                <div className="p-3 rounded-md border border-border-subtle bg-surface-canvas text-center font-mono text-[11px] text-text-muted flex flex-col gap-2 my-auto">
-                  <span className="text-accent-primary font-bold">
-                    {" "}
-                    Sign In Required
-                  </span>
-                  <p className="text-[10px] leading-relaxed text-text-secondary">
-                    Sign in to save and access your telemetry investigations,
-                    pin queries, and organize into groups.
-                  </p>
-                  <button
-                    onClick={() => setIsAuthOpen(true)}
-                    className="text-[10px] text-accent-primary underline font-bold "
-                  >
-                    Sign In / Register Below ↓
-                  </button>
-                </div>
+                <section className="archive-intro">
+                  <h3>Your race notes.</h3>
+                  <p>Sign in to revisit investigations, pin questions and organise them into groups.</p>
+                </section>
               ) : historyItems.length === 0 ? (
                 <div className="p-3 text-center font-mono text-[11px] text-text-muted my-auto">
                   {isLoadingHistory ? (
@@ -1340,7 +973,7 @@ export function Sidebar({ className, onNavigate }) {
             </div>
 
             {/* Bottom: Standard Chat App Auth Widget */}
-            <div className="p-3 border-t border-border-subtle bg-surface-base/90 flex flex-col gap-2.5">
+            <div className="archive-account">
               {user ? (
                 /* Logged In State */
                 <div className="flex items-center justify-between gap-2">
@@ -1373,19 +1006,18 @@ export function Sidebar({ className, onNavigate }) {
                 <div className="flex flex-col gap-2">
                   <button
                     onClick={() => setIsAuthOpen(!isAuthOpen)}
-                    className="btn-f1-primary w-full py-2 text-xs font-mono font-bold tracking-wider flex items-center justify-center gap-2"
+                    aria-expanded={isAuthOpen} className="archive-signin"
                   >
-                    <span>+</span>
-                    <span>Sign In / Register</span>
+                    <span>Sign in or register</span>
                     <span className="text-[10px] ml-auto">
-                      {isAuthOpen ? "▲" : "▼"}
+                      {isAuthOpen ? "−" : "+"}
                     </span>
                   </button>
 
                   {isAuthOpen && (
                     <form
                       onSubmit={handleAuthSubmit}
-                      className="flex flex-col gap-2 p-2.5 rounded border border-border-subtle bg-surface-canvas font-mono text-xs animate-slide-down"
+                      className="archive-form"
                     >
                       <div className="flex items-center justify-between pb-1 border-b border-border-subtle">
                         <span className="text-[10px] uppercase tracking-wider text-text-muted font-bold">
@@ -1404,7 +1036,7 @@ export function Sidebar({ className, onNavigate }) {
                           className="text-[10px] text-accent-primary underline "
                         >
                           {authMode === "login"
-                            ? "Need account?"
+                            ? "Create account"
                             : "Already registered?"}
                         </button>
                       </div>
@@ -1440,7 +1072,7 @@ export function Sidebar({ className, onNavigate }) {
 
                       <input
                         type="password"
-                        placeholder="Password (min 6 chars)"
+                        placeholder={authMode === "login" ? "Password" : "Password (6 or more characters)"}
                         aria-label="Password"
                         minLength={authMode === "register" ? 6 : undefined}
                         autoComplete={
@@ -1457,7 +1089,7 @@ export function Sidebar({ className, onNavigate }) {
                       <button
                         type="submit"
                         disabled={isSubmittingAuth}
-                        className="w-full mt-1 py-1.5 rounded bg-accent-primary text-white text-[11px] font-bold tracking-wider  transition-colors disabled:opacity-50"
+                        className="archive-submit"
                       >
                         {isSubmittingAuth
                           ? "Processing..."
@@ -1471,7 +1103,6 @@ export function Sidebar({ className, onNavigate }) {
               )}
             </div>
           </div>
-        )}
       </aside>
 
       {/* Delete Confirmation Modal (Item) - Rendered outside aside so never clipped */}

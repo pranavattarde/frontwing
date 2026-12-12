@@ -1,8 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { SessionWorkspace } from "@/components/SessionWorkspace";
 import { LoadStatus, ShareLink } from "@/components/RaceEvidence";
 import { atPoint, comparisonPath, useRaceData } from "@/lib/raceEvidence";
+
+import "@/components/ghost-battle/comparison.css";
 
 function coverage(value) {
   return value == null ? "unchecked" : value ? "available" : "missing";
@@ -10,7 +12,7 @@ function coverage(value) {
 const line = (points) => points.map((p) => p.join(",")).join(" ");
 
 function LapPick({ label, all, driver, lap, change, trace }) {
-  const drivers = [...new Set(all.map((r) => r.driver))];
+  const drivers = [...new Set(all.map((r) => r.driver))].sort();
   const options = all.filter((r) => r.driver === driver);
   const row = options.find((r) => r.lap === lap);
   function choose(d) {
@@ -18,7 +20,7 @@ function LapPick({ label, all, driver, lap, change, trace }) {
     change(
       d,
       (
-        available.find((r) => r.lap === lap) ||
+        available.find((r) => r.lap === lap && r.car !== false) ||
         available.find((r) => r.car) ||
         available[0]
       ).lap,
@@ -26,11 +28,11 @@ function LapPick({ label, all, driver, lap, change, trace }) {
   }
   return (
     <fieldset className="ev-pick">
-      <legend>{label}</legend>
+      <legend>{label} <strong>{driver} / L{lap}</strong></legend>
       <div>
         <label>
           Driver
-          <select value={driver} onChange={(e) => choose(e.target.value)}>
+          <select aria-label={label + " driver"} value={driver} onChange={(e) => choose(e.target.value)}>
             {drivers.map((d) => (
               <option key={d}>{d}</option>
             ))}
@@ -40,24 +42,20 @@ function LapPick({ label, all, driver, lap, change, trace }) {
           Recorded lap
           <select
             value={lap}
+            aria-label={label + " lap"}
             onChange={(e) => change(driver, Number(e.target.value))}
           >
             {options.map((r) => (
               <option key={r.lap} value={r.lap}>
-                {r.lap} · {r.compound || "Tyre unknown"} ·{" "}
-                {r.car
-                  ? "Car available"
-                  : r.car === false
-                    ? "Car missing"
-                    : "Car unchecked"}{" "}
-                · Position {coverage(r.position)}
+                {r.lap} · {r.compound || "Tyre unknown"}
+                {r.lap !== lap && " · Car " + coverage(r.car) + " · Position " + coverage(r.position)}
               </option>
             ))}
           </select>
         </label>
       </div>
       <p>
-        {row.duration ? row.duration.toFixed(3) + " s lap" : "Lap time missing"}{" "}
+        {row?.duration ? row.duration.toFixed(3) + " s lap" : "Lap time missing"}{" "}
         ·{" "}
         {trace.value
           ? "Car " +
@@ -65,9 +63,9 @@ function LapPick({ label, all, driver, lap, change, trace }) {
             " · Position " +
             coverage(!!trace.value.xy.length)
           : "Car " +
-            coverage(row.car) +
+            coverage(row?.car) +
             " · Position " +
-            coverage(row.position)}
+            coverage(row?.position)}
       </p>
       {trace.error && <LoadStatus record={trace} />}
     </fieldset>
@@ -89,7 +87,7 @@ function Track({ a, b, t1, t2 }) {
     y = Math.min(...ys),
     w = Math.max(...xs) - x,
     h = Math.max(...ys) - y;
-  const margin = Math.max(w, h) * 0.06;
+  const margin = Math.max(w, h, 1) * 0.06;
   const marker = (xy, t, color, r) => {
     if (!xy.length) return null;
     const [, cx, cy] = atPoint(xy, t);
@@ -116,11 +114,11 @@ function Track({ a, b, t1, t2 }) {
       <polyline
         points={line(points.map((p) => [p[1], -p[2]]))}
         fill="none"
-        stroke="#8b928d"
+        stroke="var(--keyline)"
         strokeWidth={margin * 0.13}
       />
-      {marker(a, t1, "#e88360", 0.36)}
-      {marker(b, t2, "#8abecb", 0.21)}
+      {marker(a, t1, "var(--red)", 0.42)}
+      {marker(b, t2, "var(--wet)", 0.24)}
     </svg>
   );
 }
@@ -137,9 +135,31 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
   }, [initial, max, m0]);
   useEffect(() => {
     if (!playing) return;
-    const tick = setInterval(() => setM((n) => Math.min(max, n + 8)), 100);
-    return () => clearInterval(tick);
-  }, [playing, max]);
+    let frame;
+    let refTime;
+    let lastPaint = 0;
+    function tick(now) {
+      if (refTime == null) refTime = now - atPoint(first.car, m)[1] * 1000;
+      if (now - lastPaint >= 32) {
+        const next = atPoint(first.car, (now - refTime) / 1000, 1)[0];
+        setM(Math.min(max, Math.max(m0, Math.round(next))));
+        lastPaint = now;
+      }
+      frame = requestAnimationFrame(tick);
+    }
+    function pause() {
+      if (document.hidden || document.documentElement.dataset.motion === "paused")
+        setPlaying(false);
+    }
+    frame = requestAnimationFrame(tick);
+    document.addEventListener("visibilitychange", pause);
+    window.addEventListener("frontwing-motion-changed", pause);
+    return () => {
+      cancelAnimationFrame(frame);
+      document.removeEventListener("visibilitychange", pause);
+      window.removeEventListener("frontwing-motion-changed", pause);
+    };
+  }, [playing, first.car, m0, max]);
   useEffect(() => {
     if (playing && m >= max) {
       setPlaying(false);
@@ -148,10 +168,10 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
   }, [playing, m, max, save]);
   const p = atPoint(first.car, m),
     q = atPoint(second.car, m);
-  const series = Array.from({ length: 181 }, (_, i) => {
+  const series = useMemo(() => Array.from({ length: 181 }, (_, i) => {
     const d = m0 + ((max - m0) * i) / 180;
     return atPoint(first.car, d)[1] - atPoint(second.car, d)[1];
-  });
+  }), [first.car, second.car, m0, max]);
   const lo = Math.min(0, ...series),
     hi = Math.max(0.001, ...series);
   const chartY = (v) => 56 - (52 * (v - lo)) / (hi - lo);
@@ -195,11 +215,11 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
               x2="300"
               y1={chartY(0)}
               y2={chartY(0)}
-              stroke="#6f756e"
+              stroke="var(--keyline)"
             />
             <polyline
               points={line(series.map((v, i) => [(300 * i) / 180, chartY(v)]))}
-              stroke="#dbab78"
+              stroke="var(--red)"
               fill="none"
               strokeWidth="1.5"
             />
@@ -270,8 +290,8 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
         </tbody>
       </table>
       <p className="ev-caption">
-        Distance is integrated from recorded speed. The comparison covers the
-        distance measured on both laps.
+        Playback follows {a} L{la}’s recorded clock. Each car is sampled at the
+        same distance, integrated from measured speed.
       </p>
     </section>
   );
@@ -289,7 +309,8 @@ function Builder({ session, all }) {
     all.find((r) => r.driver !== defaultA.driver) ||
     all.at(-1);
   const [draft, setDraft] = useState(null);
-  const [a, la, b, lb] = draft || [
+  const validDraft = draft && find(draft[0], draft[1]) && find(draft[2], draft[3]);
+  const [a, la, b, lb] = validDraft ? draft : [
     (linkedA || defaultA).driver,
     (linkedA || defaultA).lap,
     (linkedB || defaultB).driver,
@@ -317,9 +338,12 @@ function Builder({ session, all }) {
     ...row,
     ...checked[row.driver + "/" + row.lap],
   }));
+  const carA = first.value?.car;
+  const carB = second.value?.car;
   const ready =
-    first.value?.car?.length > 0 &&
-    second.value?.car?.length > 0 &&
+    carA?.length > 1 && carB?.length > 1 &&
+    Math.floor(Math.min(carA.at(-1)[0], carB.at(-1)[0])) >
+      Math.ceil(Math.max(carA[0][0], carB[0][0])) &&
     (a !== b || la !== lb);
   const showing =
     ready &&
@@ -337,6 +361,7 @@ function Builder({ session, all }) {
   return (
     <>
       <h2 className="ev-title">Compare recorded laps</h2>
+      <p className="comparison-help">Choose two drivers or compare different laps by the same driver. Each lap lists its recorded channels.</p>
       {(query.has("a") || query.has("b")) && (!linkedA || !linkedB) && (
         <p role="status">
           One of the shared laps is missing from this timing revision. Choose
@@ -373,6 +398,8 @@ function Builder({ session, all }) {
           <span role="status">
             {a === b && la === lb
               ? "Choose two different laps."
+              : first.error || second.error
+                ? "Retry the unavailable trace or choose a different lap."
               : !first.value || !second.value
                 ? "Checking selected laps…"
                 : !ready
@@ -401,11 +428,15 @@ function Comparison({ session }) {
   );
   return (
     <div className="ev-workbench">
-      <Link className="ev-link" to={"/race/" + session.id}>
-        Race moments and classification
-      </Link>
+      <nav className="comparison-links" aria-label="Ghost Battle views">
+        <Link to={"/ghost-battle/" + session.id}>3D replay</Link>
+        <span aria-current="page">Compare recorded laps</span>
+        <Link to={"/race/" + session.id}>Race briefing</Link>
+      </nav>
       {record.value?.laps?.length ? (
         <Builder session={session} all={record.value.laps} />
+      ) : record.value ? (
+        <p className="desk-notice" role="status">No recorded laps have been published for this session yet.</p>
       ) : (
         <LoadStatus record={record}>Reading the lap index…</LoadStatus>
       )}

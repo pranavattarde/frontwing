@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { NavLink, useLocation } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import { FrontWingLogo } from "./FrontWingLogo";
 import { Sidebar } from "./Sidebar";
 import { getCurrentUser } from "@/lib/api";
 
 const links = [
-  ["/", "The briefing"],
-  ["/strategy", "Strategy engineer"],
-  ["/ghost-battle", "Ghost battle"],
+  ["/", "Race briefing"],
+  ["/ghost-battle", "Ghost Battle"],
+  ["/strategy", "Strategy Engineer"],
+  ["/#race-engineer", "Race Engineer"],
 ];
 
 export function RaceNavigation() {
@@ -15,7 +16,15 @@ export function RaceNavigation() {
   const [archiveOpen, setArchiveOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [user, setUser] = useState(getCurrentUser());
-  const [motionPaused, setMotionPaused] = useState(false);
+  const [motionPaused, setMotionPaused] = useState(() => {
+    try {
+      return localStorage.getItem("frontwing-motion") === "paused";
+    } catch {
+      return false;
+    }
+  });
+  const toolsMenu = useRef(null);
+  const toolsButton = useRef(null);
   const drawer = useRef(null);
   const previousFocus = useRef(null);
   const closeArchive = useCallback(() => setArchiveOpen(false), []);
@@ -23,7 +32,27 @@ export function RaceNavigation() {
   useEffect(() => {
     setMenuOpen(false);
     setArchiveOpen(false);
-  }, [location.pathname]);
+  }, [location.pathname, location.hash]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const outside = (event) => {
+      if (!toolsMenu.current?.contains(event.target)) setMenuOpen(false);
+    };
+    const escape = (event) => {
+      if (event.key !== "Escape") return;
+      setMenuOpen(false);
+      toolsButton.current?.focus();
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    document.addEventListener("focusin", outside);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+      document.removeEventListener("focusin", outside);
+    };
+  }, [menuOpen]);
   useEffect(() => {
     const auth = () => setUser(getCurrentUser());
     const openAuth = () => {
@@ -45,6 +74,7 @@ export function RaceNavigation() {
     window.addEventListener("frontwing-auth-unauthorized", auth);
     window.addEventListener("frontwing-open-auth-modal", openAuth);
     window.addEventListener("frontwing-toggle-sidebar", toggleArchive);
+    window.addEventListener("toggle-sidebar", toggleArchive);
     window.addEventListener("keydown", archiveShortcut);
     window.addEventListener("toggle-search-overlay", closeArchive);
     window.addEventListener("toggle-command-palette", closeArchive);
@@ -53,12 +83,21 @@ export function RaceNavigation() {
       window.removeEventListener("frontwing-auth-unauthorized", auth);
       window.removeEventListener("frontwing-open-auth-modal", openAuth);
       window.removeEventListener("frontwing-toggle-sidebar", toggleArchive);
+      window.removeEventListener("toggle-sidebar", toggleArchive);
       window.removeEventListener("keydown", archiveShortcut);
       window.removeEventListener("toggle-search-overlay", closeArchive);
       window.removeEventListener("toggle-command-palette", closeArchive);
     };
   }, [closeArchive]);
   useEffect(() => {
+    try {
+      localStorage.setItem(
+        "frontwing-motion",
+        motionPaused ? "paused" : "running",
+      );
+    } catch {
+      /* Local setting for this tab. */
+    }
     document.documentElement.dataset.motion = motionPaused
       ? "paused"
       : "running";
@@ -71,7 +110,10 @@ export function RaceNavigation() {
   useEffect(() => {
     if (!archiveOpen) return;
     previousFocus.current = document.activeElement;
-    drawer.current?.querySelector("button")?.focus();
+    (
+      drawer.current?.querySelector('input[type="email"]') ||
+      drawer.current?.querySelector("button")
+    )?.focus();
     const onKeyDown = (event) => {
       if (event.key === "Escape") setArchiveOpen(false);
       if (event.key !== "Tab") return;
@@ -97,7 +139,10 @@ export function RaceNavigation() {
     return () => {
       document.removeEventListener("keydown", onKeyDown);
       document.body.style.overflow = oldOverflow;
-      previousFocus.current?.focus();
+      (previousFocus.current?.isConnected
+        ? previousFocus.current
+        : toolsButton.current
+      )?.focus();
     };
   }, [archiveOpen]);
 
@@ -106,84 +151,117 @@ export function RaceNavigation() {
       <a className="skip-content" href="#main-content">
         Skip to content
       </a>
-      <header className="race-navigation" data-home={location.pathname === "/"}>
-        <NavLink className="brand-link" to="/" aria-label="FrontWing home">
-          <FrontWingLogo size={32} />
-        </NavLink>
-        <nav className="desktop-navigation" aria-label="Main navigation">
-          {links.map(([to, label], i) => (
-            <NavLink key={to} to={to} end={to === "/"}>
-              <small>0{i + 1}</small>
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="navigation-actions">
-          <button
-            className="motion-control"
-            onClick={() => setMotionPaused((v) => !v)}
-            aria-pressed={motionPaused}
-            aria-label={
-              motionPaused ? "Resume visual motion" : "Pause visual motion"
-            }
-          >
-            {motionPaused ? "PLAY" : "PAUSE"}
-            <span aria-hidden="true">{motionPaused ? "▷" : "Ⅱ"}</span>
-          </button>
-          <button
-            className="archive-trigger"
-            onClick={() => setArchiveOpen(true)}
-          >
-            Archive <span aria-hidden="true">+</span>
-          </button>
-          <button
-            className="account-trigger"
-            onClick={() =>
-              window.dispatchEvent(new CustomEvent("frontwing-open-auth-modal"))
-            }
-          >
-            {user ? user.name?.split(" ")[0] || "Account" : "Sign in"}
-          </button>
-          <button
-            className="mobile-menu-trigger"
-            aria-expanded={menuOpen}
-            aria-controls="mobile-navigation"
-            aria-label={menuOpen ? "Close navigation" : "Open navigation"}
-            onClick={() => setMenuOpen((v) => !v)}
-          >
-            <span />
-            <span />
-          </button>
+      <header className="desk-mast">
+        <div className="desk-mast-inner">
+          <Link className="desk-brand" to="/" aria-label="FrontWing home">
+            <FrontWingLogo variant="mark" size={32} />
+            <span>FrontWing</span>
+          </Link>
+          <nav className="desk-nav" aria-label="Main navigation">
+            {links.map(([to, label]) => {
+              const engineer =
+                location.hash === "#race-engineer" ||
+                location.pathname.startsWith("/investigate/");
+              const active =
+                to === "/"
+                  ? (location.pathname === "/" && !engineer) ||
+                    location.pathname.startsWith("/race/")
+                  : to.includes("#")
+                    ? engineer
+                    : location.pathname.startsWith(to);
+              return (
+                <Link
+                  key={to}
+                  to={to}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => {
+                    if (to.includes("#") && location.hash === "#race-engineer")
+                      document.querySelector("#race-engineer input")?.focus();
+                  }}
+                >
+                  {label}
+                </Link>
+              );
+            })}
+          </nav>
+          <div className="desk-utilities">
+            <fw-appearance />
+            <div className="desk-tools" ref={toolsMenu}>
+              <button
+                className="desk-tools-trigger"
+                ref={toolsButton}
+                type="button"
+                aria-expanded={menuOpen}
+                aria-controls="desk-tools-menu"
+                aria-label={
+                  menuOpen ? "Close paddock menu" : "Open paddock menu"
+                }
+                onClick={() => setMenuOpen(!menuOpen)}
+              >
+                <svg
+                  viewBox="0 0 24 24"
+                  width="20"
+                  height="20"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.75"
+                  aria-hidden="true"
+                >
+                  {menuOpen ? (
+                    <path d="m5 5 14 14M19 5 5 19" />
+                  ) : (
+                    <path d="M3 6h18M3 12h18M3 18h18" />
+                  )}
+                </svg>
+              </button>
+              {menuOpen && (
+                <div
+                  id="desk-tools-menu"
+                  className="desk-tools-menu"
+                  aria-label="Paddock tools"
+                >
+                  <button
+                    onClick={() => {
+                      setMenuOpen(false);
+                      toolsButton.current?.focus();
+                      window.dispatchEvent(new Event("toggle-search-overlay"));
+                    }}
+                  >
+                    Search FrontWing <kbd>Ctrl K</kbd>
+                  </button>
+                  <button
+                    onClick={() => {
+                      toolsButton.current?.focus();
+                      setMenuOpen(false);
+                      setArchiveOpen(true);
+                    }}
+                  >
+                    Investigation archive <kbd>Ctrl B</kbd>
+                  </button>
+                  <button
+                    onClick={() => {
+                      toolsButton.current?.focus();
+                      window.dispatchEvent(
+                        new Event("frontwing-open-auth-modal"),
+                      );
+                    }}
+                  >
+                    {user ? user.name || "Account" : "Sign in"}
+                  </button>
+                  <button
+                    onClick={() => setMotionPaused((value) => !value)}
+                    aria-pressed={motionPaused}
+                  >
+                    {motionPaused
+                      ? "Resume visual motion"
+                      : "Pause visual motion"}
+                  </button>
+                </div>
+              )}
+            </div>
+          </div>
         </div>
       </header>
-      {menuOpen && (
-        <nav
-          className="mobile-navigation"
-          id="mobile-navigation"
-          aria-label="Mobile navigation"
-        >
-          {links.map(([to, label], i) => (
-            <NavLink key={to} to={to} end={to === "/"}>
-              <small>0{i + 1}</small>
-              {label}
-            </NavLink>
-          ))}
-          <button
-            onClick={() => {
-              setMenuOpen(false);
-              setArchiveOpen(true);
-            }}
-          >
-            Your investigation archive
-          </button>
-          <button
-            onClick={() => setMotionPaused((value) => !value)}
-            aria-pressed={motionPaused}
-          >
-            {motionPaused ? "Resume visual motion" : "Pause visual motion"}
-          </button>
-        </nav>
-      )}
       <div className="archive-layer" hidden={!archiveOpen}>
         <button
           className="archive-backdrop"
@@ -199,12 +277,12 @@ export function RaceNavigation() {
           aria-label="Investigation archive and account"
         >
           <div className="archive-title">
-            <span>YOUR PADDOCK / ARCHIVE</span>
+            <span>Investigation archive</span>
             <button
               onClick={() => setArchiveOpen(false)}
               aria-label="Close investigation archive"
             >
-              CLOSE ×
+              Close ×
             </button>
           </div>
           <Sidebar onNavigate={closeArchive} />

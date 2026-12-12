@@ -1,0 +1,138 @@
+.replay-view {
+  min-width: 0;
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--rule);
+  display: flex;
+  flex-direction: column;
+}
+.replay-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  padding: 0.55rem 0.7rem;
+  border-bottom: 1px solid var(--rule);
+}
+.replay-modes {
+  display: inline-flex;
+  align-items: stretch;
+}
+.replay-modes button,
+.replay-bar select {
+  font: 600 0.76rem/1.2 var(--font-mono, monospace);
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--rule);
+  color: var(--ink);
+  background: var(--paper);
+  min-height: 2.75rem;
+}
+.replay-modes button + button {
+  border-left: 0;
+}
+.replay-modes button[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
+.replay-bar label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+}
+.replay-bar select {
+  max-width: 12rem;
+  min-width: 5rem;
+}
+.replay-view .replay-stage {
+  flex: 1 1 auto;
+  position: relative;
+  height: clamp(23rem, 57vh, 42rem);
+  min-height: 21rem;
+  width: 100%;
+  overflow: hidden;
+  background: var(--panel);
+}
+.replay-stage canvas {
+  display: block;
+}
+.replay-camera-caption {
+  pointer-events: none;
+  position: absolute;
+  left: 0.7rem;
+  bottom: 0.7rem;
+  display: grid;
+  gap: 0.06rem;
+  color: var(--ink);
+  background: var(--paper);
+  padding: 0.45rem 0.65rem;
+  max-width: 80%;
+}
+.replay-camera-caption small {
+  font: 0.63rem/1.3 var(--font-mono, monospace);
+  letter-spacing: 0.09em;
+  color: var(--muted);
+}
+.replay-camera-caption strong {
+  font-size: 1.05rem;
+  font-weight: 650;
+  line-height: 1.14;
+}
+.replay-camera-caption span {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+.replay-inset {
+  position: absolute;
+  pointer-events: none;
+  right: 0.7rem;
+  top: 0.7rem;
+  background: var(--paper);
+  border: 1px solid var(--rule);
+  width: min(21%, 9rem);
+  height: min(22%, 6rem);
+}
+.replay-plan {
+  width: 100%;
+  height: 100%;
+  background: var(--panel);
+  display: block;
+}
+.replay-unavailable {
+  padding: 2rem;
+  border: 1px solid var(--rule);
+}
+.replay-fallback {
+  height: 100%;
+  position: relative;
+}
+.replay-fallback p {
+  position: absolute;
+  left: 0.7rem;
+  top: 0.7rem;
+  color: var(--ink);
+  background: var(--paper);
+  max-width: 68%;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.76rem;
+}
+@media (max-width: 600px) {
+  .replay-view .replay-stage {
+    height: clamp(16rem, 39svh, 24rem);
+    min-height: 16rem;
+  }
+  .replay-bar {
+    padding: 0.38rem;
+    gap: 0.25rem;
+  }
+  .replay-bar label span {
+    display: none;
+  }
+  .replay-bar select {
+    max-width: 7.4rem;
+  }
+  .replay-modes button {
+    padding: 0.45rem 0.53rem;
+  }
+}

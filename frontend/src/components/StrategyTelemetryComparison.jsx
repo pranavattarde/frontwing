@@ -6,7 +6,7 @@ import { cn } from "@/lib/utils";
  * Formats seconds into F1 standard lap time notation (e.g. 76.123 -> "1:16.123")
  */
 function formatLapTime(seconds) {
-  if (!seconds || isNaN(seconds) || seconds <= 0) return ":";
+  if (!seconds || isNaN(seconds) || seconds <= 0) return "N/A";
   const mins = Math.floor(seconds / 60);
   const remSecs = (seconds % 60).toFixed(3);
   if (mins > 0) {
@@ -41,7 +41,7 @@ function getCompoundBadge(compound) {
     return {
       label: "H",
       name: "HARD",
-      className: "bg-white/20 text-white border-white/40",
+      className: "bg-surface-raised text-text-primary border-border-medium",
     };
   }
   if (c.includes("INTER")) {
@@ -55,7 +55,7 @@ function getCompoundBadge(compound) {
     return {
       label: "W",
       name: "WET",
-      className: "bg-[#0070FF]/20 text-[#3671C6] border-[#0070FF]/40",
+      className: "bg-surface-raised text-tyre-wet border-tyre-wet",
     };
   }
   return {
@@ -71,18 +71,15 @@ export function StrategyTelemetryComparison({
   className,
 }) {
   const [hoveredLap, setHoveredLap] = useState(null);
-  const [isExpanded, setIsExpanded] = useState(false);
 
-  if (!comparison || (!comparison.actual && !comparison.simulated)) {
-    return null;
-  }
+
 
   const {
     scenario_label = "",
     driver_name = "Driver",
     actual = {},
     simulated = {},
-  } = comparison;
+  } = comparison || {};
 
   // 1. Extract and normalize lap times for both series
   const {
@@ -108,7 +105,7 @@ export function StrategyTelemetryComparison({
             time: Number(time),
             compound:
               item.compound ||
-              (actual.compounds ? actual.compounds[0] : "HARD"),
+              (actual.compounds ? actual.compounds[0] : null),
             isPitLap: Boolean(item.is_pit_lap),
           });
         }
@@ -116,7 +113,7 @@ export function StrategyTelemetryComparison({
         actMap.set(idx + 1, {
           lap: idx + 1,
           time: item,
-          compound: actual.compounds ? actual.compounds[0] : "HARD",
+          compound: actual.compounds ? actual.compounds[0] : null,
           isPitLap: false,
         });
       }
@@ -133,7 +130,7 @@ export function StrategyTelemetryComparison({
             time: Number(time),
             compound:
               item.compound ||
-              (simulated.compounds ? simulated.compounds[0] : "HARD"),
+              (simulated.compounds ? simulated.compounds[0] : null),
             isPitLap: Boolean(item.is_pit_lap),
           });
         }
@@ -141,7 +138,7 @@ export function StrategyTelemetryComparison({
         simMap.set(idx + 1, {
           lap: idx + 1,
           time: item,
-          compound: simulated.compounds ? simulated.compounds[0] : "HARD",
+          compound: simulated.compounds ? simulated.compounds[0] : null,
           isPitLap: false,
         });
       }
@@ -260,22 +257,24 @@ export function StrategyTelemetryComparison({
     return combinedLaps.find((l) => l.lap === hoveredLap) || null;
   }, [hoveredLap, combinedLaps]);
 
+  if (!comparison || (!comparison.actual && !comparison.simulated)) return null;
+
   // Key Side-by-Side Numbers
-  const actPos = actual.finish_position ? `P${actual.finish_position}` : ":";
+  const actPos = actual.finish_position ? `P${actual.finish_position}` : "N/A";
   const simPos = simulated.finish_position
     ? `P${simulated.finish_position}`
-    : ":";
-  const posChange = simulated.position_change ?? 0;
-  const posChangeStr = posChange > 0 ? `+${posChange}` : `${posChange}`;
+    : "N/A";
+  const posChange = simulated.position_change;
+  const posChangeStr = posChange == null ? "N/A" : posChange > 0 ? `+${posChange}` : `${posChange}`;
 
   const actTimeTotal = actual.total_time_seconds
     ? `${actual.total_time_seconds.toFixed(2)}s`
-    : ":";
+    : "N/A";
   const simTimeTotal = simulated.total_time_seconds
     ? `${simulated.total_time_seconds.toFixed(2)}s`
-    : ":";
+    : "N/A";
 
-  const netDelta = simulated.net_time_delta_s ?? 0;
+  const netDelta = simulated.net_time_delta_s;
   const netDeltaSign = netDelta >= 0 ? "+" : "";
 
   const actPitsStr =
@@ -289,17 +288,17 @@ export function StrategyTelemetryComparison({
 
   const actCompounds = Array.isArray(actual.compounds)
     ? actual.compounds.join(" → ")
-    : actual.compounds || "HARD";
+    : actual.compounds || "N/A";
   const simCompounds = Array.isArray(simulated.compounds)
     ? simulated.compounds.join(" → ")
-    : simulated.compounds || "HARD";
+    : simulated.compounds || "N/A";
 
   const actTraffic =
-    actual.traffic_loss_s !== undefined ? `${actual.traffic_loss_s}s` : ":";
+    actual.traffic_loss_s !== undefined ? `${actual.traffic_loss_s}s` : "N/A";
   const simTraffic =
     simulated.traffic_loss_s !== undefined
       ? `${simulated.traffic_loss_s}s`
-      : ":";
+      : "N/A";
 
   return (
     <div className={cn("space-y-4 font-sans", className)}>
@@ -309,7 +308,7 @@ export function StrategyTelemetryComparison({
 
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
-            <span className="px-2 py-0.5 text-[10px] font-mono font-bold tracking-wider uppercase bg-accent-primary text-text-primary rounded-sm">
+            <span className="px-2 py-0.5 text-xs font-mono font-bold tracking-wider uppercase bg-text-primary text-surface-canvas rounded-sm">
               {mode === "analysis"
                 ? "Suggested Strategy Comparison"
                 : "Counterfactual Telemetry"}
@@ -319,9 +318,9 @@ export function StrategyTelemetryComparison({
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-[11px] font-mono">
+          <div className="flex items-center gap-3 text-xs font-mono">
             <span className="inline-flex items-center gap-1.5 text-text-primary font-bold">
-              <span className="w-3 h-0.5 bg-white inline-block" />
+              <span className="w-3 h-0.5 bg-text-primary inline-block" />
               Actual Strategy
             </span>
             <span className="inline-flex items-center gap-1.5 text-accent-primary font-bold">
@@ -332,13 +331,13 @@ export function StrategyTelemetryComparison({
         </div>
 
         {/* 2-SERIES SVG LAP-TIME EVOLUTION CHART */}
-        <div className="relative w-full bg-surface-raised border border-border-subtle rounded p-3 pt-4">
-          <div className="flex items-center justify-between text-[11px] font-mono text-text-muted mb-2 px-1">
+        {combinedLaps.length > 0 ? <div className="relative w-full bg-surface-raised border border-border-subtle rounded p-3 pt-4">
+          <div className="flex items-center justify-between text-xs font-mono text-text-muted mb-2 px-1">
             <span className="flex items-center gap-1.5">
               <span className="w-1.5 h-1.5 rounded-full bg-accent-primary animate-pulse" />
-              Lap-by-Lap Stint Pace Progression
+              Lap times
             </span>
-            <span className="type-tabular text-[10px]">
+            <span className="type-tabular text-xs">
               Range: Laps {minLap}–{maxLap} • Scale: {minTime.toFixed(1)}s–
               {maxTime.toFixed(1)}s
             </span>
@@ -347,8 +346,8 @@ export function StrategyTelemetryComparison({
           <div className="relative w-full overflow-x-auto">
             <svg
               viewBox={`0 0 ${svgWidth} ${svgHeight}`}
-              className="w-full h-[200px] select-none overflow-visible"
-              onMouseLeave={() => setHoveredLap(null)}
+              className="w-full h-auto min-w-[480px] select-none overflow-visible"
+              role="img" aria-label="Recorded and projected lap times"
             >
               {/* Grid Lines (Horizontal Pace Levels) */}
               {[0, 0.25, 0.5, 0.75, 1].map((pct) => {
@@ -369,7 +368,7 @@ export function StrategyTelemetryComparison({
                       x={padLeft - 6}
                       y={yVal + 3}
                       textAnchor="end"
-                      className="text-[9px] font-mono fill-text-muted select-none"
+                      className="text-xs font-mono fill-text-muted select-none"
                     >
                       {formatLapTime(tVal)}
                     </text>
@@ -396,7 +395,7 @@ export function StrategyTelemetryComparison({
                         x={xVal}
                         y={svgHeight - padBottom + 14}
                         textAnchor="middle"
-                        className="text-[9px] font-mono fill-text-muted select-none"
+                        className="text-xs font-mono fill-text-muted select-none"
                       >
                         L{lap}
                       </text>
@@ -414,7 +413,7 @@ export function StrategyTelemetryComparison({
                       y1={padTop}
                       x2={xVal}
                       y2={svgHeight - padBottom}
-                      stroke="#FFFFFF"
+                      stroke="var(--ink)"
                       strokeWidth="1.5"
                       strokeDasharray="4 4"
                       opacity="0.6"
@@ -425,15 +424,15 @@ export function StrategyTelemetryComparison({
                       width={48}
                       height={14}
                       rx="2"
-                      fill="#1E2024"
-                      stroke="#FFFFFF"
+                      fill="var(--layer)"
+                      stroke="var(--ink)"
                       strokeWidth="0.8"
                     />
                     <text
                       x={xVal}
                       y={padTop - 6}
                       textAnchor="middle"
-                      className="text-[8px] font-mono font-bold fill-white"
+                      className="text-[8px] font-mono font-bold fill-text-primary"
                     >
                       ACT L{pLap}
                     </text>
@@ -461,7 +460,7 @@ export function StrategyTelemetryComparison({
                       width={48}
                       height={14}
                       rx="2"
-                      fill="#1E2024"
+                      fill="var(--layer)"
                       stroke="var(--accent-primary, #E10600)"
                       strokeWidth="1"
                     />
@@ -482,7 +481,7 @@ export function StrategyTelemetryComparison({
                 <path
                   d={actualPath}
                   fill="none"
-                  stroke="#FFFFFF"
+                  stroke="var(--ink)"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
@@ -517,8 +516,8 @@ export function StrategyTelemetryComparison({
                         cx={x}
                         cy={getY(l.actualTime)}
                         r="4.5"
-                        fill="#FFFFFF"
-                        stroke="#141517"
+                        fill="var(--ink)"
+                        stroke="var(--panel)"
                         strokeWidth="1.5"
                       />
                     )}
@@ -528,7 +527,7 @@ export function StrategyTelemetryComparison({
                         cy={getY(l.simulatedTime)}
                         r="5"
                         fill="var(--accent-primary, #E10600)"
-                        stroke="#FFFFFF"
+                        stroke="var(--ink)"
                         strokeWidth="1.5"
                       />
                     )}
@@ -553,8 +552,8 @@ export function StrategyTelemetryComparison({
                       cx={getX(currentHover.lap)}
                       cy={getY(currentHover.actualTime)}
                       r="4.5"
-                      fill="#FFFFFF"
-                      stroke="#141517"
+                      fill="var(--ink)"
+                      stroke="var(--panel)"
                       strokeWidth="1.5"
                     />
                   )}
@@ -564,7 +563,7 @@ export function StrategyTelemetryComparison({
                       cy={getY(currentHover.simulatedTime)}
                       r="5"
                       fill="var(--accent-primary, #E10600)"
-                      stroke="#FFFFFF"
+                      stroke="var(--ink)"
                       strokeWidth="1.5"
                     />
                   )}
@@ -585,7 +584,8 @@ export function StrategyTelemetryComparison({
                     width={step}
                     height={svgHeight - padTop - padBottom}
                     fill="transparent"
-                    onMouseEnter={() => setHoveredLap(l.lap)}
+                    onPointerEnter={() => setHoveredLap(l.lap)}
+                    onClick={() => setHoveredLap(l.lap)}
                     className="cursor-crosshair"
                   />
                 );
@@ -593,6 +593,14 @@ export function StrategyTelemetryComparison({
             </svg>
           </div>
 
+          <label className="flex items-center gap-3 py-2 text-sm">
+            Inspect lap
+            <input type="range" min={0} max={combinedLaps.length - 1}
+              aria-valuetext={"Lap " + (currentHover || combinedLaps[0]).lap}
+              value={currentHover ? combinedLaps.indexOf(currentHover) : 0}
+              onChange={event => setHoveredLap(combinedLaps[Number(event.target.value)].lap)}
+              className="min-w-0 flex-1 h-9 accent-accent-primary" />
+          </label>
           {/* Interactive Tooltip Card */}
           <div className="mt-2 min-h-[36px] flex items-center justify-between px-2 py-1.5 bg-surface-base border border-border-subtle rounded text-xs font-mono">
             {currentHover ? (
@@ -604,7 +612,7 @@ export function StrategyTelemetryComparison({
                   {currentHover.actualCompound && (
                     <span
                       className={cn(
-                        "px-1.5 py-0.2 text-[9px] rounded font-bold border",
+                        "px-1.5 py-0.2 text-xs rounded font-bold border",
                         getCompoundBadge(currentHover.actualCompound).className,
                       )}
                     >
@@ -613,7 +621,7 @@ export function StrategyTelemetryComparison({
                   )}
                 </div>
 
-                <div className="flex items-center gap-4 type-tabular">
+                <div className="flex flex-wrap items-center gap-4 type-tabular">
                   <span>
                     <strong className="text-text-muted">Actual: </strong>
                     <span className="text-text-primary font-bold">
@@ -648,28 +656,27 @@ export function StrategyTelemetryComparison({
                 </div>
               </div>
             ) : (
-              <span className="text-text-muted text-[11px] italic">
-                Hover over the graph to inspect lap-by-lap timing deltas and
-                tyre stint transitions.
+              <span className="text-text-muted text-xs italic">
+                Choose a lap on the graph or scrub the timeline for its time difference.
               </span>
             )}
           </div>
-        </div>
+        </div> : <p className="desk-notice">Lap-by-lap timing is unavailable for this scenario.</p>}
 
         {/* COMPACT SIDE-BY-SIDE STRATEGY COMPARISON TABLE */}
         <div className="mt-4 pt-3 border-t border-border-subtle">
           <div className="flex items-center justify-between mb-2">
-            <span className="text-[10px] font-mono font-bold text-text-muted uppercase tracking-wider">
-              Strategy Key Numbers Comparison
+            <span className="text-xs font-mono font-bold text-text-muted uppercase tracking-wider">
+              Strategy comparison
             </span>
-            <span className="text-[10px] font-mono text-accent-primary">
-              Physics Tradeoff Baseline
+            <span className="text-xs font-mono text-accent-primary">
+              Recorded vs projected
             </span>
           </div>
 
           <div className="overflow-x-auto rounded border border-border-subtle">
-            <table className="w-full text-left text-xs font-mono type-tabular">
-              <thead className="bg-surface-raised border-b border-border-subtle text-[10px] text-text-muted uppercase">
+            <table className="w-full min-w-[540px] text-left text-xs font-mono type-tabular">
+              <thead className="bg-surface-raised border-b border-border-subtle text-xs text-text-muted uppercase">
                 <tr>
                   <th className="py-2.5 px-3 font-semibold">
                     Metric / Dimension
@@ -678,7 +685,7 @@ export function StrategyTelemetryComparison({
                     Actual Strategy (Baseline)
                   </th>
                   <th className="py-2.5 px-3 font-semibold text-accent-primary">
-                    Simulated Counterfactual
+                    Projected strategy
                   </th>
                   <th className="py-2.5 px-3 font-semibold text-right">
                     Net Delta
@@ -730,8 +737,7 @@ export function StrategyTelemetryComparison({
                         : "text-accent-danger",
                     )}
                   >
-                    {netDeltaSign}
-                    {netDelta.toFixed(2)}s
+                    {Number.isFinite(netDelta) ? `${netDeltaSign}${netDelta.toFixed(2)}s` : "N/A"}
                   </td>
                 </tr>
 
@@ -753,7 +759,7 @@ export function StrategyTelemetryComparison({
                         : simulatedPitLaps[0] > actualPitLaps[0]
                           ? `${simulatedPitLaps[0] - actualPitLaps[0]} laps later`
                           : "Identical lap"
-                      : ":"}
+                      : "N/A"}
                   </td>
                 </tr>
 
@@ -769,7 +775,7 @@ export function StrategyTelemetryComparison({
                     {simCompounds}
                   </td>
                   <td className="py-2.5 px-3 text-right text-text-muted">
-                    {actCompounds === simCompounds
+                    {actCompounds === "N/A" || simCompounds === "N/A" ? "N/A" : actCompounds === simCompounds
                       ? "Same compounds"
                       : "Alternative compound"}
                   </td>
@@ -789,7 +795,7 @@ export function StrategyTelemetryComparison({
                   <td className="py-2.5 px-3 text-right font-medium text-text-muted">
                     {simulated.traffic_loss_s !== undefined
                       ? `${simulated.traffic_loss_s}s traffic penalty`
-                      : ":"}
+                      : "N/A"}
                   </td>
                 </tr>
 
@@ -834,8 +840,7 @@ export function StrategyTelemetryComparison({
                         : "text-accent-danger",
                     )}
                   >
-                    {netDeltaSign}
-                    {netDelta.toFixed(2)}s
+                    {Number.isFinite(netDelta) ? `${netDeltaSign}${netDelta.toFixed(2)}s` : "N/A"}
                   </td>
                   <td
                     className={cn(
@@ -845,14 +850,14 @@ export function StrategyTelemetryComparison({
                         : "text-accent-danger",
                     )}
                   >
-                    {netDelta >= 0 ? "Net Advantage" : "Net Loss"}
+                    {netDelta == null ? "N/A" : netDelta >= 0 ? "Net Advantage" : "Net Loss"}
                   </td>
                 </tr>
               </tbody>
             </table>
           </div>
 
-          <div className="mt-2.5 flex items-center justify-between text-[10px] font-mono text-text-muted px-1">
+          <div className="mt-2.5 flex items-center justify-between text-xs font-mono text-text-muted px-1">
             <span>
               <strong>Simulation basis:</strong> Stint length, tyre degradation
               and pit-stop loss.
