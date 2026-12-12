@@ -203,12 +203,6 @@ function DriverReadouts({ drivers, current, focus, setFocus, best }) {
 }
 
 export function RaceReplayDesk({ data, onEdit }) {
-  const [focus, setFocus] = useState(
-    () =>
-      data.drivers.reduce((first, next) =>
-        (next.start_offset_s || 0) < (first.start_offset_s || 0) ? next : first,
-      ).code,
-  );
   // A timed lap can start a fraction of a second before the first recorded channel.
   // Open on the earliest common reading. Restart and scrubbing still reach zero.
   const [current, setCurrent] = useState(() => {
@@ -219,6 +213,22 @@ export function RaceReplayDesk({ data, onEdit }) {
         (driver) => driver.car_samples?.[0]?.t ?? driver.telemetry?.[0]?.t ?? 0,
       ),
     );
+  });
+  const [focus, setFocus] = useState(() => {
+    // Open a ghost comparison from behind both cars. Keep a race clock
+    // anchored to the first starter, even if a later driver has less distance.
+    if (data.race_lap != null)
+      return data.drivers.reduce((first, next) =>
+        (next.start_offset_s || 0) < (first.start_offset_s || 0) ? next : first,
+      ).code;
+    const distance = (driver) =>
+      sampleAtTime(
+        driver.car_samples?.length ? driver.car_samples : driver.telemetry,
+        current,
+      )?.d ?? Infinity;
+    return data.drivers.reduce((first, next) =>
+      distance(next) < distance(first) ? next : first,
+    ).code;
   });
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState(1);
@@ -371,7 +381,8 @@ export function RaceReplayDesk({ data, onEdit }) {
         {data.race_lap
           ? "Race clock starts when the first selected driver enters this lap."
           : "Each driver's fastest recorded lap starts at zero."}{" "}
-        Positions interpolate between samples. Acceleration comes from the
+        The road follows recorded positions. Trackside scenery and car designs
+        are illustrative. Overlapping ghosts fade. Acceleration comes from the
         change in speed. A dash marks an unavailable reading.
       </p>
       {data.unavailable_drivers?.length > 0 && (

@@ -1,203 +1,361 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { buildCar, garageSpec } from "./garageModels.js";
+import { garageSpec } from "./garageModels.js";
+import { bodyBatch, chassis } from "./replayBody.js";
 
-// A single vertex-colour body and four wheels keep a full grid within a few
-// draw calls per competitor. The followed driver uses the detailed garage car.
-export function raceCar(driver, detailed) {
-  const spec = garageSpec(driver.team_name || driver.code, driver.team_color);
-  const model = detailed ? buildCar(spec) : fieldCar(spec);
-  const canvas = document.createElement("canvas");
-  canvas.width = 160;
-  canvas.height = 48;
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#151819";
-  ctx.fillRect(0, 0, 160, 48);
-  ctx.fillStyle = spec.accent;
-  ctx.fillRect(0, 0, 17, 48);
-  ctx.font = "bold 36px sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillStyle = "#f2f0e5";
-  ctx.fillText(driver.code, 88, 26);
-  const texture = new THREE.CanvasTexture(canvas);
-  texture.colorSpace = THREE.SRGBColorSpace;
-  const plate = new THREE.Mesh(
-    new THREE.PlaneGeometry(1.28, 0.36),
-    new THREE.MeshBasicMaterial({ map: texture, side: THREE.DoubleSide }),
+const compoundColors = {
+  SOFT: "#e73d38",
+  MEDIUM: "#f6c541",
+  HARD: "#f7f5e9",
+  INTERMEDIATE: "#57b465",
+  WET: "#508bd7",
+};
+
+function wheelGeometry(side, radius, depth, stripe, detailed) {
+  const { strip, tube, geometry } = bodyBatch(detailed);
+  const steps = detailed ? 52 : 20;
+  function ring(profile, color, offset = 0, arc = Math.PI * 2) {
+    const whole = arc === Math.PI * 2;
+    const n = Math.ceil((steps * arc) / (Math.PI * 2));
+    strip(
+      profile.map(([x, r]) =>
+        Array.from({ length: n + (whole ? 0 : 1) }, (_, i) => {
+          const angle = offset + (i * arc) / n;
+          return [
+            x * side * depth,
+            r * radius * Math.cos(angle),
+            r * radius * Math.sin(angle),
+          ];
+        }),
+      ),
+      color,
+      whole,
+    );
+  }
+  ring(
+    [
+      [-0.483, 0.016],
+      [-0.505, 0.724],
+      [-0.485, 0.881],
+      [-0.453, 0.965],
+      [-0.381, 0.996],
+      [-0.25, 1],
+      [0.25, 1],
+      [0.381, 0.996],
+      [0.453, 0.965],
+      [0.485, 0.881],
+      [0.505, 0.74],
+      [0.491, 0.614],
+    ],
+    "#191b1e",
   );
-  plate.position.set(0, 0.87, -2.105);
-  plate.rotation.y = Math.PI;
-  plate.rotation.x = -0.22;
-  model.add(plate);
-  return model;
+  ring(
+    [
+      [0.492, 0.615],
+      [0.528, 0.601],
+      [0.532, 0.557],
+      [0.499, 0.514],
+      [0.492, 0.015],
+    ],
+    "#424854",
+  );
+  ring(
+    [
+      [0.535, 0.591],
+      [0.533, 0.56],
+    ],
+    "#abb4bf",
+  );
+  ring(
+    [
+      [0.533, 0.164],
+      [0.566, 0.141],
+      [0.574, 0.009],
+    ],
+    "#b79a68",
+  );
+  // The tyre markings rotate with distance. Neutral sidewalls indicate that
+  // the recorded lap has no tyre information.
+  ring(
+    [
+      [0.501, 0.84],
+      [0.505, 0.807],
+    ],
+    stripe,
+  );
+  for (const theta of [0.35, Math.PI + 0.35]) {
+    ring(
+      [
+        [0.512, 0.78],
+        [0.516, 0.707],
+      ],
+      stripe,
+      theta,
+      0.944,
+    );
+    ring(
+      [
+        [0.513, 0.78],
+        [0.516, 0.707],
+      ],
+      stripe,
+      theta + 1,
+      0.082,
+    );
+    if (detailed) {
+      for (let i = 0; i < 7; i++)
+        ring(
+          [
+            [0.501, 0.868],
+            [0.503, 0.84],
+          ],
+          "#a9abaa",
+          theta + 1.42 + i * 0.086,
+          0.039,
+        );
+    }
+  }
+  if (detailed) {
+    for (let i = 0; i < 11; i++) {
+      const a = (i * Math.PI * 2) / 11;
+      tube(
+        [side * depth * 0.54, 0.042 * Math.cos(a), 0.042 * Math.sin(a)],
+        [
+          side * depth * 0.534,
+          0.167 * Math.cos(a + 0.218),
+          0.167 * Math.sin(a + 0.218),
+        ],
+        0.008,
+        "#858a92",
+      );
+    }
+  }
+  return geometry();
 }
 
-function fieldCar(spec) {
-  const root = new THREE.Group();
-  const body = [];
-  const material = new THREE.MeshStandardMaterial({
-    vertexColors: true,
-    roughness: 0.53,
-    metalness: 0.24,
-  });
-  function item(geo, color, at, size, parts = body, roll = 0) {
-    let g = geo;
-    if (geo.index) {
-      g = geo.toNonIndexed();
-      geo.dispose();
+function paintDecals(driver, spec, detailed) {
+  // One paint atlas for the rear flap, nose, endplates and LED panel.
+  const canvas = document.createElement("canvas");
+  const factor = detailed ? 2 : 0.5;
+  canvas.width = 512 * factor;
+  canvas.height = 256 * factor;
+  const ctx = canvas.getContext("2d");
+  ctx.scale(factor, factor);
+  const code = driver.driver_code || driver.code || "";
+  const number = String(driver.number || driver.driver_number || "");
+  const ink = new THREE.Color(spec.base);
+  const light = ink.r * 0.213 + ink.g * 0.715 + ink.b * 0.072 > 0.35;
+  ctx.fillStyle = spec.base;
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = "#11151b";
+  ctx.beginPath();
+  ctx.moveTo(60, 0);
+  ctx.lineTo(490, 0);
+  ctx.lineTo(447, 80);
+  ctx.lineTo(17, 80);
+  ctx.fill();
+  ctx.fillStyle = spec.accent;
+  ctx.fillRect(0, 72, 512, 8);
+  ctx.fillStyle = spec.detail;
+  ctx.fillRect(0, 68, 512, 3);
+  ctx.fillStyle = "#f7f7ef";
+  ctx.font = "italic 900 68px Arial, sans-serif";
+  ctx.textAlign = "center";
+  ctx.fillText([code, number].filter(Boolean).join("   "), 256, 59, 370);
+  ctx.fillStyle = light ? "#151719" : "#f7f7ef";
+  ctx.font = "italic 900 114px Arial, sans-serif";
+  ctx.fillText(number || code, 82, 208, 147);
+  ctx.fillStyle = "#131418";
+  ctx.fillRect(180, 86, 80, 164);
+  for (let i = 0; i < 4; i++) {
+    for (let k = 0; k < 8; k++) {
+      ctx.fillStyle = "#ce1b22";
+      ctx.beginPath();
+      ctx.arc(193 + i * 18, 100 + k * 19, 7.5, 0, Math.PI * 2);
+      ctx.fill();
     }
-    g.deleteAttribute("uv");
-    g.scale(...size);
-    if (roll) g.rotateZ(roll);
-    g.translate(...at);
-    const rgb = new THREE.Color(color);
-    const values = new Float32Array(g.attributes.position.count * 3);
-    for (let i = 0; i < values.length; i += 3) {
-      values[i] = rgb.r;
-      values[i + 1] = rgb.g;
-      values[i + 2] = rgb.b;
-    }
-    g.setAttribute("color", new THREE.BufferAttribute(values, 3));
-    parts.push(g);
   }
-  const box = (color, at, size) =>
-    item(new THREE.BoxGeometry(1, 1, 1), color, at, size);
-  function shell(color, stations, offset = 0) {
-    const coords = [],
-      idx = [];
-    const segments = 10;
-    stations.forEach(([z, width, height, centre], n) => {
-      for (let i = 0; i < segments; i++) {
-        const angle = (2 * Math.PI * i) / segments;
-        coords.push(
-          offset + Math.cos(angle) * width,
-          centre + Math.sin(angle) * height,
-          z,
+  const atlas = new THREE.CanvasTexture(canvas);
+  atlas.colorSpace = THREE.SRGBColorSpace;
+  atlas.anisotropy = 4;
+  const points = [],
+    uv = [],
+    idx = [];
+  function patch(rows, [left, top, right, bottom]) {
+    const start = points.length / 3;
+    const cols = rows[0].length;
+    rows.forEach((row, i) =>
+      row.forEach((p, j) => {
+        points.push(...p);
+        uv.push(
+          (left + ((right - left) * j) / (cols - 1)) / 512,
+          1 - (top + ((bottom - top) * i) / (rows.length - 1)) / 256,
         );
-        if (n) {
-          const a = (n - 1) * segments + i,
-            b = (n - 1) * segments + ((i + 1) % segments);
-          idx.push(a, b, b + segments, a, b + segments, a + segments);
+        if (i && j) {
+          const n = start + i * cols + j;
+          idx.push(n - cols - 1, n - 1, n, n - cols - 1, n, n - cols);
         }
-      }
-    });
-    const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(coords, 3));
-    g.setIndex(idx);
-    g.computeVertexNormals();
-    item(g, color, [0, 0, 0], [1, 1, 1]);
-  }
-  box("#282b2a", [0, 0.13, -0.24], [1.63, 0.14, 2.65]);
-  shell(spec.base, [
-    [-1.95, 0.12, 0.11, 0.21],
-    [-1.18, 0.39, 0.23, 0.36],
-    [0.17, 0.43, 0.26, 0.42],
-    [0.76, 0.31, 0.18, 0.44],
-    [1.92, 0.12, 0.12, 0.3],
-    [2.16, 0.08, 0.06, 0.22],
-  ]);
-  shell(spec.accent, [
-    [-1.78, 0.11, 0.08, 0.34],
-    [-0.72, 0.19, 0.28, 0.48 * spec.spine],
-    [-0.44, 0.16, 0.32, 0.62 * spec.spine],
-    [-0.3, 0.13, 0.16, 0.65],
-  ]);
-  for (const side of [-1, 1]) {
-    shell(
-      spec.base,
-      [
-        [-1.45, 0.02, 0.04, 0.2],
-        [-0.7, 0.22 * spec.pod, 0.17, 0.37],
-        [0.08, 0.31 * spec.pod, 0.19, 0.4],
-        [0.27, 0.21, 0.12, 0.44],
-      ],
-      side * 0.46,
+      }),
     );
-    box(spec.detail, [side * 0.58, 0.53, -0.24], [0.17, 0.026, 0.9]);
-    box(spec.base, [side * 0.79, 0.7, -1.89], [0.045, 0.43, 0.45]);
-    box(spec.accent, [side * 0.94, 0.18, 2.04], [0.05, 0.19, 0.41]);
   }
-  item(
-    new THREE.SphereGeometry(1, 12, 8),
-    "#181d20",
-    [0, 0.625, 0.1],
-    [0.245, 0.055, 0.39],
+  // The chase camera looks along +Z, so the first column is on +X.
+  patch(
+    [0, 1].map((v) =>
+      Array.from({ length: 13 }, (_, k) => {
+        const u = 1 - k / 6;
+        return [
+          u * 0.713,
+          0.94 + 0.052 * u * u - 0.173 * v,
+          -2.145 + 0.03 * u * u + 0.089 * v,
+        ];
+      }),
+    ),
+    [0, 0, 512, 80],
   );
-  item(
-    new THREE.SphereGeometry(1, 12, 8),
-    spec.detail,
-    [0, 0.68, 0.11],
-    [0.144, 0.15, 0.14],
-  );
-  item(
-    new THREE.SphereGeometry(1, 10, 6),
-    "#303b42",
-    [0, 0.71, 0.18],
-    [0.117, 0.064, 0.096],
-  );
-  const halo = new THREE.CatmullRomCurve3(
+  patch(
     [
-      [-0.19, 0.61, -0.13],
-      [-0.225, 0.75, 0.1],
-      [0, 0.77, 0.4],
-      [0.225, 0.75, 0.1],
-      [0.19, 0.61, -0.13],
-    ].map((p) => new THREE.Vector3(...p)),
+      [
+        [0.058, 0.288, -2.129],
+        [-0.058, 0.288, -2.129],
+      ],
+      [
+        [0.058, 0.097, -2.13],
+        [-0.058, 0.097, -2.13],
+      ],
+    ],
+    [180, 86, 260, 250],
   );
-  item(
-    new THREE.TubeGeometry(halo, 12, 0.031, 5, false),
-    "#252927",
-    [0, 0, 0],
-    [1, 1, 1],
+  if (detailed) {
+    // The nose number faces the onboard camera and conforms to its curvature.
+    patch(
+      [0, 1].map((v) =>
+        Array.from({ length: 9 }, (_, i) => {
+          const a = 0.73 * (1 - i / 4);
+          const z = 1.316 - 0.337 * v;
+          const t = (z - 0.937) / 0.433;
+          return [
+            (0.272 - 0.102 * t + 0.005) * Math.sin(a),
+            0.3985 - 0.0485 * t + (0.1825 - 0.0495 * t) * Math.cos(a),
+            z,
+          ];
+        }),
+      ),
+      [0, 96, 164, 228],
+    );
+    for (const side of [-1, 1]) {
+      patch(
+        [0.776, 0.547].map((y) =>
+          [-1, 1].map((v) => [side * 0.766, y, -1.959 - v * 0.14 * side]),
+        ),
+        [0, 96, 164, 228],
+      );
+    }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.Float32BufferAttribute(points, 3));
+  g.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
+  g.setIndex(idx);
+  g.computeVertexNormals();
+  return new THREE.Mesh(
+    g,
+    new THREE.MeshStandardMaterial({
+      map: atlas,
+      side: THREE.DoubleSide,
+      roughness: 0.46,
+      metalness: 0.08,
+    }),
   );
-  box("#242726", [0, 0.21, 1.36], [1.75, 0.08, 0.15]);
-  box("#242726", [0, 0.24, -1.43], [1.75, 0.08, 0.15]);
-  box("#292d2e", [0, 0.105, 2.04], [1.95, 0.065, 0.43]);
-  box(spec.accent, [0, 0.2, 1.96], [1.8, 0.05, 0.22]);
-  box("#292d2e", [0, 0.57, -1.91], [0.14, 0.62, 0.19]);
-  box(spec.base, [0, 0.79, -1.93], [1.61, 0.12, 0.35]);
-  const geometry = mergeGeometries(body);
-  body.forEach((g) => g.dispose());
-  root.add(new THREE.Mesh(geometry, material));
+}
+
+function contactPatch(wheels) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  ctx.translate(64, 128);
+  ctx.scale(128 / 3, 256 / 5.6);
+  function contact(x, z, w, h, opacity) {
+    ctx.save();
+    ctx.translate(x, z);
+    ctx.scale(w, h);
+    const falloff = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
+    falloff.addColorStop(0, "rgba(0,0,0," + opacity + ")");
+    falloff.addColorStop(0.52, "rgba(0,0,0," + opacity * 0.81 + ")");
+    falloff.addColorStop(1, "rgba(0,0,0,0)");
+    ctx.fillStyle = falloff;
+    ctx.fillRect(-1, -1, 2, 2);
+    ctx.restore();
+  }
+  contact(0, -0.25, 1.18, 2.18, 0.91);
+  contact(0, 0.73, 0.563, 1.824, 0.73);
+  contact(0, 1.968, 1.216, 0.536, 0.74);
+  contact(0, -1.872, 0.831, 0.632, 0.58);
+  for (const wheel of wheels)
+    contact(wheel.position.x, wheel.position.z, 0.378, 0.547, 0.92);
+  const patch = new THREE.Mesh(
+    new THREE.PlaneGeometry(3, 5.6),
+    new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(canvas),
+      transparent: true,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    }),
+  );
+  patch.rotation.x = -Math.PI / 2;
+  patch.position.y = 0.009;
+  patch.raycast = () => {};
+  return patch;
+}
+
+export function raceCar(driver, detailed) {
+  const spec = garageSpec(
+    driver.team_name || driver.code,
+    driver.team_color || "#6a7888",
+  );
+  const model = new THREE.Group();
+  const paint = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.285,
+    roughness: 0.305,
+    side: THREE.DoubleSide,
+  });
+  const rubber = new THREE.MeshStandardMaterial({
+    vertexColors: true,
+    metalness: 0.09,
+    roughness: 0.675,
+    side: THREE.DoubleSide,
+  });
+  const stripe =
+    compoundColors[String(driver.compound || "").toUpperCase()] || "#818487";
+  const helmetColors = ["#fed750", "#f2f3f1", "#4689cc", "#ed632d", "#e84543"];
+  const seed = Array.from(driver.driver_code || driver.code || "").reduce(
+    (n, c) => n * 31 + c.charCodeAt(0),
+    spec.seed,
+  );
+  model.add(
+    new THREE.Mesh(
+      chassis(spec, helmetColors[seed % helmetColors.length], detailed),
+      paint,
+    ),
+  );
   const wheels = [];
   for (const side of [-1, 1]) {
     for (const front of [true, false]) {
-      const parts = [];
-      const r = front ? 0.315 : 0.334,
-        depth = front ? 0.27 : 0.36;
-      item(
-        new THREE.CylinderGeometry(r, r, depth, 24),
-        "#181b1c",
-        [0, 0, 0],
-        [1, 1, 1],
-        parts,
-        Math.PI / 2,
+      const r = front ? 0.315 : 0.334;
+      const wheel = new THREE.Mesh(
+        wheelGeometry(side, r, front ? 0.27 : 0.36, stripe, detailed),
+        rubber,
       );
-      item(
-        new THREE.CylinderGeometry(0.21, 0.21, 0.022, 16),
-        "#555c60",
-        [(side * depth) / 2, 0, 0],
-        [1, 1, 1],
-        parts,
-        Math.PI / 2,
-      );
-      item(
-        new THREE.BoxGeometry(0.018, 0.029, 0.33),
-        spec.detail,
-        [side * (depth / 2 + 0.014), 0, 0],
-        [1, 1, 1],
-        parts,
-      );
-      const wheel = new THREE.Mesh(mergeGeometries(parts), material);
-      parts.forEach((g) => g.dispose());
       wheel.position.set(side * 0.825, r, front ? 1.36 : -1.43);
-      root.add(wheel);
+      // Keep steering independent of tyre spin at any elapsed distance.
+      wheel.rotation.order = "YXZ";
+      model.add(wheel);
       wheels.push(wheel);
     }
   }
-  root.userData.wheels = wheels;
-  return root;
+  model.userData.wheels = wheels;
+  model.add(paintDecals(driver, spec, detailed), contactPatch(wheels));
+  return model;
 }
 
 export function releaseCar(root) {

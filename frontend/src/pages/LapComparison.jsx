@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { SessionWorkspace } from "@/components/SessionWorkspace";
 import { LoadStatus, ShareLink } from "@/components/RaceEvidence";
 import { atPoint, comparisonPath, useRaceData } from "@/lib/raceEvidence";
 
 import "@/components/ghost-battle/comparison.css";
+
+const LapReplay = lazy(() => import("@/components/ghost-battle/LapReplay"));
 
 function coverage(value) {
   return value == null ? "unchecked" : value ? "available" : "missing";
@@ -28,11 +30,20 @@ function LapPick({ label, all, driver, lap, change, trace }) {
   }
   return (
     <fieldset className="ev-pick">
-      <legend>{label} <strong>{driver} / L{lap}</strong></legend>
+      <legend>
+        {label}{" "}
+        <strong>
+          {driver} / L{lap}
+        </strong>
+      </legend>
       <div>
         <label>
           Driver
-          <select aria-label={label + " driver"} value={driver} onChange={(e) => choose(e.target.value)}>
+          <select
+            aria-label={label + " driver"}
+            value={driver}
+            onChange={(e) => choose(e.target.value)}
+          >
             {drivers.map((d) => (
               <option key={d}>{d}</option>
             ))}
@@ -48,14 +59,20 @@ function LapPick({ label, all, driver, lap, change, trace }) {
             {options.map((r) => (
               <option key={r.lap} value={r.lap}>
                 {r.lap} · {r.compound || "Tyre unknown"}
-                {r.lap !== lap && " · Car " + coverage(r.car) + " · Position " + coverage(r.position)}
+                {r.lap !== lap &&
+                  " · Car " +
+                    coverage(r.car) +
+                    " · Position " +
+                    coverage(r.position)}
               </option>
             ))}
           </select>
         </label>
       </div>
       <p>
-        {row?.duration ? row.duration.toFixed(3) + " s lap" : "Lap time missing"}{" "}
+        {row?.duration
+          ? row.duration.toFixed(3) + " s lap"
+          : "Lap time missing"}{" "}
         ·{" "}
         {trace.value
           ? "Car " +
@@ -72,65 +89,16 @@ function LapPick({ label, all, driver, lap, change, trace }) {
   );
 }
 
-function Track({ a, b, t1, t2 }) {
-  const points = a.length ? a : b;
-  if (!points.length)
-    return (
-      <p className="ev-note">
-        Position trace unavailable. The distance comparison uses recorded car
-        telemetry.
-      </p>
-    );
-  const xs = points.map((p) => p[1]),
-    ys = points.map((p) => -p[2]);
-  const x = Math.min(...xs),
-    y = Math.min(...ys),
-    w = Math.max(...xs) - x,
-    h = Math.max(...ys) - y;
-  const margin = Math.max(w, h, 1) * 0.06;
-  const marker = (xy, t, color, r) => {
-    if (!xy.length) return null;
-    const [, cx, cy] = atPoint(xy, t);
-    return (
-      <circle
-        cx={cx}
-        cy={-cy}
-        r={margin * r}
-        fill={color}
-        stroke="var(--ev-paper)"
-        strokeWidth={margin * 0.05}
-      />
-    );
-  };
-  return (
-    <svg
-      className="ev-track"
-      role="img"
-      aria-label="Recorded circuit position of both laps at the selected distance"
-      viewBox={[x - margin, y - margin, w + 2 * margin, h + 2 * margin].join(
-        " ",
-      )}
-    >
-      <polyline
-        points={line(points.map((p) => [p[1], -p[2]]))}
-        fill="none"
-        stroke="var(--keyline)"
-        strokeWidth={margin * 0.13}
-      />
-      {marker(a, t1, "var(--red)", 0.42)}
-      {marker(b, t2, "var(--wet)", 0.24)}
-    </svg>
-  );
-}
-
 function Replay({ session, a, b, la, lb, first, second, initial, save }) {
   const [playing, setPlaying] = useState(false);
   const m0 = Math.ceil(Math.max(first.car[0][0], second.car[0][0]));
   const max = Math.floor(Math.min(first.car.at(-1)[0], second.car.at(-1)[0]));
   const bounded = (n) => Math.min(max, Math.max(m0, n));
   const [m, setM] = useState(() => bounded(initial));
+  const clock = useRef(m);
   useEffect(() => {
-    setM(Math.min(max, Math.max(m0, initial)));
+    clock.current = Math.min(max, Math.max(m0, initial));
+    setM(clock.current);
     setPlaying(false);
   }, [initial, max, m0]);
   useEffect(() => {
@@ -140,15 +108,19 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
     let lastPaint = 0;
     function tick(now) {
       if (refTime == null) refTime = now - atPoint(first.car, m)[1] * 1000;
+      const next = atPoint(first.car, (now - refTime) / 1000, 1)[0];
+      clock.current = Math.min(max, Math.max(m0, next));
       if (now - lastPaint >= 32) {
-        const next = atPoint(first.car, (now - refTime) / 1000, 1)[0];
-        setM(Math.min(max, Math.max(m0, Math.round(next))));
+        setM(Math.round(clock.current));
         lastPaint = now;
       }
       frame = requestAnimationFrame(tick);
     }
     function pause() {
-      if (document.hidden || document.documentElement.dataset.motion === "paused")
+      if (
+        document.hidden ||
+        document.documentElement.dataset.motion === "paused"
+      )
         setPlaying(false);
     }
     frame = requestAnimationFrame(tick);
@@ -168,10 +140,14 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
   }, [playing, m, max, save]);
   const p = atPoint(first.car, m),
     q = atPoint(second.car, m);
-  const series = useMemo(() => Array.from({ length: 181 }, (_, i) => {
-    const d = m0 + ((max - m0) * i) / 180;
-    return atPoint(first.car, d)[1] - atPoint(second.car, d)[1];
-  }), [first.car, second.car, m0, max]);
+  const series = useMemo(
+    () =>
+      Array.from({ length: 181 }, (_, i) => {
+        const d = m0 + ((max - m0) * i) / 180;
+        return atPoint(first.car, d)[1] - atPoint(second.car, d)[1];
+      }),
+    [first.car, second.car, m0, max],
+  );
   const lo = Math.min(0, ...series),
     hi = Math.max(0.001, ...series);
   const chartY = (v) => 56 - (52 * (v - lo)) / (hi - lo);
@@ -192,10 +168,12 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
         </ShareLink>
       </div>
       <div className="ev-panels">
-        <div>
-          <p className="ev-kicker">Circuit position</p>
-          <Track a={first.xy} b={second.xy} t1={p[1]} t2={q[1]} />
-        </div>
+        <Suspense fallback={<div role="status">Preparing the circuit…</div>}>
+          <LapReplay
+            {...{ session, a, b, la, lb, first, second, clock, playing }}
+            distance={m}
+          />
+        </Suspense>
         <div>
           <p className="ev-kicker">Elapsed time at equal distance</p>
           <h3>{Math.abs(p[1] - q[1]).toFixed(3)} s</h3>
@@ -243,6 +221,7 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
           onClick={() => {
             if (playing) save(m);
             if (m >= max) setM(m0);
+            clock.current = m >= max ? m0 : m;
             setPlaying(!playing);
           }}
         >
@@ -259,6 +238,7 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
             onChange={(e) => {
               setPlaying(false);
               const n = Number(e.target.value);
+              clock.current = n;
               setM(n);
               save(n);
             }}
@@ -291,7 +271,8 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
       </table>
       <p className="ev-caption">
         Playback follows {a} L{la}’s recorded clock. Each car is sampled at the
-        same distance, integrated from measured speed.
+        same distance, integrated from measured speed. The road follows recorded
+        XY positions without elevation.
       </p>
     </section>
   );
@@ -309,13 +290,16 @@ function Builder({ session, all }) {
     all.find((r) => r.driver !== defaultA.driver) ||
     all.at(-1);
   const [draft, setDraft] = useState(null);
-  const validDraft = draft && find(draft[0], draft[1]) && find(draft[2], draft[3]);
-  const [a, la, b, lb] = validDraft ? draft : [
-    (linkedA || defaultA).driver,
-    (linkedA || defaultA).lap,
-    (linkedB || defaultB).driver,
-    (linkedB || defaultB).lap,
-  ];
+  const validDraft =
+    draft && find(draft[0], draft[1]) && find(draft[2], draft[3]);
+  const [a, la, b, lb] = validDraft
+    ? draft
+    : [
+        (linkedA || defaultA).driver,
+        (linkedA || defaultA).lap,
+        (linkedB || defaultB).driver,
+        (linkedB || defaultB).lap,
+      ];
   const base = encodeURIComponent(session.id) + "/laps/";
   const first = useRaceData(base + a + "/" + la),
     second = useRaceData(base + b + "/" + lb);
@@ -341,7 +325,8 @@ function Builder({ session, all }) {
   const carA = first.value?.car;
   const carB = second.value?.car;
   const ready =
-    carA?.length > 1 && carB?.length > 1 &&
+    carA?.length > 1 &&
+    carB?.length > 1 &&
     Math.floor(Math.min(carA.at(-1)[0], carB.at(-1)[0])) >
       Math.ceil(Math.max(carA[0][0], carB[0][0])) &&
     (a !== b || la !== lb);
@@ -361,7 +346,10 @@ function Builder({ session, all }) {
   return (
     <>
       <h2 className="ev-title">Compare recorded laps</h2>
-      <p className="comparison-help">Choose two drivers or compare different laps by the same driver. Each lap lists its recorded channels.</p>
+      <p className="comparison-help">
+        Choose two drivers or compare different laps by the same driver. Each
+        lap lists its recorded channels.
+      </p>
       {(query.has("a") || query.has("b")) && (!linkedA || !linkedB) && (
         <p role="status">
           One of the shared laps is missing from this timing revision. Choose
@@ -400,11 +388,11 @@ function Builder({ session, all }) {
               ? "Choose two different laps."
               : first.error || second.error
                 ? "Retry the unavailable trace or choose a different lap."
-              : !first.value || !second.value
-                ? "Checking selected laps…"
-                : !ready
-                  ? "A selected lap lacks complete car channels. Choose another recorded lap."
-                  : "Both laps have usable telemetry."}
+                : !first.value || !second.value
+                  ? "Checking selected laps…"
+                  : !ready
+                    ? "A selected lap lacks complete car channels. Choose another recorded lap."
+                    : "Both laps have usable telemetry."}
           </span>
         </div>
       )}
@@ -436,7 +424,9 @@ function Comparison({ session }) {
       {record.value?.laps?.length ? (
         <Builder session={session} all={record.value.laps} />
       ) : record.value ? (
-        <p className="desk-notice" role="status">No recorded laps have been published for this session yet.</p>
+        <p className="desk-notice" role="status">
+          No recorded laps have been published for this session yet.
+        </p>
       ) : (
         <LoadStatus record={record}>Reading the lap index…</LoadStatus>
       )}

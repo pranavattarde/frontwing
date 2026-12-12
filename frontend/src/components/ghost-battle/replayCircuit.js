@@ -4,7 +4,7 @@ const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const flatDistance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export function prepareCircuit(circuit, motions) {
-  const route = [];
+  let route = [];
   for (const xyz of circuit?.centerline || []) {
     if (xyz.length !== 3 || !xyz.every(Number.isFinite)) continue;
     const p = { x: xyz[0], y: xyz[1], z: -xyz[2] };
@@ -26,8 +26,31 @@ export function prepareCircuit(circuit, motions) {
         : length / 5000;
   // Draw the short start/finish seam only for a measured full circuit.
   const closed = flatDistance(route[0], route.at(-1)) < 100 * scale;
-  if (closed && flatDistance(route[0], route.at(-1)) > 0.002)
-    route.push({ ...route[0] });
+  if (closed && flatDistance(route[0], route.at(-1)) < 0.002) route.pop();
+  if (route.length < 3) return null;
+
+  // GPS fixes on straights can be 40 m apart. Subdivide the road, never the
+  // playback clock. A centripetal spline keeps uneven samples ordered at turns.
+  const spline = new THREE.CatmullRomCurve3(
+    route.map(({ x, y, z }) => new THREE.Vector3(x, y, z)),
+    closed,
+  );
+  const refined = [];
+  const count = closed ? route.length : route.length - 1;
+  for (let i = 0; i < count; i++) {
+    const steps = Math.min(
+      24,
+      Math.ceil(
+        distance(route[i], route[(i + 1) % route.length]) / (4 * scale),
+      ),
+    );
+    for (let k = 0; k < steps; k++) {
+      const { x, y, z } = spline.getPoint((i + k / steps) / count);
+      refined.push({ x, y, z });
+    }
+  }
+  refined.push({ ...(closed ? route[0] : route.at(-1)) });
+  route = refined;
   const extent = new THREE.Box3();
   const segments = [],
     grid = new Map(),
@@ -79,7 +102,7 @@ export function prepareCircuit(circuit, motions) {
       const err = ex * ex + ez * ez + 0.3 * (point.y - y) ** 2;
       if (err < bestError) {
         bestError = err;
-        best = { segment, y, lateral: (ex * dz - ez * dx) / len };
+        best = { segment, u, y, lateral: (ex * dz - ez * dx) / len };
       }
     }
     return best;
@@ -99,6 +122,27 @@ export function prepareCircuit(circuit, motions) {
     }
   }
   const last = route.length - 1;
+  // Widen progressively where a second trace takes a different line (e.g.
+  // pit exit). Sparse measurements must not introduce holes between fixes.
+  for (const side of ["left", "right"]) {
+    for (let pass = 0; pass < (closed ? 2 : 1); pass++) {
+      if (closed)
+        route[0][side] = route[last][side] = Math.max(
+          route[0][side],
+          route[last][side],
+        );
+      for (let i = 1; i <= last; i++) {
+        const p = route[i],
+          q = route[i - 1];
+        p[side] = Math.max(p[side], q[side] - (p.offset - q.offset) * 0.15);
+      }
+      for (let i = last - 1; i >= 0; i--) {
+        const p = route[i],
+          q = route[i + 1];
+        p[side] = Math.max(p[side], q[side] - (q.offset - p.offset) * 0.15);
+      }
+    }
+  }
   for (let i = 0; i < route.length; i++) {
     const p = route[i],
       prev = route[i - 1] || (closed ? route[last - 1] : p),
@@ -116,204 +160,244 @@ export function prepareCircuit(circuit, motions) {
     const span = (Math.hypot(ux, uz) + Math.hypot(vx, vz)) / 2;
     p.curve = span > 0 ? (turn * scale) / span : 0;
   }
-  return { route, scale, extent, closed, nearest, length: cumulative };
+  return {
+    route,
+    scale,
+    extent,
+    closed,
+    nearest,
+    length: cumulative,
+    name: circuit.name,
+    key: circuit.key,
+  };
+}
+
+// Venue palettes are illustrative. Only the racing line and elevation come from
+// the position stream. Distances below are metres in that line's local frame.
+export function venuePalette({ key = "", name = "" }) {
+  const venue = key + " " + name;
+  if (/abu.dhabi|yas.marina/i.test(venue))
+    return { ground: "#baa886", paint: "#00a8b7", runoff: "#3c8497" };
+  if (/qatar|lusail|losail/i.test(venue))
+    return { ground: "#bcaa8a", paint: "#872742", runoff: "#4b8aa8" };
+  if (/bahrain|sakhir/i.test(venue))
+    return { ground: "#c6ac87", paint: "#ac3d36", runoff: "#bc9f84" };
+  if (/jeddah|saudi|miami/i.test(venue))
+    return { ground: "#868e88", paint: "#23a7a1", runoff: "#3375aa" };
+  if (
+    /vegas|monaco|monte.carlo|singapore|madrid|azerbaijan|baku|melbourne/i.test(
+      venue,
+    )
+  )
+    return { ground: "#85898c", paint: "#ae2430", runoff: "#686e72" };
+  if (/dutch|zandvoort/i.test(venue))
+    return { ground: "#888757", paint: "#e56d2d", runoff: "#ada488" };
+  if (/silverstone|british|austin|united.states|texas/i.test(venue))
+    return { ground: "#617748", paint: "#c72637", runoff: "#35669d" };
+  return { ground: "#617748", paint: "#178868", runoff: "#7a8c5b" };
+}
+
+export function groundColor(track) {
+  return venuePalette(track).ground;
 }
 
 export function surfaceGeometry(track) {
-  const vertices = [],
+  const { route, scale, length, closed } = track;
+  const { ground, paint, runoff } = venuePalette(track);
+  const positions = [],
     colors = [],
     uv = [],
     indices = [];
-  const colorCache = new Map();
-  const shade = (hex) => {
-    if (!colorCache.has(hex))
-      colorCache.set(hex, new THREE.Color(hex).toArray());
-    return colorCache.get(hex);
-  };
-  function point(a, b, u, offset, lift) {
-    let nx = a.nx + (b.nx - a.nx) * u,
-      nz = a.nz + (b.nz - a.nz) * u;
-    const norm = Math.hypot(nx, nz) || 1;
-    nx /= norm;
-    nz /= norm;
-    return [
-      a.x + (b.x - a.x) * u + nx * offset,
-      a.y + (b.y - a.y) * u + lift,
-      a.z + (b.z - a.z) * u + nz * offset,
-    ];
+  const shades = new Map();
+  // Geometry uses a single material and a single repeatable texture. Only the
+  // driveable width samples its tyre-wear region. Walls and paint use clean grain.
+  function section(a, b, u) {
+    const nx = a.nx + (b.nx - a.nx) * u;
+    const nz = a.nz + (b.nz - a.nz) * u;
+    const factor = scale / (Math.hypot(nx, nz) || 1);
+    return {
+      x: a.x + (b.x - a.x) * u,
+      y: a.y + (b.y - a.y) * u,
+      z: a.z + (b.z - a.z) * u,
+      nx: nx * factor,
+      nz: nz * factor,
+      s: (a.offset + (b.offset - a.offset) * u) / scale,
+      left: (a.left + (b.left - a.left) * u) / scale,
+      right: (a.right + (b.right - a.right) * u) / scale,
+    };
   }
-  function strip(a, b, u, v, left1, right1, left2, right2, color, lift = 0) {
-    const n = vertices.length / 3;
-    vertices.push(
-      ...point(a, b, u, left1, lift),
-      ...point(a, b, u, right1, lift),
-      ...point(a, b, v, left2, lift),
-      ...point(a, b, v, right2, lift),
-    );
-    const rgb = shade(color);
-    for (let k = 0; k < 4; k++) colors.push(...rgb);
+  function vertex(p, x, h, t, rgb) {
+    positions.push(p.x + x * p.nx, p.y + h * scale, p.z + x * p.nz);
+    colors.push(rgb.r, rgb.g, rgb.b);
+    uv.push(t, p.s / 12);
+  }
+  function strip(
+    a,
+    b,
+    x1,
+    x2,
+    x3,
+    x4,
+    color,
+    h1 = 0,
+    h2 = h1,
+    t1 = 0,
+    t2 = 0.17,
+  ) {
+    if (!shades.has(color)) shades.set(color, new THREE.Color(color));
+    const rgb = shades.get(color);
+    const n = positions.length / 3;
+    vertex(a, x1, h1, t1, rgb);
+    vertex(a, x2, h2, t2, rgb);
+    vertex(b, x3, h1, t1, rgb);
+    vertex(b, x4, h2, t2, rgb);
     indices.push(n, n + 2, n + 1, n + 1, n + 2, n + 3);
   }
-  const { scale, route } = track;
+  const floor = track.extent.min.y - 0.8 * scale;
   for (let i = 0; i < route.length - 1; i++) {
-    const a = route[i],
-      b = route[i + 1],
-      dist = distance(a, b);
-    const count = Math.max(1, Math.ceil(dist / (3.5 * scale)));
-    for (let k = 0; k < count; k++) {
-      const u = k / count,
-        v = (k + 1) / count;
-      const l = a.left + (b.left - a.left) * u,
-        r = a.right + (b.right - a.right) * u;
-      const l2 = a.left + (b.left - a.left) * v,
-        r2 = a.right + (b.right - a.right) * v;
-      const curve = a.curve + (b.curve - a.curve) * u;
-      const apex = Math.abs(curve) > 0.009;
-      const curb =
-        Math.floor((a.offset + u * dist) / (2.7 * scale)) % 2
-          ? "#c8c2ac"
-          : "#a34b3c";
-      const shoulder = 2.3 * scale,
-        paint = 0.2 * scale;
+    const start = route[i],
+      end = route[i + 1];
+    const count = Math.max(
+      1,
+      Math.ceil((end.offset - start.offset) / (scale * 3.4)),
+    );
+    let a = section(start, end, 0);
+    for (let j = 0; j < count; j++) {
+      const b = section(start, end, (j + 1) / count);
+      const turn =
+        start.curve + (end.curve - start.curve) * ((j + 0.5) / count);
+      const curb = Math.floor((a.s + b.s) / 5) % 2 ? "#ebebe1" : "#d52827";
       strip(
         a,
         b,
-        u,
-        v,
-        -l - 8 * scale,
-        -l - shoulder,
-        -l2 - 8 * scale,
-        -l2 - shoulder,
-        "#737568",
+        -a.left + 0.17,
+        a.right - 0.17,
+        -b.left + 0.17,
+        b.right - 0.17,
+        "#55575a",
+        0,
+        0,
+        0,
+        1,
       );
-      strip(
-        a,
-        b,
-        u,
-        v,
-        r + shoulder,
-        r + 8 * scale,
-        r2 + shoulder,
-        r2 + 8 * scale,
-        "#737568",
-      );
-      strip(
-        a,
-        b,
-        u,
-        v,
-        -l - shoulder,
-        -l,
-        -l2 - shoulder,
-        -l2,
-        apex && curve < 0 ? curb : "#666b5e",
-      );
-      strip(
-        a,
-        b,
-        u,
-        v,
-        r,
-        r + shoulder,
-        r2,
-        r2 + shoulder,
-        apex && curve > 0 ? curb : "#666b5e",
-      );
-      strip(a, b, u, v, -l, -l + paint, -l2, -l2 + paint, "#e1dfd4");
-      strip(a, b, u, v, r - paint, r, r2 - paint, r2, "#e1dfd4");
-      strip(
-        a,
-        b,
-        u,
-        v,
-        -l + paint,
-        r - paint,
-        -l2 + paint,
-        r2 - paint,
-        "#414649",
-      );
-      // Longitudinal rubber wear follows the sampled reference lap.
-      strip(
-        a,
-        b,
-        u,
-        v,
-        -1.3 * scale,
-        -0.55 * scale,
-        -1.3 * scale,
-        -0.55 * scale,
-        "#3b4042",
-        0.009 * scale,
-      );
-      strip(
-        a,
-        b,
-        u,
-        v,
-        0.55 * scale,
-        1.3 * scale,
-        0.55 * scale,
-        1.3 * scale,
-        "#3b4042",
-        0.009 * scale,
-      );
-      // Low barriers provide physical scale. Their width and placement are schematic.
       for (const side of [-1, 1]) {
-        const aEdge = side * ((side > 0 ? r : l) + 8 * scale);
-        const bEdge = side * ((side > 0 ? r2 : l2) + 8 * scale);
-        for (const [low, high, rail] of [
-          [0, 0.6, "#717677"],
-          [0.6, 0.7, "#9da2a2"],
-          [0.7, 0.85, "#858b8b"],
-          [0.85, 0.91, "#bbc1bf"],
-        ]) {
-          const o = vertices.length / 3;
-          vertices.push(
-            ...point(a, b, u, aEdge, low * scale),
-            ...point(a, b, u, aEdge, high * scale),
-            ...point(a, b, v, bEdge, low * scale),
-            ...point(a, b, v, bEdge, high * scale),
+        const x = side > 0 ? a.right : -a.left;
+        const y = side > 0 ? b.right : -b.left;
+        function verge(from, to, color, h1 = 0, h2 = h1) {
+          strip(
+            a,
+            b,
+            x + side * from,
+            x + side * to,
+            y + side * from,
+            y + side * to,
+            color,
+            h1,
+            h2,
           );
-          const rgb = shade(rail);
-          for (let c = 0; c < 4; c++) colors.push(...rgb);
-          indices.push(o, o + 1, o + 2, o + 1, o + 3, o + 2);
         }
+        verge(-0.17, 0, "#f5f3e9");
+        if (turn * side > 0.003 || Math.abs(turn) > 0.014) {
+          // Bevelled rumble strip and contrasting apron at corner entries.
+          verge(0, 0.24, curb, 0, 0.043);
+          verge(0.24, 1.18, curb, 0.043, 0.065);
+          verge(1.18, 1.28, "#8e887f", 0.065, 0);
+          verge(1.28, 2.12, paint);
+        } else {
+          verge(0, 0.52, paint);
+          verge(0.52, 2.12, "#747777");
+        }
+        verge(2.12, 2.24, "#dfdfd4");
+        verge(2.24, 7.48, Math.abs(turn) > 0.0027 ? runoff : ground);
+        verge(7.48, 8, "#464b4a");
+        // Concrete parapet with dark bottom reveal, inset stripe and cap.
+        verge(8, 8, "#414448", 0, 0.18);
+        verge(8, 8, "#b3b3ab", 0.18, 0.94);
+        verge(8, 8, "#e2e0da", 0.94, 1.04);
+        verge(8, 8.38, "#cdcdca", 1.04);
+        verge(8.38, 8.38, "#81827d", 1.04, 0);
+        // Close exposed edges at changes in elevation without a floating road.
+        strip(
+          a,
+          b,
+          x + side * 8.38,
+          x + side * 9.6,
+          y + side * 8.38,
+          y + side * 9.6,
+          ground,
+          0,
+          (floor - Math.max(a.y, b.y)) / scale,
+        );
+      }
+      a = b;
+    }
+  }
+
+  // Project the chequered strip and grid boxes onto the measured surface even
+  // if the first segment is shorter than a single painted square.
+  function at(m) {
+    let lo = 0,
+      hi = route.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >>> 1;
+      if (route[mid].offset < m * scale) lo = mid;
+      else hi = mid;
+    }
+    const a = route[lo],
+      b = route[hi];
+    return section(a, b, (m * scale - a.offset) / (b.offset - a.offset || 1));
+  }
+  const start = at(0);
+  const cell = (start.left + start.right) / 24;
+  if (length / scale > 2 * cell) {
+    for (let row = 0; row < 2; row++) {
+      const a = at(row * cell),
+        b = at((row + 1) * cell);
+      for (let col = 0; col < 24; col++) {
+        const x = col * cell - start.left;
+        strip(
+          a,
+          b,
+          x,
+          x + cell,
+          x,
+          x + cell,
+          (row + col) % 2 ? "#242426" : "#f9f8ed",
+          0.026,
+        );
       }
     }
   }
-  const start = route[0],
-    next = route[1],
-    width = start.left + start.right,
-    cells = 20;
-  const segmentLength = flatDistance(start, next);
-  const cellWidth = width / cells;
-  for (let i = 0; i < cells; i++) {
-    const left = -start.left + i * cellWidth;
-    for (let row = 0; row < 2; row++) {
-      const u = (row * cellWidth) / segmentLength,
-        v = ((row + 1) * cellWidth) / segmentLength;
-      strip(
-        start,
-        next,
-        u,
-        v,
-        left,
-        left + cellWidth,
-        left,
-        left + cellWidth,
-        (row + i) % 2 ? "#232727" : "#ece6ce",
-        0.035 * scale,
-      );
+  if (closed) {
+    for (let i = 0; i < 22; i++) {
+      const s = length / scale - 12 - i * 8;
+      if (s < 6) break;
+      const a = at(s - 3.9),
+        b = at(s - 0.12),
+        c = at(s);
+      const x = i % 2 ? 2.72 : -2.72;
+      strip(b, c, x - 1.36, x + 1.36, x - 1.36, x + 1.36, "#dedfd4", 0.02);
+      for (const side of [-1, 1]) {
+        const edge = x + side * 1.3;
+        strip(
+          a,
+          b,
+          edge - 0.06,
+          edge + 0.06,
+          edge - 0.06,
+          edge + 0.06,
+          "#dedfd4",
+          0.02,
+        );
+      }
     }
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute(
     "position",
-    new THREE.Float32BufferAttribute(vertices, 3),
+    new THREE.Float32BufferAttribute(positions, 3),
   );
   geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
-  for (let i = 0; i < vertices.length; i += 3)
-    uv.push(vertices[i] / (3.5 * scale), vertices[i + 2] / (3.5 * scale));
   geometry.setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geometry.setIndex(indices);
   geometry.computeVertexNormals();
@@ -321,16 +405,27 @@ export function surfaceGeometry(track) {
 }
 
 export function pavementTexture() {
-  const n = 128,
+  const n = 512,
     data = new Uint8Array(n * n * 4);
   let seed = 18013;
-  for (let i = 0; i < data.length; i += 4) {
+  const random = () => {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
-    const v = 167 + Math.floor(88 * (seed / 4294967296));
-    data[i] = v;
-    data[i + 1] = v;
-    data[i + 2] = v;
-    data[i + 3] = 255;
+    return seed / 4294967296;
+  };
+  // Layer aggregate, fine rubber streaks and a wider, slightly wandering line.
+  for (let x = 0; x < n; x++) {
+    const u = x / n - 0.5;
+    const streak = random() * 28;
+    for (let y = 0; y < n; y++) {
+      const t = (y * Math.PI * 2) / n;
+      const v = Math.abs(u + 0.009 * Math.sin(t));
+      const wear = Math.max(0, 1 - Math.abs(v - 0.077) * 14);
+      const base =
+        180 + random() * 75 - wear * (streak + 20 + 7 * Math.sin(t * 2));
+      const i = (y * n + x) * 4;
+      data[i] = data[i + 1] = data[i + 2] = base;
+      data[i + 3] = 255;
+    }
   }
   const texture = new THREE.DataTexture(data, n, n);
   texture.wrapS = texture.wrapT = THREE.RepeatWrapping;

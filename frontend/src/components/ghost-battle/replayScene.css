@@ -45,94 +45,189 @@
   max-width: 12rem;
   min-width: 5rem;
 }
+
 .replay-view .replay-stage {
-  flex: 1 1 auto;
   position: relative;
-  height: clamp(23rem, 57vh, 42rem);
-  min-height: 21rem;
-  width: 100%;
+  isolation: isolate;
   overflow: hidden;
+  width: 100%;
   background: var(--panel);
+  flex: 1 0 auto;
+  height: clamp(18rem, 43svh, 36rem);
+  min-height: 16rem;
 }
 .replay-stage canvas {
   display: block;
 }
-.replay-camera-caption {
-  pointer-events: none;
-  position: absolute;
-  left: 0.7rem;
-  bottom: 0.7rem;
-  display: grid;
-  gap: 0.06rem;
-  color: var(--ink);
-  background: var(--paper);
-  padding: 0.45rem 0.65rem;
-  max-width: 80%;
+.replay-view .replay-stage[data-camera="follow"] canvas,
+.replay-view .replay-stage[data-camera="circuit"] canvas {
+  cursor: grab;
+  touch-action: none;
 }
-.replay-camera-caption small {
-  font: 0.63rem/1.3 var(--font-mono, monospace);
-  letter-spacing: 0.09em;
-  color: var(--muted);
+.replay-stage canvas:active {
+  cursor: grabbing;
 }
-.replay-camera-caption strong {
-  font-size: 1.05rem;
-  font-weight: 650;
-  line-height: 1.14;
-}
-.replay-camera-caption span {
-  font-size: 0.74rem;
-  color: var(--muted);
-}
-.replay-inset {
-  position: absolute;
-  pointer-events: none;
-  right: 0.7rem;
-  top: 0.7rem;
-  background: var(--paper);
-  border: 1px solid var(--rule);
-  width: min(21%, 9rem);
-  height: min(22%, 6rem);
-}
+.replay-inset,
 .replay-plan {
+  position: absolute;
+  pointer-events: none;
+  display: block;
+  margin: 0;
+}
+.replay-stage .replay-inset {
+  right: 0.8rem;
+  top: 0.8rem;
+  width: min(20%, 8.5rem);
+  height: min(21%, 5.7rem);
+  background: rgba(12, 16, 24, 0.82);
+  clip-path: polygon(10px 0, 100% 0, 100% 100%, 0 100%, 0 10px);
+}
+.replay-view .replay-stage .replay-plan {
+  inset: 0;
   width: 100%;
   height: 100%;
+  max-height: 100%;
   background: var(--panel);
-  display: block;
+  margin: 0;
 }
 .replay-unavailable {
   padding: 2rem;
   border: 1px solid var(--rule);
 }
 .replay-fallback {
-  height: 100%;
-  position: relative;
+  position: absolute;
+  inset: 0;
 }
 .replay-fallback p {
   position: absolute;
   left: 0.7rem;
-  top: 0.7rem;
-  color: var(--ink);
+  bottom: 0.7rem;
   background: var(--paper);
-  max-width: 68%;
-  padding: 0.3rem 0.5rem;
-  font-size: 0.76rem;
+  max-width: 80%;
+  padding: 0.4rem 0.6rem;
+  font-size: 0.8rem;
 }
-@media (max-width: 600px) {
+.replay-stage:has(> .replay-fallback)
+  :is(.replay-inset, .replay-hud, .camera-tools) {
+  display: none;
+}
+.camera-tools,
+.replay-hud {
+  position: absolute;
+  left: 0.8rem;
+  display: flex;
+  align-items: center;
+  background: rgba(12, 16, 24, 0.91);
+  color: #f4f6fa;
+  font: 600 0.74rem/1 var(--font-body);
+}
+.camera-tools {
+  top: 0.8rem;
+}
+.camera-tools span {
+  padding-inline: 0.7rem;
+  pointer-events: none;
+}
+.replay-view .camera-tools button {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  min-width: 36px;
+  padding: 0 0.55rem;
+  font: 700 1.16rem/1 var(--font-body);
+  color: inherit;
+  background: transparent;
+  border: 0;
+  border-right: 1px solid #575967;
+  cursor: pointer;
+}
+.replay-view .camera-tools button:nth-child(3) {
+  font-size: 0.78rem;
+}
+.replay-view .camera-tools button:is(:focus-visible, :active) {
+  background: #b4140f;
+}
+.replay-hud {
+  bottom: 0.8rem;
+  padding: 0.45rem 0.93rem 0.6rem 0.74rem;
+  gap: 0.85rem;
+  pointer-events: none;
+  clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 0 100%);
+}
+.replay-hud strong,
+.replay-hud b {
+  color: inherit;
+  font: 700 1.42rem/1 var(--font-display);
+  font-variant-numeric: tabular-nums;
+}
+.replay-hud strong {
+  font-style: italic;
+}
+.replay-hud i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: var(--pedal);
+  background: #4ec888;
+}
+.replay-hud i.braking {
+  background: #ec3a2d;
+}
+.replay-modes button,
+.replay-bar select {
+  cursor: pointer;
+}
+@media (max-width: 1000px) {
+  .camera-tools span,
+  .replay-bar label span {
+    display: none;
+  }
+  .replay-modes button {
+    padding-inline: 0.47rem;
+  }
+}
+@media (max-width: 760px) {
   .replay-view .replay-stage {
-    height: clamp(16rem, 39svh, 24rem);
-    min-height: 16rem;
+    height: clamp(15rem, 36svh, 23rem);
+    min-height: 14rem;
   }
   .replay-bar {
     padding: 0.38rem;
     gap: 0.25rem;
   }
-  .replay-bar label span {
-    display: none;
-  }
   .replay-bar select {
-    max-width: 7.4rem;
+    min-width: 0;
+    max-width: 6.25rem;
+    padding-inline: 0.32rem;
   }
-  .replay-modes button {
-    padding: 0.45rem 0.53rem;
+  .camera-tools {
+    left: 0.52rem;
+    top: 0.52rem;
+  }
+  .replay-stage .replay-inset {
+    top: 0.52rem;
+    right: 0.52rem;
+    width: 25%;
+  }
+  .replay-hud {
+    left: 0.52rem;
+    bottom: 0.52rem;
+    gap: 0.6rem;
+    padding: 0.3rem 0.65rem 0.48rem 0.5rem;
+  }
+  .replay-hud strong,
+  .replay-hud b {
+    font-size: 1.22rem;
+  }
+}
+@media (max-width: 400px) {
+  .replay-view .replay-modes button {
+    padding-inline: 0.31rem;
+    font-size: 0.72rem;
+  }
+  .replay-view .replay-bar select {
+    max-width: 4.7rem;
+    font-size: 0.71rem;
   }
 }

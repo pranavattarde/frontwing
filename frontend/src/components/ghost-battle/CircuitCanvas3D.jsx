@@ -7,52 +7,20 @@ import {
   useState,
 } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei";
 import * as THREE from "three";
 import { ErrorBoundary } from "../ErrorBoundary";
-import { prepareMotion, poseAtTime } from "./replayMath";
-import {
-  prepareCircuit,
-  surfaceGeometry,
-  pavementTexture,
-} from "./replayCircuit";
+import { prepareMotion, poseAtTime, sampleAtTime } from "./replayMath";
+import { prepareCircuit } from "./replayCircuit";
 import { raceCar, releaseCar } from "./replayCars";
+import { ReplayWorld } from "./ReplayWorld";
+import { ReplayCamera } from "./ReplayCamera";
 import "./replayScene.css";
 
-function elapsed(motion, seconds) {
-  return seconds - (motion.driver.start_offset_s || 0);
-}
-
-function Surface({ track }) {
-  const surface = useMemo(() => surfaceGeometry(track), [track]);
-  const grain = useMemo(pavementTexture, []);
-  useEffect(
-    () => () => {
-      surface.dispose();
-    },
-    [surface],
-  );
-  useEffect(() => () => grain.dispose(), [grain]);
-  const { scale, extent } = track;
-  return (
-    <>
-      <mesh
-        position={[0, extent.min.y - 0.8 * scale, 0]}
-        rotation={[-Math.PI / 2, 0, 0]}
-      >
-        <planeGeometry args={[2500, 2500]} />
-        <meshStandardMaterial color="#565f4d" roughness={1} />
-      </mesh>
-      <mesh geometry={surface}>
-        <meshStandardMaterial
-          vertexColors
-          map={grain}
-          roughness={0.91}
-          side={THREE.DoubleSide}
-        />
-      </mesh>
-    </>
-  );
+function elapsed(motion, clock) {
+  const driver = motion.driver;
+  return driver.timeAtDistance
+    ? driver.timeAtDistance(clock)
+    : clock - (driver.start_offset_s || 0);
 }
 
 function RacingCar({
@@ -63,181 +31,113 @@ function RacingCar({
   readTime,
   focus,
   selectedPose,
+  smallField,
 }) {
-  const detailed = selected && mode === "follow";
+  const detailed = mode !== "circuit" && (selected || smallField);
   const model = useMemo(
     () => raceCar(motion.driver, detailed),
     [motion.driver, detailed],
   );
+  const materials = useMemo(() => {
+    const items = new Set();
+    model.traverse(({ material }) => {
+      if (material) items.add(material);
+    });
+    return [...items].map((m) => ({
+      m,
+      transparent: m.transparent,
+      base: m.opacity,
+    }));
+  }, [model]);
   const group = useRef(null);
   const pose = useRef({});
   useEffect(() => () => releaseCar(model), [model]);
-
-  useFrame(() => {
-    if (!group.current) return;
-    const local = elapsed(motion, readTime());
-    group.current.visible =
-      local >= 0 && !(motion.race && local > motion.driver.lap_time_s);
-    if (!group.current.visible && !selected) return;
-    const current = poseAtTime(motion.points, local, pose.current);
-    const surface = track.nearest(current);
-    // All competitors share the same reconstructed road surface, while their
-    // horizontal displacement follows their own recorded racing line.
-    const y = surface?.y ?? current.y;
-    group.current.position.set(current.x, y + 0.025 * track.scale, current.z);
-    group.current.rotation.set(current.pitch, current.yaw, 0, "YXZ");
-    const displayScale =
-      mode === "circuit"
-        ? Math.max(1.16 * track.scale, track.length * 0.0038)
-        : 1.16 * track.scale;
-    model.scale.setScalar(displayScale);
-    if (Number.isFinite(current.distance)) {
-      for (const wheel of model.userData.wheels)
-        wheel.rotation.x = current.distance / (1.16 * wheel.position.y);
-    }
-    if (selected) {
-      const target = selectedPose.current || (selectedPose.current = {});
-      target.x = current.x;
-      target.y = y;
-      target.z = current.z;
-      target.yaw = current.yaw;
-    }
-  }, -2);
+  useFrame(
+    ({ camera }) => {
+      const car = group.current;
+      if (!car) return;
+      const local = elapsed(motion, readTime());
+      car.visible =
+        local >= 0 && !(motion.race && local > motion.driver.lap_time_s);
+      if (!car.visible && !selected) return;
+      const p = poseAtTime(motion.points, local, pose.current);
+      const surface = track.nearest(p);
+      const { scale } = track;
+      const seg = surface?.segment;
+      const pitch = seg ? -Math.atan2(seg.q.y - seg.p.y, seg.len) : p.pitch;
+      const y = (surface?.y ?? p.y) + 0.012 * scale;
+      car.position.set(p.x, y, p.z);
+      car.rotation.set(pitch, p.yaw, 0, "YXZ");
+      const overview = mode === "circuit";
+      model.scale.setScalar(
+        overview
+          ? Math.max(
+              1.16 * scale,
+              Math.min(
+                track.length * 0.0038,
+                camera.position.distanceTo(car.position) * 0.005,
+              ),
+            )
+          : 1.16 * scale,
+      );
+      const curvature = seg
+        ? THREE.MathUtils.lerp(seg.p.curve, seg.q.curve, surface.u)
+        : 0;
+      const steering = THREE.MathUtils.clamp(
+        Math.atan(3.2 * curvature),
+        -0.43,
+        0.43,
+      );
+      for (const wheel of model.userData.wheels) {
+        if (Number.isFinite(p.distance))
+          wheel.rotation.x = p.distance / (1.16 * wheel.position.y);
+        if (wheel.position.z > 0) wheel.rotation.y = steering;
+      }
+      if (selected) {
+        const target = selectedPose.current || (selectedPose.current = {});
+        Object.assign(target, {
+          x: p.x,
+          y,
+          z: p.z,
+          yaw: p.yaw,
+          pitch,
+          rotation: car.quaternion,
+          time: local,
+        });
+      }
+      // These are independent laps. Let cars pass through one another without
+      // inventing a side-by-side line or cutting away from the followed driver.
+      let opacity = 1;
+      if (!selected && !overview && selectedPose.current) {
+        const target = selectedPose.current;
+        const gap =
+          Math.hypot(p.x - target.x, y - target.y, p.z - target.z) / scale;
+        const lens = car.position.distanceTo(camera.position) / scale;
+        opacity = Math.min(
+          THREE.MathUtils.smoothstep(lens, 1.6, 4.8),
+          0.12 + 0.88 * THREE.MathUtils.smoothstep(gap, 1.5, 5.6),
+        );
+      }
+      for (const { m, transparent, base } of materials) {
+        m.opacity = base * opacity;
+        m.transparent = transparent || opacity < 1;
+      }
+    },
+    selected ? -4 : -2,
+  );
   return (
     <group
       ref={group}
       name={"replay-car-" + motion.driver.code}
-      onClick={(event) => {
-        if (event.delta > 4) return;
-        event.stopPropagation();
+      onClick={(e) => {
+        if (e.delta > 4) return;
+        e.stopPropagation();
         focus(motion.driver.code);
       }}
     >
       <primitive object={model} dispose={null} />
     </group>
   );
-}
-
-function CameraRig({ track, mode, selectedPose, focusCode }) {
-  const { camera, size, invalidate } = useThree();
-  const orbit = useRef(null);
-  const vectors = useMemo(
-    () => ({
-      aim: new THREE.Vector3(),
-      position: new THREE.Vector3(),
-      center: new THREE.Vector3(),
-      span: new THREE.Vector3(),
-    }),
-    [],
-  );
-  const last = useRef(null);
-  useLayoutEffect(() => {
-    last.current = null;
-    const { center, span } = vectors;
-    track.extent.getCenter(center);
-    track.extent.getSize(span);
-    camera.near = Math.max(0.002, track.scale * 0.08);
-    camera.far = Math.max(1500, span.length() * 12);
-    if (mode === "circuit") {
-      const halfFov = THREE.MathUtils.degToRad(camera.fov * 0.5);
-      const aspect = size.width / Math.max(1, size.height);
-      let xx = 0,
-        xz = 0,
-        zz = 0;
-      for (const p of track.route) {
-        const x = p.x - center.x,
-          z = p.z - center.z;
-        xx += x * x;
-        xz += x * z;
-        zz += z * z;
-      }
-      const roll = 0.5 * Math.atan2(2 * xz, xx - zz);
-      const eye = new THREE.Vector3(
-        -Math.sin(roll) * 0.57,
-        1,
-        Math.cos(roll) * 0.57,
-      ).normalize();
-      const right = new THREE.Vector3()
-        .crossVectors(camera.up, eye)
-        .normalize();
-      const up = new THREE.Vector3().crossVectors(eye, right);
-      const relative = new THREE.Vector3();
-      let distance = 0;
-      for (const p of track.route) {
-        relative.copy(p).sub(center);
-        distance = Math.max(
-          distance,
-          relative.dot(eye) +
-            Math.max(
-              Math.abs(relative.dot(right)) / (Math.tan(halfFov) * aspect),
-              Math.abs(relative.dot(up)) / Math.tan(halfFov),
-            ),
-        );
-      }
-      camera.position.copy(center).addScaledVector(eye, distance * 1.2);
-      orbit.current?.target.copy(center);
-      camera.lookAt(center);
-      orbit.current?.update();
-    }
-    camera.updateProjectionMatrix();
-    invalidate();
-  }, [
-    track,
-    camera,
-    size.width,
-    size.height,
-    mode,
-    focusCode,
-    invalidate,
-    vectors,
-  ]);
-
-  useFrame((_, delta) => {
-    const pose = selectedPose.current;
-    if (mode !== "follow" || !pose) return;
-    const { aim, position } = vectors;
-    const { x, y, z, yaw } = pose,
-      scale = track.scale;
-    const sin = Math.sin(yaw),
-      cos = Math.cos(yaw);
-    // Follow the current measured position exactly; damp only the camera heading.
-    const prior = last.current;
-    const jump =
-      prior &&
-      (Math.hypot(x - prior.x, z - prior.z) > 45 * scale || delta > 0.4);
-    const blend = prior && !jump ? 1 - Math.exp(-10 * Math.min(delta, 0.1)) : 1;
-    let heading = yaw;
-    if (prior && !jump)
-      heading =
-        prior.heading +
-        Math.atan2(
-          Math.sin(yaw - prior.heading),
-          Math.cos(yaw - prior.heading),
-        ) *
-          blend;
-    const hx = Math.sin(heading),
-      hz = Math.cos(heading);
-    const lateral = 4.2;
-    position.set(
-      x + (-hx * 12 + hz * lateral) * scale,
-      y + 5.8 * scale,
-      z + (-hz * 12 - hx * lateral) * scale,
-    );
-    aim.set(x + sin * 3.3 * scale, y + 0.7 * scale, z + cos * 3.3 * scale);
-    camera.position.copy(position);
-    camera.lookAt(aim);
-    last.current = { heading, x, z };
-  }, -1);
-  return mode === "circuit" ? (
-    <OrbitControls
-      ref={orbit}
-      makeDefault
-      enableDamping={false}
-      minDistance={track.scale * 10}
-      maxDistance={track.length * 2}
-      maxPolarAngle={Math.PI * 0.47}
-    />
-  ) : null;
 }
 
 function TrackMap({
@@ -259,13 +159,14 @@ function TrackMap({
     [route],
   );
   const size = track.extent.getSize(new THREE.Vector3());
-  const pad = Math.max(size.x, size.z) * 0.1;
-  const marker = Math.max(size.x, size.z) * (mini ? 0.066 : 0.045);
+  const across = size.z > size.x * 1.1;
+  const pad = Math.max(size.x, size.z) * (mini ? 0.1 : 0.125);
+  const marker = Math.max(size.x, size.z) * (mini ? 0.096 : 0.052);
   const view = [
-    track.extent.min.x - pad,
-    track.extent.min.z - pad,
-    size.x + 2 * pad,
-    size.z + 2 * pad,
+    (across ? -track.extent.max.z : track.extent.min.x) - pad,
+    (across ? track.extent.min.x : track.extent.min.z) - pad,
+    (across ? size.z : size.x) + 2 * pad,
+    (across ? size.x : size.z) + 2 * pad,
   ].join(" ");
   useLayoutEffect(() => {
     let raf = 0;
@@ -281,13 +182,11 @@ function TrackMap({
         poseAtTime(motion.points, local, pose);
         el.setAttribute(
           "transform",
-          "translate(" +
-            pose.x +
-            " " +
-            pose.z +
-            ") rotate(" +
-            (-pose.yaw * 180) / Math.PI +
-            ")",
+          "translate(" + pose.x + " " + pose.z + ")",
+        );
+        el.firstElementChild.setAttribute(
+          "transform",
+          "rotate(" + (-pose.yaw * 180) / Math.PI + ") scale(" + marker + ")",
         );
       }
       if (isPlaying) raf = requestAnimationFrame(draw);
@@ -296,15 +195,14 @@ function TrackMap({
     return () => cancelAnimationFrame(raf);
   }, [motions, readTime, currentTime, isPlaying]);
   const code = (d) => d.driver.code;
-  const displayed = mini
-    ? motions.filter((m) => code(m) === selected)
-    : [...motions].sort(
-        (a, b) => Number(code(a) === selected) - Number(code(b) === selected),
-      );
+  const displayed = [...motions].sort(
+    (a, b) => Number(code(a) === selected) - Number(code(b) === selected),
+  );
   return (
     <svg
       className={mini ? "replay-inset" : "replay-plan"}
       viewBox={view}
+      preserveAspectRatio="xMidYMid meet"
       role="img"
       aria-label={
         mini
@@ -312,32 +210,74 @@ function TrackMap({
           : "Car positions on the recorded circuit"
       }
     >
-      <path
-        d={path}
-        fill="none"
-        stroke="var(--quiet)"
-        strokeWidth={mini ? marker * 0.38 : marker * 0.28}
-        strokeLinejoin="round"
-      />
-      {displayed.map((m) => (
-        <g
-          key={code(m)}
-          ref={(el) => {
-            if (el) nodes.current.set(code(m), el);
-            else nodes.current.delete(code(m));
-          }}
-        >
+      <g transform={across ? "rotate(90)" : undefined}>
+        <path
+          d={path}
+          fill="none"
+          stroke={mini ? "#e1e4ef" : "var(--muted)"}
+          strokeWidth={mini ? marker * 0.38 : marker * 0.28}
+          strokeLinejoin="round"
+        />
+        {displayed.map((m) => (
           <g
-            transform={"scale(" + marker + ")"}
-            fill={m.driver.team_color || "#e2a26f"}
-            stroke="var(--ink)"
-            strokeWidth=".065"
+            key={code(m)}
+            ref={(el) => {
+              if (el) nodes.current.set(code(m), el);
+              else nodes.current.delete(code(m));
+            }}
           >
-            <path d="M-.42 -.48 H.42 V-.25 H.25 L.12 .75 H-.12 L-.25 -.25 H-.42 Z" />
-            <path d="M-.47 .3 H.47 V.45 H-.47 Z M-.47 -.5 H.47 V-.26 H-.47 Z" />
+            <g
+              transform={"scale(" + marker + ")"}
+              fill={
+                mini && selected === code(m)
+                  ? "#ff4940"
+                  : m.driver.team_color || "#e2a26f"
+              }
+              stroke="var(--ink)"
+              strokeWidth=".065"
+            >
+              <path d="M-.32 -.65H.32V-.52L.1 -.46L.23 -.1L.12 .1L.06 .52H.33V.65H-.33V.52H-.06L-.12 .1L-.23 -.1L-.1 -.46L-.32 -.52Z" />
+              <path
+                fill="#191e27"
+                stroke="none"
+                d="M-.34-.47h.19v.29h-.19zm.49 0h.19v.29h-.19zM-.3.22h.15v.22h-.15zm.45 0H.3v.22H.15z"
+              />
+            </g>
+            {!mini && (motions.length === 2 || code(m) === selected) && (
+              <g
+                transform={
+                  "rotate(" +
+                  (across ? -90 : 0) +
+                  ") scale(" +
+                  marker +
+                  ") translate(0 " +
+                  (selected === code(m) ? -1.18 : 1.18) +
+                  ")"
+                }
+              >
+                <rect
+                  x="-.96"
+                  y="-.4"
+                  width="1.92"
+                  height=".8"
+                  fill={selected === code(m) ? "var(--ink)" : "var(--paper)"}
+                  stroke="var(--ink)"
+                  strokeWidth=".04"
+                />
+                <text
+                  textAnchor="middle"
+                  y=".2"
+                  fontWeight="700"
+                  fontSize={code(m).length > 4 ? ".45" : ".61"}
+                  fill={selected === code(m) ? "var(--paper)" : "var(--ink)"}
+                >
+                  {code(m)}
+                </text>
+              </g>
+            )}
           </g>
-        </g>
-      ))}
+        ))}
+      </g>
     </svg>
   );
 }
@@ -351,48 +291,75 @@ function Scene({
   readTime,
   isPlaying,
   onLost,
+  controls,
 }) {
   const selectedPose = useRef(null);
-  const { gl } = useThree();
+  const { gl, invalidate } = useThree();
   useEffect(() => {
     const canvas = gl.domElement;
-    const lost = (e) => {
+    function lost(e) {
       e.preventDefault();
       onLost();
-    };
+    }
     canvas.addEventListener("webglcontextlost", lost);
     return () => canvas.removeEventListener("webglcontextlost", lost);
   }, [gl, onLost]);
+  useLayoutEffect(() => {
+    invalidate();
+  }, [readTime, isPlaying, invalidate]);
   return (
     <>
-      <color attach="background" args={["#a9b1a6"]} />
-      {mode === "follow" && (
-        <fog
-          attach="fog"
-          args={["#a9b1a6", track.scale * 140, track.scale * 620]}
-        />
-      )}
-      <hemisphereLight args={["#f7efe0", "#b6bead", 2.2]} />
-      <directionalLight position={[40, 85, -30]} intensity={2.3} />
-      <Surface track={track} />
+      <ReplayWorld track={track} overview={mode === "circuit"} />
       {motions.map((motion) => (
         <RacingCar
           key={motion.driver.code}
           {...{ track, motion, mode, readTime, focus, selectedPose }}
+          smallField={motions.length <= 4}
           selected={selected === motion.driver.code}
         />
       ))}
-      <CameraRig {...{ track, mode, selectedPose }} focusCode={selected} />
-      <FrameOnChange {...{ readTime, isPlaying }} />
+      <ReplayCamera
+        {...{ track, mode, selectedPose, controls }}
+        focusCode={selected}
+      />
     </>
   );
 }
-function FrameOnChange({ readTime, isPlaying }) {
-  const { invalidate } = useThree();
-  useLayoutEffect(() => {
-    invalidate();
-  }, [readTime, isPlaying, invalidate]);
-  return null;
+
+const views = [
+  ["follow", "Chase"],
+  ["onboard", "Onboard"],
+  ["circuit", "Circuit"],
+  ["map", "2D"],
+];
+
+function CameraTools({ controls, mode }) {
+  return (
+    <div className="camera-tools" role="group" aria-label="Camera controls">
+      {[
+        ["Zoom in", "+", 1.2],
+        ["Zoom out", "−", 1 / 1.2],
+        ["Reset camera", "Reset", 0],
+      ].map(([label, text, factor]) => (
+        <button
+          type="button"
+          key={label}
+          title={label}
+          aria-label={label}
+          onClick={() => controls.current?.(factor ? "zoom" : "reset", factor)}
+        >
+          {text}
+        </button>
+      ))}
+      <span>
+        {mode === "follow"
+          ? "Drag to orbit"
+          : mode === "onboard"
+            ? "T-cam"
+            : "Drag to pan · Zoom at pointer"}
+      </span>
+    </div>
+  );
 }
 
 export function CircuitCanvas3D({
@@ -405,6 +372,7 @@ export function CircuitCanvas3D({
   onFocusChange,
   raceMode = false,
 }) {
+  const controls = useRef(null);
   const [mode, setMode] = useState("follow"),
     [localFocus, setLocalFocus] = useState(null),
     [lost, setLost] = useState(false);
@@ -458,21 +426,25 @@ export function CircuitCanvas3D({
       </p>
     </div>
   );
-  const driver = motions.find((m) => m.driver.code === selected).driver;
+  const focused = motions.find((m) => m.driver.code === selected);
+  const driver = focused.driver;
+  const reading = sampleAtTime(
+    driver.car_samples?.length ? driver.car_samples : driver.telemetry,
+    elapsed(focused, currentTime),
+  );
+  const close = mode === "follow" || mode === "onboard";
   return (
     <section className="replay-view" aria-label="Race replay camera">
       <div className="replay-bar">
         <div className="replay-modes" role="group" aria-label="Camera view">
-          {[
-            ["follow", "Chase"],
-            ["circuit", "Circuit"],
-            ["map", "2D"],
-          ].map(([key, label]) => (
+          {views.map(([key, label]) => (
             <button
               key={key}
               type="button"
               aria-pressed={mode === key}
-              onClick={() => setMode(key)}
+              onClick={() =>
+                mode === key ? controls.current?.("reset") : setMode(key)
+              }
             >
               {label}
             </button>
@@ -487,7 +459,7 @@ export function CircuitCanvas3D({
           >
             {motions.map(({ driver: d }) => (
               <option key={d.code} value={d.code}>
-                {d.code}
+                {d.label || d.code}
               </option>
             ))}
           </select>
@@ -510,7 +482,7 @@ export function CircuitCanvas3D({
                 near: 0.005,
                 far: 2000,
               }}
-              fallback={fallback}
+              fallback="Select 2D for the circuit map."
             >
               <Scene
                 {...{
@@ -522,36 +494,40 @@ export function CircuitCanvas3D({
                   readTime,
                   isPlaying,
                   onLost,
+                  controls,
                 }}
               />
             </Canvas>
           </ErrorBoundary>
         )}
-        {mode === "follow" && !lost && (
+        {close && !lost && (
           <TrackMap
             {...{ track, motions, selected, readTime, currentTime, isPlaying }}
             mini
           />
         )}
-        <div className="replay-camera-caption">
-          <small>
-            {mode === "follow"
-              ? "CHASE CAMERA"
-              : mode === "circuit"
-                ? "CIRCUIT CAMERA"
-                : "CIRCUIT MAP"}
-          </small>
-          <strong>
-            {mode === "follow" ? driver.name || driver.code : circuit.name}
-          </strong>
-          <span>
-            {mode === "follow"
-              ? driver.team_name
-              : mode === "circuit"
-                ? "Drag to orbit · Scroll to zoom"
-                : "Recorded position traces"}
-          </span>
-        </div>
+        {mode !== "map" && !lost && <CameraTools {...{ controls, mode }} />}
+        {close && !lost && (
+          <div className="replay-hud" aria-hidden="true">
+            <strong>{driver.label || driver.code}</strong>
+            {Number.isFinite(reading?.s) && (
+              <span>
+                <b>{Math.round(reading.s)}</b> km/h
+              </span>
+            )}
+            {Number.isFinite(reading?.g) && (
+              <span>
+                G <b>{reading.g}</b>
+              </span>
+            )}
+            {Number.isFinite(reading?.th) && (
+              <i
+                className={reading.br ? "braking" : ""}
+                style={{ "--pedal": (reading.br ? 100 : reading.th) + "%" }}
+              />
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

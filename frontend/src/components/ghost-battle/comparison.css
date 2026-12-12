@@ -77,8 +77,23 @@
 .ev-workbench .ev-replay .ev-heading h2 {
   font: 800 clamp(2rem, 3vw, 3.75rem) / 1 var(--font-display);
 }
-.ev-workbench .ev-panels .ev-track {
-  height: clamp(11.5rem, 19vw, 17rem);
+.ev-workbench .ev-panels {
+  grid-template-columns: minmax(0, 1.55fr) minmax(15rem, 1fr);
+}
+.ev-workbench .ev-panels .lap-viewport {
+  padding: 0;
+  min-width: 0;
+}
+.ev-workbench .ev-panels .replay-view {
+  border: 0;
+}
+.ev-workbench .ev-panels .replay-stage :is(.replay-plan, .replay-inset) {
+  margin: 0;
+}
+@media (max-width: 900px) {
+  .ev-workbench .ev-panels {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .ev-workbench .ev-scrub label {
   color: var(--ink);
@@ -109,10 +124,7 @@
   .ev-workbench .ev-panels {
     grid-template-columns: 1fr;
   }
-  .ev-workbench .ev-panels .ev-track {
-    height: 8rem;
-  }
-  .ev-workbench .ev-panels svg:not(.ev-track) {
+  .ev-workbench .ev-panels > div > svg {
     height: 4rem;
   }
   .ev-workbench .ev-heading {

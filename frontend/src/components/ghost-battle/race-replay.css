@@ -48,9 +48,10 @@
   flex-direction: column;
 }
 .replay-driving-view .battle-canvas {
-  flex: 1;
-  height: clamp(290px, 46vh, 620px);
-  min-height: 280px;
+  flex: 1 0 auto;
+  height: clamp(290px, 44svh, 600px);
+  min-height: 275px;
+  max-height: 63svh;
 }
 .replay-transport,
 .replay-board,
@@ -212,9 +213,7 @@
   .replay-board-head p {
     margin-top: 0.2rem;
   }
-  .replay-driving-view .battle-canvas canvas {
-    touch-action: pan-y;
-  }
+
   .replay-keys button,
   .replay-plain,
   .replay-keys select {
@@ -298,7 +297,7 @@
 }
 
 .replay-driving-view .replay-view {
-  flex: 1;
+  flex: 1 0 auto;
   min-width: 0;
 }
 .replay-instruments[data-count="6"] {
@@ -332,26 +331,6 @@
 .replay-heading,
 .replay-source {
   overflow-wrap: anywhere;
-}
-.replay-stage[data-camera="map"] .replay-camera-caption {
-  position: static;
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 0.65rem;
-  max-width: 100%;
-  padding: 0.45rem 0.7rem;
-}
-.replay-stage[data-camera="map"] {
-  display: flex;
-  flex-direction: column;
-}
-.replay-stage[data-camera="map"] .replay-plan {
-  min-height: 0;
-  flex: 1;
-}
-.replay-stage[data-camera="map"] .replay-camera-caption small {
-  display: none;
 }
 @media (max-width: 760px) {
   .race-replay .replay-heading {

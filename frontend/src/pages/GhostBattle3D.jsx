@@ -236,7 +236,14 @@ export function GhostBattle3D() {
         );
         return;
       }
-      setBattleData(data);
+      const entries = new Map(roster.drivers.map(d => [d.code,d]));
+      setBattleData({
+        ...data,
+        drivers: data.drivers.map(driver => ({
+          ...driver,
+          number: driver.number ?? entries.get(driver.code)?.number,
+        })),
+      });
       setEditing(false);
       setSearchParams({
         session: selectedSessionId,
