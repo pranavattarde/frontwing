@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircuitCanvas3D } from "./CircuitCanvas3D";
 import { TelemetryAnalysis } from "./TelemetryAnalysis";
+import { ReplayEngineer } from "../replay-engineer/ReplayEngineer";
 import { sampleAtTime } from "./replayMath";
 import "./race-replay.css";
 
@@ -379,6 +380,7 @@ export function RaceReplayDesk({ data, onEdit }) {
       </div>
       <TelemetryAnalysis drivers={data.drivers} currentTime={current} focusCode={focus}
         sessionId={data.session_id} onSeek={seconds=>{setPlaying(false);seek(seconds)}}/>
+      <ReplayEngineer data={data} focus={focus} current={current} onSeek={t=>{setPlaying(false);seek(t)}} onPause={()=>setPlaying(false)}/>
       <p className="replay-source">
         {[...new Set(data.drivers.map((d) => d.source))].join(" / ")} ·{" "}
         {data.race_lap
