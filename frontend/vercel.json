@@ -3,6 +3,7 @@
     { "source": "/strategy-engineer", "destination": "/strategy", "permanent": true }
   ],
   "headers": [
+    { "source": "/paddock", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     { "source": "/investigate/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     { "source": "/design-system", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }] },
     { "source": "/race/:path*", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }] },
@@ -10,6 +11,8 @@
     { "source": "/ghost-battle/:path+", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }] }
   ],
   "rewrites": [
+    { "source": "/paddock", "destination": "/index.html" },
+    { "source": "/ghost-battle/:raceId/race", "destination": "/index.html" },
     { "source": "/strategy", "destination": "/strategy/index.html" },
     { "source": "/ghost-battle", "destination": "/ghost-battle/index.html" },
     { "source": "/investigate/:path*", "destination": "/index.html" },

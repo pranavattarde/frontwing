@@ -198,7 +198,7 @@ fw-appearance button:focus-visible {
   z-index: 2;
   padding: 4px;
 }
-.desk-tools-menu button {
+.desk-tools-menu :is(button,a) {
   display: flex;
   width: 100%;
   min-height: 42px;
@@ -210,8 +210,8 @@ fw-appearance button:focus-visible {
   color: var(--ink);
   font: 700 14px var(--font-body);
 }
-.desk-tools-menu button:hover,
-.desk-tools-menu button:focus-visible {
+.desk-tools-menu :is(button,a):hover,
+.desk-tools-menu :is(button,a):focus-visible {
   background: var(--layer);
 }
 .desk-tools-menu kbd {

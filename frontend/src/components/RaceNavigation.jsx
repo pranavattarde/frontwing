@@ -220,6 +220,7 @@ export function RaceNavigation() {
                   className="desk-tools-menu"
                   aria-label="Paddock tools"
                 >
+                  <Link to="/paddock" onClick={()=>setMenuOpen(false)}>My paddock</Link>
                   <button
                     onClick={() => {
                       setMenuOpen(false);

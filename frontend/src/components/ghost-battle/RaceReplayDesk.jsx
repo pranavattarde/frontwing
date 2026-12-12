@@ -3,6 +3,9 @@ import { CircuitCanvas3D } from "./CircuitCanvas3D";
 import { TelemetryAnalysis } from "./TelemetryAnalysis";
 import { ReplayEngineer } from "../replay-engineer/ReplayEngineer";
 import { sampleAtTime } from "./replayMath";
+import { useSearchParams } from "react-router-dom";
+import { ghostUrl } from "../paddock/preferences";
+import { MomentActions } from "../paddock/MomentActions";
 import "./race-replay.css";
 
 export function lapClock(seconds) {
@@ -205,9 +208,19 @@ function DriverReadouts({ drivers, current, focus, setFocus, best }) {
 }
 
 export function RaceReplayDesk({ data, onEdit }) {
+  const [params] = useSearchParams();
+  const [camera, setCamera] = useState(
+    (data.shared && params.get("view")) || "follow",
+  );
+  const end = Math.max(
+    ...data.drivers.map((d) => (d.start_offset_s || 0) + d.lap_time_s),
+  );
   // A timed lap can start a fraction of a second before the first recorded channel.
   // Open on the earliest common reading. Restart and scrubbing still reach zero.
   const [current, setCurrent] = useState(() => {
+    const t = Number(params.get("t"));
+    if (data.shared && params.has("t") && Number.isFinite(t))
+      return Math.max(0, Math.min(t, end));
     if (data.race_lap != null) return 0;
     return Math.max(
       0,
@@ -217,6 +230,11 @@ export function RaceReplayDesk({ data, onEdit }) {
     );
   });
   const [focus, setFocus] = useState(() => {
+    if (
+      data.shared &&
+      data.drivers.some((d) => d.code === params.get("driver"))
+    )
+      return params.get("driver");
     // Open a ghost comparison from behind both cars. Keep a race clock
     // anchored to the first starter, even if a later driver has less distance.
     if (data.race_lap != null)
@@ -236,9 +254,6 @@ export function RaceReplayDesk({ data, onEdit }) {
   const [speed, setSpeed] = useState(1);
   const clock = useRef(current),
     anchor = useRef(null);
-  const end = Math.max(
-    ...data.drivers.map((d) => (d.start_offset_s || 0) + d.lap_time_s),
-  );
   function seek(seconds) {
     clock.current = Math.max(0, Math.min(end, seconds));
     setCurrent(clock.current);
@@ -307,6 +322,27 @@ export function RaceReplayDesk({ data, onEdit }) {
           <p>{data.year} / Recorded race telemetry</p>
           <h1 id="replay-title">{data.grand_prix}</h1>
         </div>
+        {!data.race_lap && (
+          <MomentActions
+            href={ghostUrl(
+              data.session_id,
+              data.drivers.map((d) => d.code),
+              current,
+              focus,
+              camera,
+            )}
+            label={
+              data.year +
+              " " +
+              data.grand_prix +
+              " · " +
+              focus +
+              " · " +
+              lapClock(current)
+            }
+            pause={() => setPlaying(false)}
+          />
+        )}
         <button className="replay-plain" onClick={onEdit}>
           Edit comparison
         </button>
@@ -320,6 +356,8 @@ export function RaceReplayDesk({ data, onEdit }) {
             clockRef={clock}
             isPlaying={playing}
             focusCode={focus}
+            cameraMode={camera}
+            onCameraChange={setCamera}
             onFocusChange={setFocus}
             raceMode={data.race_lap != null}
           />
@@ -378,9 +416,26 @@ export function RaceReplayDesk({ data, onEdit }) {
           best={data.session_best_sectors}
         />
       </div>
-      <TelemetryAnalysis drivers={data.drivers} currentTime={current} focusCode={focus}
-        sessionId={data.session_id} onSeek={seconds=>{setPlaying(false);seek(seconds)}}/>
-      <ReplayEngineer data={data} focus={focus} current={current} onSeek={t=>{setPlaying(false);seek(t)}} onPause={()=>setPlaying(false)}/>
+      <TelemetryAnalysis
+        drivers={data.drivers}
+        currentTime={current}
+        focusCode={focus}
+        sessionId={data.session_id}
+        onSeek={(seconds) => {
+          setPlaying(false);
+          seek(seconds);
+        }}
+      />
+      <ReplayEngineer
+        data={data}
+        focus={focus}
+        current={current}
+        onSeek={(t) => {
+          setPlaying(false);
+          seek(t);
+        }}
+        onPause={() => setPlaying(false)}
+      />
       <p className="replay-source">
         {[...new Set(data.drivers.map((d) => d.source))].join(" / ")} ·{" "}
         {data.race_lap

@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { SessionWorkspace } from "../SessionWorkspace";
-import { ShareLink, LoadStatus } from "../RaceEvidence";
+import { LoadStatus } from "../RaceEvidence";
+import { MomentActions } from "../paddock/MomentActions";
 import { fetchGhostBattleRoster } from "@/lib/api";
 import { useRaceData } from "@/lib/raceEvidence";
 import { CircuitCanvas3D } from "../ghost-battle/CircuitCanvas3D";
@@ -146,10 +147,18 @@ function RaceClock({ session, index }) {
   const data = stream.data,
     drivers = stream.drivers;
   const selected = initialCode(drivers, focus || index.jumps[0]?.driver);
-  const engineering=useMemo(()=>({
-    session_id:session.id,year:session.year,grand_prix:session.name,
-    drivers:drivers.map(d=>({...d,lap_number:lapAt(index,d.code,current)?.lap}))
-  }),[session,index,drivers,current]);
+  const engineering = useMemo(
+    () => ({
+      session_id: session.id,
+      year: session.year,
+      grand_prix: session.name,
+      drivers: drivers.map((d) => ({
+        ...d,
+        lap_number: lapAt(index, d.code, current)?.lap,
+      })),
+    }),
+    [session, index, drivers, current],
+  );
   const record = useRaceData(encodeURIComponent(session.id) + "/evidence");
   const currentLap =
     jumps.findLast((l) => l.start <= current)?.lap ?? jumps[0].lap;
@@ -222,11 +231,21 @@ function RaceClock({ session, index }) {
             ))}
           </select>
         </label>
-        <ShareLink
+        <MomentActions
           href={raceUrl(session.id, current, selected || focus || "", camera)}
-        >
-          Copy replay link
-        </ShareLink>
+          label={
+            session.year +
+            " " +
+            session.name +
+            " · Lap " +
+            currentLap +
+            " · " +
+            (selected || focus || "Field") +
+            " · " +
+            lapClock(current)
+          }
+          pause={() => setPlay(false)}
+        />
       </header>
       <div className="replay-desk">
         <div className="replay-driving-view">
@@ -328,8 +347,20 @@ function RaceClock({ session, index }) {
           })}
         </nav>
       )}
-      <TelemetryAnalysis drivers={drivers} currentTime={current} focusCode={selected} sessionId={session.id} onSeek={t=>seek(t)}/>
-      <ReplayEngineer data={engineering} focus={selected} current={current} onSeek={t=>seek(t)} onPause={()=>setPlay(false)}/>
+      <TelemetryAnalysis
+        drivers={drivers}
+        currentTime={current}
+        focusCode={selected}
+        sessionId={session.id}
+        onSeek={(t) => seek(t)}
+      />
+      <ReplayEngineer
+        data={engineering}
+        focus={selected}
+        current={current}
+        onSeek={(t) => seek(t)}
+        onPause={() => setPlay(false)}
+      />
       <p className="replay-source">
         {data?.source || manifest.source} · {drivers.length} position traces in
         this window. The clock starts at the earliest recorded lap. Cars

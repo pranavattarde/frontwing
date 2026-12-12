@@ -109,10 +109,12 @@ export function GhostBattle3D() {
     setIsLoadingGPs(true);
     fetchGhostBattleGPs(selectedYear, controller.signal)
       .then((data) => {
-        if (!controller.signal.aborted) setCalendar({ year: selectedYear, gps: data.gps });
+        if (!controller.signal.aborted)
+          setCalendar({ year: selectedYear, gps: data.gps });
       })
       .catch(() => {
-        if (!controller.signal.aborted) setBattleError("The race calendar could not be refreshed.");
+        if (!controller.signal.aborted)
+          setBattleError("The race calendar could not be refreshed.");
       })
       .finally(() => {
         if (!controller.signal.aborted) setIsLoadingGPs(false);
@@ -219,7 +221,27 @@ export function GhostBattle3D() {
     ? "/ghost-battle/" + encodeURIComponent(selectedSessionId) + "/laps"
     : null;
 
-  async function handleGenerateBattle() {
+  const openedLink = useRef(null);
+  useEffect(() => {
+    const token = searchParams.toString();
+    if (searchParams.get("open") !== "1") {
+      openedLink.current = null;
+      return;
+    }
+    if (
+      !canGenerate ||
+      !queryDrivers ||
+      selectedSessionId !== querySession ||
+      openedLink.current === token ||
+      selectionContext.current !==
+        [selectedSessionId, queryDrivers, authRevision].join(":")
+    )
+      return;
+    openedLink.current = token;
+    handleGenerateBattle(true);
+  });
+
+  async function handleGenerateBattle(shared = false) {
     if (!canGenerate) return;
     const generation = ++requestGeneration.current;
     setIsLoadingBattle(true);
@@ -236,19 +258,22 @@ export function GhostBattle3D() {
         );
         return;
       }
-      const entries = new Map(roster.drivers.map(d => [d.code,d]));
+      const entries = new Map(roster.drivers.map((d) => [d.code, d]));
       setBattleData({
         ...data,
-        drivers: data.drivers.map(driver => ({
+        session_id: selectedSessionId,
+        shared: shared === true,
+        drivers: data.drivers.map((driver) => ({
           ...driver,
           number: driver.number ?? entries.get(driver.code)?.number,
         })),
       });
       setEditing(false);
-      setSearchParams({
-        session: selectedSessionId,
-        drivers: selectedDriverCodes.join(","),
-      });
+      if (shared !== true)
+        setSearchParams({
+          session: selectedSessionId,
+          drivers: selectedDriverCodes.join(","),
+        });
       requestAnimationFrame(() => battleSectionRef.current?.focus());
     } catch (error) {
       if (generation === requestGeneration.current)
@@ -306,8 +331,17 @@ export function GhostBattle3D() {
       </header>
       <nav className="battle-modes" aria-label="Ghost Battle views">
         <span aria-current="page">3D replay</span>
-        {selectedSessionId && <Link to={"/ghost-battle/" + encodeURIComponent(selectedSessionId) + "/race"}>Full race replay</Link>}
+        {selectedSessionId && (
+          <Link
+            to={
+              "/ghost-battle/" + encodeURIComponent(selectedSessionId) + "/race"
+            }
+          >
+            Full race replay
+          </Link>
+        )}
         {lapPath && <Link to={lapPath}>Compare recorded laps</Link>}
+        <Link to="/paddock">My paddock</Link>
         {selectedSessionId && (
           <Link to={"/race/" + selectedSessionId}>Race briefing</Link>
         )}
