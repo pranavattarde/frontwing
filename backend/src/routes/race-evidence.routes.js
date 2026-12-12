@@ -2,6 +2,9 @@ const { Router } = require('express');
 const { fetchAI } = require('../services/ai-client');
 const { requireMaintenance } = require('../middleware/maintenance');
 const { ghostBattleLimiter } = require('../middleware/rate_limit.middleware');
+const { redisClient } = require('../config/redis');
+const { replayCache, sendDocument } = require('../services/replay-cache');
+const cached = replayCache(redisClient);
 
 const router = Router();
 const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
@@ -19,7 +22,23 @@ function forward(path) {
     } catch (error) { return next(error); }
   };
 }
-router.get('/:id/evidence', forward(p => '/race-evidence/' + encodeURIComponent(p.id)));
+function timingDocument(suffix, ttl) {
+  return async (req, res, next) => {
+    const url = '/race-evidence/' + encodeURIComponent(req.params.id) + suffix(req.params);
+    try {
+      const entry = await cached(url, ttl, async () => {
+        const reply = await fetchAI(base + url, { signal: AbortSignal.timeout(145000) });
+        const body = await reply.json();
+        if (!reply.ok) return { status: reply.status, body: {
+          error: typeof body.detail === 'string' && reply.status < 500 ? body.detail : 'The timing archive is temporarily unavailable.'
+        } };
+        return { status: reply.status, body };
+      });
+      return await sendDocument(req, res, entry);
+    } catch (error) { return next(error); }
+  };
+}
+router.get('/:id/evidence', timingDocument(() => '', 45));
 router.get('/:id/laps/:driver/:lap', ghostBattleLimiter, forward(p => '/race-evidence/' + encodeURIComponent(p.id) + '/laps/' + p.driver + '/' + p.lap));
 router.get('/:id/forecast/:identity/:lap', (req,res,next) => /^[A-Za-z0-9_-]{1,50}$/.test(req.params.identity) ? next() : res.sendStatus(400),
   forward(p => '/race-evidence/' + encodeURIComponent(p.id) + '/forecast/' + p.identity + '/' + p.lap));
