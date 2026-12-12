@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { activeAt, directedDriver } from "./replayDirection.js";
-import { analyse, exportTelemetry } from "./telemetryAnalysis.js";
+import { analyse, exportTelemetry } from "./traceMetrics.js";
 import { prepareMotion, sampleAtTime } from "./replayMath.js";
 
 function lap(code, ratio = 1) {

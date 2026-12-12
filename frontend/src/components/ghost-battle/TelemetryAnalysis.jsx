@@ -1,5 +1,5 @@
 import { useMemo, useState } from "react";
-import { analyse, carRows, exportTelemetry } from "./telemetryAnalysis";
+import { analyse, carRows, exportTelemetry } from "./traceMetrics.js";
 import { sampleAtTime } from "./replayMath";
 import "./telemetryAnalysis.css";
 
