@@ -7,6 +7,8 @@ import { atPoint, comparisonPath, useRaceData } from "@/lib/raceEvidence";
 import "@/components/ghost-battle/comparison.css";
 
 const LapReplay = lazy(() => import("@/components/ghost-battle/LapReplay"));
+const DistanceTelemetry = lazy(() => import("@/components/ghost-battle/TelemetryAnalysis")
+  .then(module=>({default:module.DistanceTelemetry})));
 
 function coverage(value) {
   return value == null ? "unchecked" : value ? "available" : "missing";
@@ -269,6 +271,16 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
           ))}
         </tbody>
       </table>
+      <Suspense fallback={null}>
+        <DistanceTelemetry {...{first,second,a,b,la,lb}} currentTime={m} sessionId={session.id}
+          onSeek={n=>{
+            setPlaying(false);
+            const point=bounded(Math.round(n));
+            clock.current=point;
+            setM(point);
+            save(point);
+          }}/>
+      </Suspense>
       <p className="ev-caption">
         Playback follows {a} L{la}’s recorded clock. Each car is sampled at the
         same distance, integrated from measured speed. The road follows recorded

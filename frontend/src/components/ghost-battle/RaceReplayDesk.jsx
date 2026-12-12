@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircuitCanvas3D } from "./CircuitCanvas3D";
+import { TelemetryAnalysis } from "./TelemetryAnalysis";
 import { sampleAtTime } from "./replayMath";
 import "./race-replay.css";
 
@@ -376,6 +377,8 @@ export function RaceReplayDesk({ data, onEdit }) {
           best={data.session_best_sectors}
         />
       </div>
+      <TelemetryAnalysis drivers={data.drivers} currentTime={current} focusCode={focus}
+        sessionId={data.session_id} onSeek={seconds=>{setPlaying(false);seek(seconds)}}/>
       <p className="replay-source">
         {[...new Set(data.drivers.map((d) => d.source))].join(" / ")} ·{" "}
         {data.race_lap

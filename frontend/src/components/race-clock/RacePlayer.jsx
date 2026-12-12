@@ -5,6 +5,7 @@ import { ShareLink, LoadStatus } from "../RaceEvidence";
 import { fetchGhostBattleRoster } from "@/lib/api";
 import { useRaceData } from "@/lib/raceEvidence";
 import { CircuitCanvas3D } from "../ghost-battle/CircuitCanvas3D";
+import { TelemetryAnalysis } from "../ghost-battle/TelemetryAnalysis";
 import { lapClock } from "../ghost-battle/RaceReplayDesk";
 import { sampleAtTime } from "../ghost-battle/replayMath";
 import { raceIndex, lapAt, raceUrl, timingAt } from "./raceTime";
@@ -322,6 +323,7 @@ function RaceClock({ session, index }) {
           })}
         </nav>
       )}
+      <TelemetryAnalysis drivers={drivers} currentTime={current} focusCode={selected} sessionId={session.id} onSeek={t=>seek(t)}/>
       <p className="replay-source">
         {data?.source || manifest.source} · {drivers.length} position traces in
         this window. The clock starts at the earliest recorded lap. Cars

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { fetchGhostBattleRoster } from "@/lib/api";
 import { atPoint } from "@/lib/raceEvidence";
 import { CircuitCanvas3D } from "./CircuitCanvas3D";
+import { sampleAtTime } from "./replayMath";
 
 // Distance comparisons have separate clocks and XY-only archive traces.
 // Use one common transform for both drivers so real offsets (including pit
@@ -38,6 +39,7 @@ function sceneFor(session, entries, laps) {
     const result = session.drivers?.find((d) => d.code === code);
     const entry = entries.find((d) => d.code === code);
     const label = code + " L" + lap;
+    const motor = data.powertrain?.map(([t,g,rpm,drs])=>({t,g,rpm,drs}));
     return {
       code: same ? label : code,
       label,
@@ -53,7 +55,10 @@ function sceneFor(session, entries, laps) {
         const [x, y, z] = convert(point);
         return { t: point[0], x, y, z };
       }),
-      car_samples: data.car.map(([d, t, s, th, br]) => ({ d, t, s, th, br })),
+      car_samples: data.car.map(([d, t, s, th, br]) => {
+        const reading=sampleAtTime(motor,t);
+        return { d, t, s, th, br, g:reading?.g,rpm:reading?.rpm,drs:reading?.drs };
+      }),
       timeAtDistance: (metres) => atPoint(data.car, metres)[1],
     };
   });

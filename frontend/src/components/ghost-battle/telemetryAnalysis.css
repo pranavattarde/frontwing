@@ -1,0 +1,254 @@
+.telemetry-analysis {
+  --track-label: clamp(7rem, 16%, 11rem);
+  container-type: inline-size;
+  color: var(--ink);
+  border-block: 1px solid var(--rule);
+  background: var(--panel);
+  font: 500 0.88rem/1.4 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+  max-width: 100%;
+}
+.telemetry-analysis summary {
+  padding: 1rem;
+  cursor: pointer;
+  font-weight: 700;
+}
+.telemetry-analysis summary span {
+  margin-left: 0.65rem;
+  color: var(--muted);
+  font-weight: 500;
+}
+.telemetry-analysis p {
+  color: var(--muted);
+  font-size: 0.82rem;
+  padding: 0.75rem 1rem;
+}
+.telemetry-analysis :is(button, select) {
+  cursor: pointer;
+  border: 1px solid var(--keyline);
+  background: var(--paper);
+  color: var(--ink);
+  min-height: 2.55rem;
+  padding: 0.5rem 0.68rem;
+  font: 700 0.82rem/1.2 var(--font-body);
+}
+.telemetry-analysis :is(button, select, summary):focus-visible,
+.channel-graph:focus-within {
+  outline: 2px solid var(--red);
+  outline-offset: -2px;
+}
+.telemetry-analysis button[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--ink);
+}
+.channel-header,
+.channel-legend,
+.channel-export {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.7rem;
+}
+.channel-header,
+.channel-legend {
+  border-top: 1px solid var(--rule);
+  padding: 0.85rem 1rem;
+}
+.channel-header label {
+  display: grid;
+  gap: 0.25rem;
+  font-weight: 700;
+}
+.channel-export,
+.channel-legend button {
+  margin-left: auto;
+}
+.channel-results {
+  background: var(--paper);
+}
+.channel-legend {
+  align-items: center;
+  gap: 1rem;
+}
+.channel-legend strong::before {
+  display: inline-block;
+  vertical-align: middle;
+  width: 1.55rem;
+  margin-right: 0.4rem;
+  border-top: 3px solid var(--red);
+  content: "";
+}
+.channel-legend strong + strong::before {
+  border-top: 3px dashed var(--wet);
+}
+.channel-scale {
+  margin: 0 2.65rem 0.36rem var(--track-label);
+  display: flex;
+  justify-content: space-between;
+  gap: 0.2rem;
+  color: var(--muted);
+  font: 500 0.74rem var(--font-mono);
+}
+.channel-plot {
+  display: grid;
+  grid-template-columns: var(--track-label) minmax(0, 1fr);
+  border-top: 1px solid var(--rule);
+}
+.channel-label {
+  align-self: center;
+  padding: 0.6rem 0.3rem 0.6rem 1rem;
+  font: 600 0.82rem/1.35 var(--font-body);
+  overflow-wrap: anywhere;
+}
+.channel-label small {
+  font-size: 0.72rem;
+  display: block;
+  color: var(--muted);
+}
+.channel-label div {
+  display: flex;
+  flex-wrap: wrap;
+  font: 700 0.93rem/1.34 var(--font-mono);
+  margin-top: 0.26rem;
+  gap: 0.1rem 0.6rem;
+}
+.channel-label strong:first-child {
+  color: var(--red);
+}
+.channel-label strong + strong {
+  color: var(--wet);
+}
+.channel-graph {
+  position: relative;
+  height: clamp(5.6rem, 9.5cqw, 8rem);
+  margin-right: 2.65rem;
+  border-inline: 1px solid var(--rule);
+}
+.telemetry-analysis .channel-graph svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+}
+.channel-graph small {
+  position: absolute;
+  top: 0.3rem;
+  left: calc(100% + 0.25rem);
+  color: var(--muted);
+  font-size: 0.66rem;
+}
+.channel-graph small + small {
+  top: auto;
+  bottom: 0.3rem;
+}
+.telemetry-analysis .channel-graph input {
+  position: absolute;
+  top: 0;
+  left: -8px;
+  width: calc(100% + 16px);
+  height: 100%;
+  opacity: 0;
+  margin: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+}
+.channel-zones {
+  border-top: 1px solid var(--rule);
+  background: var(--panel);
+}
+.channel-zones > div {
+  max-width: 100%;
+  overflow: auto;
+}
+.channel-zones summary {
+  padding-block: 0.8rem;
+}
+.channel-zones p {
+  padding-top: 0;
+}
+.channel-zones table {
+  width: 100%;
+  text-align: right;
+  white-space: nowrap;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+.telemetry-analysis .channel-zones :is(th, td) {
+  padding: 0.55rem 0.78rem;
+  border-top: 1px solid var(--rule);
+  text-align: right;
+}
+.channel-zones th:first-child {
+  text-align: left;
+}
+.channel-zones tr[aria-current="true"] {
+  background: var(--paper);
+}
+.channel-zones th button {
+  min-height: 2.4rem;
+  padding: 0.3rem 0.6rem;
+}
+@container (max-width:39rem) {
+  .telemetry-analysis summary span {
+    display: block;
+    margin-left: 0.9rem;
+    font-size: 0.8rem;
+  }
+  .channel-header,
+  .channel-legend {
+    padding: 0.6rem;
+    gap: 0.5rem;
+  }
+  .channel-header label {
+    flex: 1;
+    min-width: 0;
+  }
+  .channel-header select {
+    width: 100%;
+    min-width: 0;
+    padding-inline: 0.25rem;
+  }
+  .channel-export {
+    width: 100%;
+    margin: 0;
+    gap: 0.5rem;
+  }
+  .channel-export button {
+    flex: 1;
+  }
+  .channel-legend span {
+    width: 100%;
+    font-size: 0.82rem;
+  }
+  .channel-legend button {
+    margin-left: 0;
+  }
+  .channel-plot {
+    grid-template-columns: 5.1rem minmax(0, 1fr);
+  }
+  .channel-graph {
+    height: 6rem;
+    margin-right: 2.3rem;
+  }
+  .channel-graph small {
+    left: calc(100% + 0.15rem);
+  }
+  .channel-label {
+    padding: 0.4rem 0.25rem 0.4rem 0.5rem;
+    font-size: 0.71rem;
+  }
+  .channel-label div {
+    display: grid;
+    font-size: 0.8rem;
+  }
+  .channel-scale {
+    margin-left: 5.1rem;
+    font-size: 0.63rem;
+    margin-right: 2.3rem;
+  }
+  .channel-scale span:nth-child(2) {
+    display: none;
+  }
+}
