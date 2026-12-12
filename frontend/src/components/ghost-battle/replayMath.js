@@ -10,6 +10,17 @@ function interval(points, time) {
   return lo;
 }
 
+// A stopped feed is not a stationary car. Preserve exact endpoint samples,
+// but never interpolate a race car across an outage or outside its stint.
+export function hasFix(points, time) {
+  if (!points?.length || !(time >= points[0].t && time <= points.at(-1).t))
+    return false;
+  const i = interval(points, time);
+  const a = points[i],
+    b = points[i + 1];
+  return time === a.t || (b && (time === b.t || b.t - a.t <= 3));
+}
+
 export function sampleAtTime(samples, seconds) {
   if (!samples?.length || !Number.isFinite(seconds)) return null;
   const i = samples.length === 1 ? 0 : interval(samples, seconds);
@@ -19,7 +30,10 @@ export function sampleAtTime(samples, seconds) {
   const alpha = span > 0 ? Math.min(1, Math.max(0, (seconds - a.t) / span)) : 0;
   const at = alpha >= 1 ? b : a;
   // Channel coverage is independent of whether the last recorded position can still be drawn.
-  const measured = seconds >= samples[0].t && seconds <= samples.at(-1).t;
+  const measured =
+    seconds >= samples[0].t &&
+    seconds <= samples.at(-1).t &&
+    (span <= 3 || seconds === a.t || seconds === b.t);
   const result = { t: seconds, measured };
   for (const channel of ["x", "y", "z", "s", "th", "d", "rpm"]) {
     if (!measured) result[channel] = null;
@@ -37,6 +51,7 @@ export function sampleAtTime(samples, seconds) {
   const end = alpha === 0 && i > 0 ? a : b;
   result.accel =
     measured &&
+    end.t - start.t <= 3 &&
     end.t > start.t &&
     Number.isFinite(start.s) &&
     Number.isFinite(end.s)
@@ -88,10 +103,10 @@ export function prepareMotion(samples = [], cars) {
   }
   if (points.length < 2) return [];
   points.forEach((p, i) => {
-    const prev = points[i - 1],
-      next = points[i + 1];
+    const prev = p.t - points[i - 1]?.t <= 3 ? points[i - 1] : null,
+      next = points[i + 1]?.t - p.t <= 3 ? points[i + 1] : null;
     for (const axis of ["x", "y", "z"])
-      p["v" + axis] = tangent(prev, p, next, axis);
+      p["v" + axis] = prev || next ? tangent(prev, p, next, axis) : 0;
     // Stable heading also at a measured stationary fix.
     p.yaw = Math.atan2(
       (next || p).x - (prev || p).x,

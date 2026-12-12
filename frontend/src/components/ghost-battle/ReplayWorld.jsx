@@ -6,18 +6,22 @@ import { buildTrackside } from "./trackside";
 
 // One low-cost panorama supplies the horizon and the highlights reflected by
 // the paintwork. No external assets or per-frame reflection probes.
-function daylight() {
+function daylight(mode) {
   const sky = document.createElement("canvas");
   sky.width = 1024;
   sky.height = 512;
   const ctx = sky.getContext("2d");
   const light = ctx.createLinearGradient(0, 0, 0, 512);
-  light.addColorStop(0, "#395a80");
-  light.addColorStop(0.34, "#7da5cd");
-  light.addColorStop(0.465, "#c3daea");
-  light.addColorStop(0.5, "#eee7d4");
-  light.addColorStop(0.51, "#918f87");
-  light.addColorStop(1, "#343b42");
+  const night = mode === "night",
+    dusk = mode === "dusk";
+  const palette = night
+    ? ["#090e19", "#121f36", "#203450", "#40576f", "#314456", "#1d2631"]
+    : dusk
+      ? ["#213a56", "#657895", "#d4946d", "#ffdc9f", "#906d55", "#443c41"]
+      : ["#395a80", "#7da5cd", "#c3daea", "#eee7d4", "#918f87", "#343b42"];
+  [0, 0.34, 0.465, 0.5, 0.51, 1].forEach((v, i) =>
+    light.addColorStop(v, palette[i]),
+  );
   ctx.fillStyle = light;
   ctx.fillRect(0, 0, 1024, 512);
   let seed = 71;
@@ -28,7 +32,9 @@ function daylight() {
     const x = random() * 1024,
       y = 157 + random() * 92;
     for (let j = 0; j < 16; j++) {
-      ctx.fillStyle = "rgba(255,251,241,0.045)";
+      ctx.fillStyle = night
+        ? "rgba(183,202,222,0.008)"
+        : "rgba(255,251,241,0.045)";
       ctx.beginPath();
       ctx.ellipse(
         x + random() * 62 - 31,
@@ -43,7 +49,13 @@ function daylight() {
     }
   }
   for (let layer = 0; layer < 3; layer++) {
-    ctx.fillStyle = ["#c3c8c9", "#b0b9bd", "#99a3a6"][layer];
+    ctx.fillStyle = (
+      night
+        ? ["#25354c", "#213044", "#1c2a40"]
+        : dusk
+          ? ["#a47f72", "#775f63", "#544c5d"]
+          : ["#c3c8c9", "#b0b9bd", "#99a3a6"]
+    )[layer];
     ctx.beginPath();
     ctx.moveTo(0, 270);
     for (let i = 0; i <= 1024; i += 2) {
@@ -114,13 +126,15 @@ function disposeSet(group) {
   });
 }
 
-export function ReplayWorld({ track, overview }) {
+export function ReplayWorld({ track, overview, light = "day" }) {
   const { scene } = useThree();
   const surface = useMemo(() => surfaceGeometry(track), [track]);
   const stands = useMemo(() => buildTrackside(track), [track]);
   const grain = useMemo(pavementTexture, []);
   const terrain = useMemo(() => infield(track), [track]);
-  const sky = useMemo(daylight, []);
+  const sky = useMemo(() => daylight(light), [light]);
+  const night = light === "night",
+    dusk = light === "dusk";
   useEffect(() => () => disposeSet(stands), [stands]);
   useEffect(() => () => surface.dispose(), [surface]);
   useEffect(() => () => grain.dispose(), [grain]);
@@ -128,30 +142,39 @@ export function ReplayWorld({ track, overview }) {
   useLayoutEffect(() => {
     scene.background = sky;
     scene.environment = sky;
-    scene.environmentIntensity = 0.58;
+    scene.environmentIntensity = night ? 1.25 : dusk ? 0.74 : 0.58;
     return () => {
       scene.background = null;
       scene.environment = null;
       sky.dispose();
     };
-  }, [scene, sky]);
+  }, [scene, sky, night, dusk]);
   const { scale, extent } = track;
   const span = Math.max(track.length, 4500 * scale);
   return (
     <>
       {!overview && (
-        <fog attach="fog" args={["#d2d6d5", 72 * scale, 545 * scale]} />
+        <fog
+          attach="fog"
+          args={[
+            night ? "#233145" : dusk ? "#b5998d" : "#d2d6d5",
+            72 * scale,
+            (night ? 370 : 545) * scale,
+          ]}
+        />
       )}
-      <hemisphereLight args={["#dceaff", "#ad9e92", 1.25]} />
+      <hemisphereLight
+        args={["#dceaff", night ? "#404550" : "#ad9e92", night ? 0.44 : 1.25]}
+      />
       <directionalLight
-        position={[35, 55, -28]}
-        color="#fff3dc"
-        intensity={2.25}
+        position={dusk ? [35, 20, -28] : [35, 55, -28]}
+        color={night ? "#c2d7f4" : dusk ? "#ffbc8a" : "#fff3dc"}
+        intensity={night ? 1.08 : dusk ? 2.7 : 2.25}
       />
       <directionalLight
         position={[-44, 13, 40]}
         color="#dbe6ff"
-        intensity={0.58}
+        intensity={night ? 1.26 : 0.58}
       />
       <mesh
         position={[0, extent.min.y - 0.8 * scale, 0]}

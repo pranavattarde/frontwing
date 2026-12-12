@@ -2,6 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import * as THREE from "three";
+import { frameAt } from "./trackside";
 
 const { clamp, degToRad } = THREE.MathUtils;
 const defaultView = () => ({ azimuth: 0.48, elevation: 0.32, zoom: 1 });
@@ -104,6 +105,18 @@ function installControls(element, view, mode, change) {
   };
 }
 
+// Fixed trackside camera positions along the reconstructed circuit. Pan to
+// the measured car, with a longer lens as it moves away from the platform.
+function tracksidePosition(track, pose) {
+  const length = track.length / track.scale;
+  const distance = pose.station / track.scale;
+  const span = length / Math.max(1, Math.round(length / 145));
+  const index = Math.floor(distance / span);
+  const site = frameAt(track, (index + 0.61) * span);
+  const side = index % 2 ? 1 : -1;
+  return site.point(site.edge(side) - 1.6 * side, index % 3 ? 6.4 : 9.8);
+}
+
 export function ReplayCamera({
   track,
   mode,
@@ -200,16 +213,17 @@ export function ReplayCamera({
             onboard ? 1.65 : 1.6,
           );
       }
-      camera.zoom = onboard ? view.zoom : 1;
+      camera.zoom = onboard || mode === "trackside" ? view.zoom : 1;
       camera.updateProjectionMatrix();
       invalidate();
     }
     if (overview) fit();
     change("move");
     controls.current = change;
-    const detach = overview
-      ? null
-      : installControls(gl.domElement, view, mode, change);
+    const detach =
+      overview || mode === "director"
+        ? null
+        : installControls(gl.domElement, view, mode, change);
     return () => {
       detach?.();
       gl.domElement.removeEventListener("dblclick", focusPoint);
@@ -238,10 +252,38 @@ export function ReplayCamera({
 
   useFrame((_, dt) => {
     const p = selectedPose.current;
-    if (!p || overview) return;
+    if (!p || overview || !p.visible) return;
     const { scale } = track;
     const { x, y, z, yaw, pitch } = p;
-    if (onboard) {
+    const cut = Math.floor(p.time / 5) % 3;
+    const shot =
+      mode === "director" ? ["trackside", "onboard", "follow"][cut] : mode;
+    const fov =
+      shot === "onboard"
+        ? clamp(THREE.MathUtils.radToDeg(2 * Math.atan(0.92 / aspect)), 59, 90)
+        : clamp(THREE.MathUtils.radToDeg(2 * Math.atan(0.68 / aspect)), 43, 69);
+    if (shot === "trackside" && p.station != null) {
+      camera.position.fromArray(tracksidePosition(track, p));
+      aim.set(x, y + 0.53 * scale, z);
+      const distance = camera.position.distanceTo(aim) / scale;
+      const frameWidth = 14 + 0.14 * distance;
+      camera.fov = clamp(
+        THREE.MathUtils.radToDeg(
+          2 * Math.atan(frameWidth / (2 * distance * aspect)),
+        ),
+        9,
+        64,
+      );
+      camera.updateProjectionMatrix();
+      camera.lookAt(aim);
+      last.current = null;
+      return;
+    }
+    if (camera.fov !== fov) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    if (shot === "onboard") {
       camera.position
         .set(0, 1.19, -0.315)
         .multiplyScalar(1.16 * scale)

@@ -170,7 +170,7 @@ function batch(textured) {
   return { face, build };
 }
 
-function frameAt(track, metres) {
+export function frameAt(track, metres) {
   const { route, scale, length } = track;
   let s = metres * scale;
   if (track.closed) s = ((s % length) + length) % length;

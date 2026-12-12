@@ -14,14 +14,11 @@ import { prepareCircuit } from "./replayCircuit";
 import { raceCar, releaseCar } from "./replayCars";
 import { ReplayWorld } from "./ReplayWorld";
 import { ReplayCamera } from "./ReplayCamera";
+import { ReplayFullscreen } from "./ReplayFullscreen";
+import { ReplaySplit } from "./ReplaySplit";
+import { RacingTrace } from "./RacingTrace";
+import { elapsed, activeAt, directedDriver } from "./replayDirection";
 import "./replayScene.css";
-
-function elapsed(motion, clock) {
-  const driver = motion.driver;
-  return driver.timeAtDistance
-    ? driver.timeAtDistance(clock)
-    : clock - (driver.start_offset_s || 0);
-}
 
 function RacingCar({
   track,
@@ -32,11 +29,22 @@ function RacingCar({
   focus,
   selectedPose,
   smallField,
+  models,
+  second,
 }) {
-  const detailed = mode !== "circuit" && (selected || smallField);
+  const detailed =
+    mode !== "circuit" &&
+    (selected || smallField || (second && mode === "split"));
   const model = useMemo(
     () => raceCar(motion.driver, detailed),
-    [motion.driver, detailed],
+    [
+      motion.driver.code,
+      motion.driver.number,
+      motion.driver.team_color,
+      motion.driver.team_name,
+      motion.driver.compound,
+      detailed,
+    ],
   );
   const materials = useMemo(() => {
     const items = new Set();
@@ -50,6 +58,11 @@ function RacingCar({
     }));
   }, [model]);
   const group = useRef(null);
+  useLayoutEffect(() => {
+    const map = models.current;
+    map.set(motion.driver.code, group.current);
+    return () => map.delete(motion.driver.code);
+  }, [models, motion.driver.code]);
   const pose = useRef({});
   useEffect(() => () => releaseCar(model), [model]);
   useFrame(
@@ -57,9 +70,12 @@ function RacingCar({
       const car = group.current;
       if (!car) return;
       const local = elapsed(motion, readTime());
-      car.visible =
-        local >= 0 && !(motion.race && local > motion.driver.lap_time_s);
-      if (!car.visible && !selected) return;
+      car.visible = activeAt(motion, local);
+      if (!car.visible) {
+        if (selected && selectedPose.current)
+          selectedPose.current.visible = false;
+        return;
+      }
       const p = poseAtTime(motion.points, local, pose.current);
       const surface = track.nearest(p);
       const { scale } = track;
@@ -103,12 +119,22 @@ function RacingCar({
           pitch,
           rotation: car.quaternion,
           time: local,
+          visible: true,
+          station: seg
+            ? THREE.MathUtils.lerp(seg.p.offset, seg.q.offset, surface.u)
+            : null,
         });
       }
       // These are independent laps. Let cars pass through one another without
       // inventing a side-by-side line or cutting away from the followed driver.
       let opacity = 1;
-      if (!selected && !overview && selectedPose.current) {
+      if (
+        !selected &&
+        !overview &&
+        mode !== "split" &&
+        !motion.driver.segment &&
+        selectedPose.current?.visible
+      ) {
         const target = selectedPose.current;
         const gap =
           Math.hypot(p.x - target.x, y - target.y, p.z - target.z) / scale;
@@ -130,7 +156,7 @@ function RacingCar({
       ref={group}
       name={"replay-car-" + motion.driver.code}
       onClick={(e) => {
-        if (e.delta > 4) return;
+        if (e.delta > 4 || mode === "split") return;
         e.stopPropagation();
         focus(motion.driver.code);
       }}
@@ -176,9 +202,9 @@ function TrackMap({
         const local = elapsed(motion, readTime());
         const el = nodes.current.get(motion.driver.code);
         if (!el) continue;
-        const visible =
-          local >= 0 && (!motion.race || local <= motion.driver.lap_time_s);
+        const visible = activeAt(motion, local);
         el.setAttribute("opacity", visible ? "1" : "0");
+        if (!visible) continue;
         poseAtTime(motion.points, local, pose);
         el.setAttribute(
           "transform",
@@ -292,7 +318,11 @@ function Scene({
   isPlaying,
   onLost,
   controls,
+  secondary,
+  lines,
+  light,
 }) {
+  const models = useRef(new Map());
   const selectedPose = useRef(null);
   const { gl, invalidate } = useThree();
   useEffect(() => {
@@ -309,19 +339,37 @@ function Scene({
   }, [readTime, isPlaying, invalidate]);
   return (
     <>
-      <ReplayWorld track={track} overview={mode === "circuit"} />
+      <ReplayWorld track={track} overview={mode === "circuit"} light={light} />
+      {lines &&
+        motions
+          .filter(
+            (m) => m.driver.code === selected || m.driver.code === secondary,
+          )
+          .map((m) => (
+            <RacingTrace
+              key={m.driver.code}
+              track={track}
+              motion={m}
+              second={m.driver.code !== selected}
+            />
+          ))}
       {motions.map((motion) => (
         <RacingCar
           key={motion.driver.code}
-          {...{ track, motion, mode, readTime, focus, selectedPose }}
+          {...{ track, motion, mode, readTime, focus, selectedPose, models }}
           smallField={motions.length <= 4}
           selected={selected === motion.driver.code}
+          second={secondary === motion.driver.code}
         />
       ))}
-      <ReplayCamera
-        {...{ track, mode, selectedPose, controls }}
-        focusCode={selected}
-      />
+      {mode === "split" ? (
+        <ReplaySplit primary={selected} {...{ secondary, models, track }} />
+      ) : (
+        <ReplayCamera
+          {...{ track, mode, selectedPose, controls }}
+          focusCode={selected}
+        />
+      )}
     </>
   );
 }
@@ -331,6 +379,9 @@ const views = [
   ["onboard", "Onboard"],
   ["circuit", "Circuit"],
   ["map", "2D"],
+  ["trackside", "Trackside"],
+  ["director", "Director"],
+  ["split", "Split"],
 ];
 
 function CameraTools({ controls, mode }) {
@@ -354,9 +405,11 @@ function CameraTools({ controls, mode }) {
       <span>
         {mode === "follow"
           ? "Drag to orbit"
-          : mode === "onboard"
-            ? "T-cam"
-            : "Drag to pan · Zoom at pointer"}
+          : mode === "trackside"
+            ? "Trackside"
+            : mode === "onboard"
+              ? "T-cam"
+              : "Drag to pan · Zoom at pointer"}
       </span>
     </div>
   );
@@ -371,10 +424,15 @@ export function CircuitCanvas3D({
   focusCode,
   onFocusChange,
   raceMode = false,
+  cameraMode,
+  onCameraChange,
 }) {
   const controls = useRef(null);
-  const [mode, setMode] = useState("follow"),
+  const [localMode, setMode] = useState("follow"),
     [localFocus, setLocalFocus] = useState(null),
+    [rival, chooseRival] = useState(null),
+    [light, setLight] = useState("day"),
+    [lines, setLines] = useState(false),
     [lost, setLost] = useState(false);
   const motions = useMemo(
     () =>
@@ -387,10 +445,17 @@ export function CircuitCanvas3D({
         .filter((m) => m.points.length),
     [drivers, raceMode],
   );
+  const roadTraces = drivers.some((d) => d.segment) ? null : motions;
   const track = useMemo(
-    () => prepareCircuit(circuit, motions),
-    [circuit, motions],
+    () => prepareCircuit(circuit, roadTraces || []),
+    [circuit, roadTraces],
   );
+  const requested = cameraMode ?? localMode;
+  const mode =
+    views.some(([k]) => k === requested) &&
+    (requested !== "split" || motions.length > 1)
+      ? requested
+      : "follow";
   const selected =
     motions.find((m) => m.driver.code === (focusCode || localFocus))?.driver
       .code || motions[0]?.driver.code;
@@ -406,6 +471,30 @@ export function CircuitCanvas3D({
     [clockRef, currentTime],
   );
   const onLost = useCallback(() => setLost(true), []);
+  const focused = motions.find((m) => m.driver.code === selected);
+  const second =
+    motions.find((m) => m.driver.code === rival && m !== focused) ||
+    motions.find((m) => m !== focused);
+  const secondary = second?.driver.code;
+  // Change the followed driver only at shot boundaries, leaving enough time
+  // for a user to inspect a selected driver without rapid focus changes.
+  const lastShot = useRef(null);
+  useEffect(() => {
+    if (mode !== "director" || !focused || !track || !isPlaying) {
+      lastShot.current = null;
+      return;
+    }
+    const cut = Math.floor(elapsed(focused, currentTime) / 5);
+    if (lastShot.current === cut) return;
+    lastShot.current = cut;
+    if (
+      document.documentElement.dataset.motion === "paused" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    )
+      return;
+    const next = directedDriver(motions, currentTime, track.scale, selected);
+    if (next && next !== selected) focus(next);
+  }, [currentTime, mode, focused, track, isPlaying, selected, focus, motions]);
   if (!track || !selected)
     return (
       <section className="replay-unavailable" role="status">
@@ -426,13 +515,14 @@ export function CircuitCanvas3D({
       </p>
     </div>
   );
-  const focused = motions.find((m) => m.driver.code === selected);
   const driver = focused.driver;
   const reading = sampleAtTime(
     driver.car_samples?.length ? driver.car_samples : driver.telemetry,
     elapsed(focused, currentTime),
   );
-  const close = mode === "follow" || mode === "onboard";
+  const close = mode !== "map" && mode !== "circuit" && mode !== "split";
+  const visible = activeAt(focused, elapsed(focused, currentTime));
+  const showPair = mode === "split" || lines;
   return (
     <section className="replay-view" aria-label="Race replay camera">
       <div className="replay-bar">
@@ -442,28 +532,75 @@ export function CircuitCanvas3D({
               key={key}
               type="button"
               aria-pressed={mode === key}
-              onClick={() =>
-                mode === key ? controls.current?.("reset") : setMode(key)
-              }
+              disabled={key === "split" && !second}
+              onClick={() => {
+                if (mode === key) {
+                  controls.current?.("reset");
+                  return;
+                }
+                setMode(key);
+                onCameraChange?.(key);
+              }}
             >
               {label}
             </button>
           ))}
         </div>
-        <label>
-          <span>Follow</span>
-          <select
-            aria-label="Follow driver"
-            value={selected}
-            onChange={(e) => focus(e.target.value)}
-          >
-            {motions.map(({ driver: d }) => (
-              <option key={d.code} value={d.code}>
-                {d.label || d.code}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="replay-options">
+          <label>
+            <span>Follow</span>
+            <select
+              aria-label="Follow driver"
+              value={selected}
+              onChange={(e) => focus(e.target.value)}
+            >
+              {motions.map(({ driver: d }) => (
+                <option key={d.code} value={d.code}>
+                  {d.label || d.code}
+                </option>
+              ))}
+            </select>
+          </label>
+          {showPair && second && mode !== "map" && (
+            <label>
+              <span>Against</span>
+              <select
+                aria-label="Second driver"
+                value={secondary}
+                onChange={(e) => chooseRival(e.target.value)}
+              >
+                {motions
+                  .filter((m) => m !== focused)
+                  .map(({ driver: d }) => (
+                    <option key={d.code} value={d.code}>
+                      {d.label || d.code}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          )}
+          {mode !== "map" && (
+            <button
+              type="button"
+              aria-pressed={lines}
+              onClick={() => setLines((v) => !v)}
+            >
+              Lines
+            </button>
+          )}
+          {mode !== "map" && (
+            <select
+              value={light}
+              aria-label="Scene lighting"
+              onChange={(e) => setLight(e.target.value)}
+            >
+              <option value="day">Day</option>
+              <option value="dusk">Dusk</option>
+              <option value="night">Night</option>
+            </select>
+          )}
+          <ReplayFullscreen />
+        </div>
       </div>
       <div className="battle-canvas replay-stage" data-camera={mode}>
         {mode === "map" ? (
@@ -474,7 +611,7 @@ export function CircuitCanvas3D({
           <ErrorBoundary fallback={fallback}>
             <Canvas
               frameloop={isPlaying ? "always" : "demand"}
-              dpr={[1, 1.5]}
+              dpr={[1, mode === "split" ? 1.25 : 1.5]}
               gl={{ antialias: true, powerPreference: "high-performance" }}
               camera={{
                 position: [3, 8, -15],
@@ -495,6 +632,9 @@ export function CircuitCanvas3D({
                   isPlaying,
                   onLost,
                   controls,
+                  secondary,
+                  lines,
+                  light,
                 }}
               />
             </Canvas>
@@ -506,8 +646,50 @@ export function CircuitCanvas3D({
             mini
           />
         )}
-        {mode !== "map" && !lost && <CameraTools {...{ controls, mode }} />}
-        {close && !lost && (
+        {mode !== "map" && mode !== "split" && mode !== "director" && !lost && (
+          <CameraTools {...{ controls, mode }} />
+        )}
+        {mode === "director" && !lost && (
+          <div className="replay-director" aria-hidden="true">
+            Director /{" "}
+            {
+              ["Trackside", "Onboard", "Chase"][
+                Math.floor(Math.max(0, elapsed(focused, currentTime)) / 5) % 3
+              ]
+            }
+          </div>
+        )}
+        {mode === "split" && second && !lost && (
+          <div className="replay-pair">
+            {[focused, second].map((m) => {
+              const t = elapsed(m, currentTime);
+              const other = m.driver;
+              const speed = sampleAtTime(
+                other.car_samples?.length ? other.car_samples : other.telemetry,
+                t,
+              )?.s;
+              return (
+                <div key={other.code}>
+                  <span>
+                    {other.label || other.code}
+                    {!activeAt(m, t)
+                      ? " · No fix"
+                      : Number.isFinite(speed)
+                        ? " · " + Math.round(speed) + " km/h"
+                        : ""}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        )}
+        {close && !visible && (
+          <div className="replay-no-fix">
+            No recorded position for {driver.code} here. Choose another driver
+            or scrub forward.
+          </div>
+        )}
+        {close && visible && !lost && (
           <div className="replay-hud" aria-hidden="true">
             <strong>{driver.label || driver.code}</strong>
             {Number.isFinite(reading?.s) && (
@@ -529,6 +711,17 @@ export function CircuitCanvas3D({
           </div>
         )}
       </div>
+      {lines && mode !== "map" && !lost && (
+        <div className="trace-legend">
+          <span>{driver.label || driver.code}</span>
+          {second && (
+            <span className="trace-rival">
+              {second.driver.label || secondary}
+            </span>
+          )}
+          <span className="trace-braking">Braking</span>
+        </div>
+      )}
     </section>
   );
 }
