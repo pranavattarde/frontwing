@@ -18,19 +18,25 @@ const { pool } = require('../config/db');
 router.get('/archive/coverage', async (_req,res,next) => {
   try {
     const { rows } = await pool.query(`
-      WITH entries AS MATERIALIZED (
+      WITH driver_timing AS MATERIALIZED (
+        SELECT rr.session_id,rr.driver_id,rr.position,rr.laps_completed,
+          count(l.lap_number) AS timed_laps,
+          count(l.lap_number) FILTER(WHERE l.lap_number BETWEEN 1 AND rr.laps_completed) AS covered_laps
+        FROM race_results rr LEFT JOIN laps l
+          ON l.session_id=rr.session_id AND l.driver_id=rr.driver_id AND l.lap_time_ms>0
+        GROUP BY rr.id
+      ), entries AS MATERIALIZED (
         SELECT session_id, count(*)::int AS entrants, count(*) FILTER(WHERE position=1)::int AS winners,
-          count(DISTINCT position)::int AS positions, count(DISTINCT d.code)::int AS driver_codes
-        FROM race_results rr JOIN drivers d ON d.id=rr.driver_id GROUP BY session_id
-      ), timing AS MATERIALIZED (
-        SELECT session_id, count(*) FILTER(WHERE lap_time_ms>0)::int AS timed_laps,
-          count(DISTINCT driver_id) FILTER(WHERE lap_time_ms>0)::int AS timed_drivers
-        FROM laps GROUP BY session_id
+          count(DISTINCT position)::int AS positions, count(DISTINCT d.code)::int AS driver_codes,
+          sum(timed_laps)::int AS timed_laps, count(*) FILTER(WHERE timed_laps>0)::int AS timed_drivers,
+          sum(greatest(coalesce(laps_completed,0)-covered_laps,0))::int AS missing_laps
+        FROM driver_timing t JOIN drivers d ON d.id=t.driver_id GROUP BY session_id
       )
       SELECT r.year,r.round,r.name,s.id AS session_id,s.date::text AS date, e.entrants,e.winners,
-        e.positions,e.driver_codes,t.timed_laps,t.timed_drivers,p.source,p.checked_at, ev.revision AS evidence_revision
+        e.positions,e.driver_codes,e.timed_laps,e.timed_drivers,coalesce(e.missing_laps,0) AS missing_laps,
+        p.source,p.checked_at, ev.revision AS evidence_revision
       FROM races r JOIN sessions s ON s.race_id=r.id
-      LEFT JOIN entries e ON e.session_id=s.id LEFT JOIN timing t ON t.session_id=s.id
+      LEFT JOIN entries e ON e.session_id=s.id
       LEFT JOIN published_race_sync p ON p.session_id=s.id
       LEFT JOIN race_evidence ev ON ev.session_id=s.id
       WHERE r.year>=2018 AND lower(s.type)='race' AND s.date<=CURRENT_DATE

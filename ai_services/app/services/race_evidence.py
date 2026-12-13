@@ -28,6 +28,35 @@ def event(session):
 _build_locks = [Lock() for _ in range(16)]
 
 
+def stored_crossings(session):
+    return query(
+        """SELECT d.code AS driver, l.lap_number AS lap, l.lap_time_ms/1000.0::float AS duration,
+               nullif(l.compound,'UNKNOWN') AS compound, p.source AS timing_source
+           FROM published_race_sync p JOIN race_results r ON r.session_id=p.session_id
+           JOIN drivers d ON d.id=r.driver_id
+           JOIN laps l ON (l.session_id,l.driver_id)=(r.session_id,r.driver_id)
+           WHERE p.session_id=%s AND l.lap_time_ms>0 AND l.lap_number>0
+             AND (r.laps_completed IS NULL OR l.lap_number<=r.laps_completed)
+           ORDER BY d.code,l.lap_number""",
+        (session,), fetch=True)
+
+
+def include_elapsed_times(rows, recorded):
+    """A missing provider clock must not hide an independently recorded lap time."""
+    indexed = {(r["driver"], r["lap"]): r for r in rows}
+    for lap in recorded:
+        key = lap["driver"], lap["lap"]
+        if key in indexed:
+            if not indexed[key].get("duration"):
+                indexed[key].update(duration=lap["duration"], timing_source=lap["timing_source"])
+        else:
+            row = dict(lap, start=None, end=None, pos=None, age=None, number=None, out=False)
+            row["in"] = False
+            rows.append(row)
+            indexed[key] = row
+    return rows
+
+
 def publish(session, refresh=False):
     with _build_locks[hash(session) % len(_build_locks)]:
         if not refresh and query(
@@ -55,7 +84,7 @@ def publish(session, refresh=False):
             raise ReplayUnavailable(
                 "Line-crossing times have not been published for this race."
             )
-        rows = sorted(rows, key=lambda r: (r["driver"], r["lap"]))
+        rows = sorted(include_elapsed_times(rows, stored_crossings(session)), key=lambda r: (r["driver"], r["lap"]))
         keys = [(r["driver"], r["lap"]) for r in rows]
         if len(keys) != len(set(keys)):
             raise ValueError("Duplicate lap identities in timing feed")
@@ -124,7 +153,17 @@ def catalog(session):
     if not query(
         "SELECT 1 FROM race_evidence WHERE session_id=%s", (session,), fetch=True
     ):
-        publish(session)
+        from fastf1.exceptions import DataNotLoadedError
+        try:
+            publish(session)
+        except (ArchiveBusy, ReplayUnavailable, RequestException, DataNotLoadedError):
+            # Do not persist this reduced view. Retry the full index on the next read.
+            recorded = stored_crossings(session)
+            if not recorded:
+                raise
+            return dict(source=recorded[0]["timing_source"], revision=0, checked_at=None,
+                        laps=[dict(r, car=False, position=False, timing_only=True) for r in recorded],
+                        moments=[], decisions=[], lap_count=len(recorded), timing_only=True)
     with transaction():
         head = query(
             "SELECT source,checked_at,revision,report FROM race_evidence WHERE session_id=%s FOR SHARE",
@@ -133,7 +172,10 @@ def catalog(session):
         )[0]
         laps = query(
             """SELECT driver,lap,(timing->>'duration')::float AS duration,timing->>'compound' AS compound,
-                     car,position,trace_source,checked_at,last_car_success,last_position_success
+                     CASE WHEN timing->>'start' IS NULL THEN false ELSE car END AS car,
+                     CASE WHEN timing->>'start' IS NULL THEN false ELSE position END AS position,
+                     timing->>'timing_source' AS timing_source,timing->>'start' IS NULL AS timing_only,
+                     trace_source,checked_at,last_car_success,last_position_success
                      FROM lap_evidence WHERE session_id=%s ORDER BY driver,lap""",
             (session,),
             fetch=True,

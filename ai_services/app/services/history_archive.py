@@ -139,6 +139,9 @@ def restore(gp, record, calendar):
         execute_query("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"weekend:{year}",))
         rows = execute_query("""
             SELECT r.name, s.id, s.date, p.source,
+                EXISTS(SELECT FROM race_results rr WHERE rr.session_id=s.id AND rr.laps_completed >
+                       (SELECT count(*) FROM laps l WHERE l.session_id=s.id AND l.driver_id=rr.driver_id
+                        AND l.lap_number BETWEEN 1 AND rr.laps_completed AND l.lap_time_ms>0)) AS missing,
                 (SELECT count(DISTINCT position) FROM race_results WHERE session_id=s.id) AS positions,
                 (SELECT count(DISTINCT d.code) FROM race_results rr JOIN drivers d ON d.id=rr.driver_id
                  WHERE session_id=s.id) AS codes,
@@ -150,7 +153,8 @@ def restore(gp, record, calendar):
             WHERE r.year=%s AND r.round=%s AND lower(s.type)='race'""", (year, number), fetch=True)
         if any(event_key(row["name"]) == event_key(gp["name"]) and row["date"]
                and abs((row["date"] - date.fromisoformat(gp["event_date"])).days) <= 1
-               and row["source"] and row["codes"] == row["positions"] == row["entrants"] >= 15
+               and row["source"] and (not row["missing"] or row["source"] != SOURCE)
+               and row["codes"] == row["positions"] == row["entrants"] >= 15
                and row["winners"] == 1 and row["timed"] >= 2 for row in rows):
             return {"status": "current"}
         if not record:

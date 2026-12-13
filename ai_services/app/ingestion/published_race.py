@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import logging
 import time
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -121,6 +122,75 @@ def archived_timing(session, directory):
     return lap_source(session, timing)
 
 
+def complete_crossings(session, year, number):
+    """Fill holes in a primary timing feed only from the same classified race.
+
+    Timing feeds can omit a driver's first lap or skip part of the field on a
+    restart. Check all lap numbers through each driver's last classified lap.
+    Preserve original sector, tyre, pit and telemetry evidence.
+    """
+    date = session.date.strftime("%Y-%m-%d")
+    published = race_entry_results(year, number, date)
+    if not published:
+        return 0
+    entrants = {r["Driver"]["code"]: r for r in published[1]}
+    identity = {r["Driver"]["driverId"]: code for code, r in entrants.items()}
+    if (len(identity) != len(published[1]) or set(entrants) != set(session.results.Abbreviation)
+            or any(int(entrants[r.Abbreviation]["number"]) != int(r.DriverNumber)
+                   for r in session.results.itertuples())):
+        raise ValueError("Crossing roster differs from the primary feed")
+    totals = {code: int(r["laps"]) for code, r in entrants.items()}
+    if not all(0 <= total <= 200 for total in totals.values()):
+        raise ValueError("Invalid classified lap count")
+    laps = session.laps
+    expected = {(code, n) for code, last in totals.items() for n in range(1, last + 1)}
+    measured = laps[laps.LapTime > pd.Timedelta(0)]
+    missing = expected.difference(zip(measured.Driver, measured.LapNumber))
+    session.results = session.results.assign(LapsCompleted=session.results.Abbreviation.map(totals))
+    if not missing:
+        return 0
+    fixes = {}
+    numbers = sorted({n for _, n in missing})
+    if len(numbers) > 4:
+        # Bound network calls for a large gap by reading the paginated race.
+        roster = session.results.assign(DriverId=session.results.Abbreviation.map(
+            {code: row["Driver"]["driverId"] for code, row in entrants.items()}))
+        full = historical_timing(SimpleNamespace(results=roster, date=session.date, event=session.event,
+                                                  name="Race"), year, number)
+        fixes = {(r.Driver, r.LapNumber): r.LapTime for r in full.laps.itertuples()
+                 if (r.Driver, r.LapNumber) in missing}
+    else:
+        for n in numbers:
+            time.sleep(.4)
+            reply = requests.get(f"https://api.jolpi.ca/ergast/f1/{year}/{number}/laps/{n}.json",
+                                 params={"limit": 100}, timeout=(4, 8))
+            reply.raise_for_status()
+            race, = reply.json()["MRData"]["RaceTable"]["Races"]
+            lap, = race["Laps"]
+            if (int(race["season"]), int(race["round"]), race["date"], int(lap["number"])) != (year, number, date, n):
+                raise ValueError("Supplemental timing is for another event or lap")
+            for item in lap["Timings"]:
+                key = (identity[item["driverId"]], n)
+                if key in fixes:
+                    raise ValueError("Duplicate crossing")
+                if key in missing:
+                    fixes[key] = pd.Timedelta("0:" + item["time"])
+    if any(pd.isna(v) or v <= pd.Timedelta(0) for v in fixes.values()):
+        raise ValueError("Invalid supplemental timing")
+    additions = []
+    for (code, n), duration in sorted(fixes.items()):
+        mask = (laps.Driver == code) & (laps.LapNumber == n)
+        if mask.any():
+            laps.loc[mask, "LapTime"] = duration
+        else:
+            additions.append(dict(Driver=code, LapNumber=n, LapTime=duration, IsPitOut=False,
+                                  Deleted=False, Stint=float("nan"), Compound="UNKNOWN"))
+    if additions:
+        # Only an elapsed time was published. Leave sector and clock values null.
+        session.laps = pd.concat([pd.DataFrame(laps), pd.DataFrame(additions)], ignore_index=True)
+    return len(fixes)
+
+
 def sync_published_race(directory, offset=0):
     rows = execute_query("SELECT last_race_results FROM hero_content WHERE id='current'", fetch=True)
     last = rows[0]["last_race_results"] if rows else None
@@ -182,6 +252,12 @@ def sync_round(directory, year, number):
         else:
             session = historical_timing(session, year, number)
             source += " classification and Jolpica F1 laps"
+    try:
+        if complete_crossings(session, year, number):
+            source += " + Jolpica F1 lap times"
+    except (KeyError, ValueError, TypeError, OSError, requests.RequestException) as exc:
+        # Do not suppress the primary publication while a second feed is late.
+        logging.warning("Crossing verification deferred for %s R%s (%s)", year, number, type(exc).__name__)
     return persist(session, year, number, source, calendar)
 
 
@@ -206,7 +282,12 @@ def persist(session, year, number, source, calendar):
         race_id = resolve_weekend(session, calendar)
         existing = execute_query("""SELECT p.session_id,p.checksum,s.race_id,
                                   EXISTS(SELECT FROM race_results rr WHERE rr.session_id=p.session_id AND rr.position=1)
-                                  AND EXISTS(SELECT FROM laps l WHERE l.session_id=p.session_id AND l.lap_time_ms>0) AS ready
+                                  AND EXISTS(SELECT FROM laps l WHERE l.session_id=p.session_id AND l.lap_time_ms>0)
+                                  AND NOT EXISTS(
+                                      SELECT FROM race_results rr WHERE rr.session_id=p.session_id AND rr.laps_completed >
+                                      (SELECT count(*) FROM laps l WHERE l.session_id=p.session_id AND l.driver_id=rr.driver_id
+                                       AND l.lap_number BETWEEN 1 AND rr.laps_completed AND l.lap_time_ms>0)
+                                  ) AS ready
                                   FROM published_race_sync p JOIN sessions s ON s.id=p.session_id
                                   WHERE p.season=%s AND p.round=%s""", (year, number), fetch=True)
         if existing and existing[0]["race_id"] != race_id:

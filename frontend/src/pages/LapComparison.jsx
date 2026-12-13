@@ -297,9 +297,10 @@ function Builder({ session, all, revision }) {
   const linkedA = find(query.get("a"), query.get("la")),
     linkedB = find(query.get("b"), query.get("lb"));
   const defaultA =
-    all.find((r) => r.car) || all.find((r) => r.duration) || all[0];
+    all.find((r) => r.car) || all.find((r) => r.duration && r.car !== false) || all[0];
   const defaultB =
     all.find((r) => r.car && r.driver !== defaultA.driver) ||
+    all.find((r) => r.driver !== defaultA.driver && r.duration && r.car !== false) ||
     all.find((r) => r.driver !== defaultA.driver) ||
     all.at(-1);
   const [draft, setDraft] = useState(null);
@@ -316,8 +317,10 @@ function Builder({ session, all, revision }) {
   const base = encodeURIComponent(session.id) + "/laps/";
   const pathFor = (row) =>
     base + row.driver + "/" + row.lap + "?v=" + traceVersion(revision, row);
-  const first = useRaceData(pathFor(find(a, la))),
-    second = useRaceData(pathFor(find(b, lb)));
+  const left = find(a, la), right = find(b, lb);
+  const first = useRaceData(left.timing_only ? null : pathFor(left)),
+    second = useRaceData(right.timing_only ? null : pathFor(right));
+  const gap = left.duration && right.duration ? left.duration - right.duration : null;
   const [checked, setChecked] = useState({});
   useEffect(() => {
     if (!first.value && !second.value) return;
@@ -386,6 +389,12 @@ function Builder({ session, all, revision }) {
           trace={second}
         />
       </div>
+      {gap !== null && (a !== b || la !== lb) && (
+        <p className="ev-caption">
+          {Math.abs(gap) < 0.0005 ? "Equal lap times" :
+            (gap < 0 ? a + " L" + la : b + " L" + lb) + " faster by " + Math.abs(gap).toFixed(3) + " s"}
+        </p>
+      )}
       {!showing && (
         <div className="ev-actions">
           <button
@@ -398,6 +407,8 @@ function Builder({ session, all, revision }) {
           <span role="status">
             {a === b && la === lb
               ? "Choose two different laps."
+              : left.timing_only || right.timing_only
+                ? "Lap timing only. Choose a lap with recorded car channels for distance replay."
               : first.error || second.error
                 ? "Retry the unavailable trace or choose a different lap."
                 : !first.value || !second.value

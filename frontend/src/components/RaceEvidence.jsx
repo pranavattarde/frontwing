@@ -93,6 +93,8 @@ export function RaceMoments({ session }) {
       {data && record.error && <LoadStatus record={record} />}
       {!data ? (
         <LoadStatus record={record}>Reading the lap crossings…</LoadStatus>
+      ) : data.timing_only ? (
+        <p className="ev-note">Recorded lap times are available. Waiting for crossing times to verify race moments.</p>
       ) : !selected ? (
         <p className="ev-note">
           The published crossings do not establish a lead change or a pit-cycle
@@ -196,8 +198,8 @@ export function RaceMoments({ session }) {
       )}
       {data && (
         <p className="ev-caption">
-          {data.source} line crossings · Revision {data.revision} · Checked{" "}
-          {new Date(data.checked_at).toLocaleDateString()}
+          {data.source} · {data.lap_count} laps
+          {data.checked_at && <> · Revision {data.revision} · Checked {new Date(data.checked_at).toLocaleDateString()}</>}
         </p>
       )}
     </section>

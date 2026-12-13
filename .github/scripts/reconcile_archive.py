@@ -60,7 +60,7 @@ def complete(gp, row):
     # source even when a fixture has a winner and some lap samples.
     return (bool(row.get("source")) and abs(delta.days) <= 1 and row["winners"] == 1
             and (row["entrants"] or 0) >= 15 and row["positions"] == row["entrants"] == row["driver_codes"]
-            and drivers >= 2 and (row["timed_laps"] or 0) >= drivers)
+            and drivers >= 2 and (row["timed_laps"] or 0) >= drivers and row.get("missing_laps") == 0)
 
 
 def audit(events):

@@ -14,7 +14,7 @@ def row(number=1, **changes):
     return dict({"year": 2018, "round": number, "name": "Brazilian GP",
                  "session_id": f"2018_{number}_race", "date": "2018-11-12", "winners": 1,
                  "source": "Jolpica F1 archive", "entrants": 20, "positions": 20, "driver_codes": 20,
-                 "timed_drivers": 16, "timed_laps": 1060}, **changes)
+                 "timed_drivers": 16, "timed_laps": 1060, "missing_laps": 0}, **changes)
 
 
 class ArchiveTests(unittest.TestCase):
@@ -31,7 +31,7 @@ class ArchiveTests(unittest.TestCase):
     def test_arbitrary_venue_and_partial_data_do_not_pass(self):
         for changes in ({"date": "2018-11-13"}, {"name": "Spanish GP"}, {"entrants": 2}, {"source": None},
                         {"positions": 19}, {"driver_codes": 19}, {"winners": 2}, {"winners": None},
-                        {"timed_drivers": 1}, {"timed_laps": None}):
+                        {"timed_drivers": 1}, {"timed_laps": None}, {"missing_laps": 1}, {"missing_laps": None}):
             self.assertFalse(archive.complete(event(), row(**changes)))
 
     @patch("reconcile_archive.call")

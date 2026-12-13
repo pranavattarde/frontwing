@@ -93,3 +93,43 @@ def test_older_crossings_paginate_by_timing_count_and_reject_mixed_weekends(monk
     bad_date = True
     with pytest.raises(ValueError, match="different event"):
         publisher.historical_timing(session, 2024, 4)
+
+
+def test_missing_crossings_repaired_without_changing_existing_times(monkeypatch):
+    session = race()
+    session.laps = pd.DataFrame([
+        dict(Driver="TST", LapNumber=2, LapTime=pd.Timedelta(seconds=90), Sector1Time=pd.Timedelta(seconds=29)),
+        dict(Driver="TST", LapNumber=3, LapTime=pd.NaT, Sector1Time=pd.Timedelta(seconds=31)),
+    ])
+    record = dict(Driver=dict(code="TST", driverId="test"), number="7", laps="3")
+    monkeypatch.setattr(publisher, "race_entry_results", lambda *args: ("verified", [record]))
+    monkeypatch.setattr(publisher.time, "sleep", lambda _: None)
+    calls = []
+
+    def read(url, **kwargs):
+        n = int(url.split("/")[-1].split(".")[0])
+        calls.append(n)
+        r = dict(season="2024", round="4", date="2024-04-07", Laps=[
+            dict(number=n, Timings=[dict(driverId="test", time="1:31.282")])])
+        return SimpleNamespace(raise_for_status=lambda: None, json=lambda: dict(MRData=dict(RaceTable=dict(Races=[r]))))
+
+    monkeypatch.setattr(publisher.requests, "get", read)
+    assert publisher.complete_crossings(session, 2024, 4) == 2
+    assert publisher.complete_crossings(session, 2024, 4) == 0
+    assert calls == [1, 3]
+    assert session.laps.LapTime.dt.total_seconds().tolist() == [90, 91.282, 91.282]
+    assert session.laps.Sector1Time.isna().tolist() == [False, False, True]
+    assert session.results.LapsCompleted.tolist() == [3]
+    record["number"] = "9"
+    with pytest.raises(ValueError, match="roster"):
+        publisher.complete_crossings(session, 2024, 4)
+
+
+def test_missing_duration_does_not_create_synthetic_clock_or_positions():
+    from app.services.race_evidence import include_elapsed_times
+    rows = [{"driver": "TST", "lap": 1, "duration": 90.7, "start": 1}]
+    recorded = [dict(driver="TST", lap=n, duration=91, timing_source="archive") for n in (1, 2)]
+    attached = include_elapsed_times(rows, recorded)
+    assert len(attached) == 2 and attached[0]["duration"] == 90.7
+    assert attached[1]["duration"] == 91
+    assert all(attached[1][key] is None for key in ("start", "end", "pos", "number"))

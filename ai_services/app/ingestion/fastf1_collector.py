@@ -299,7 +299,8 @@ class FastF1Collector(BaseCollector):
                 s3_ms = round(lap_row['Sector3Time'].total_seconds() * 1000) if not pandas_is_null(lap_row['Sector3Time']) else None
                 
                 compound = str(lap_row.get('Compound', 'UNKNOWN')).upper() if not pandas_is_null(lap_row.get('Compound')) else 'UNKNOWN'
-                is_pit_out = not pandas_is_null(lap_row.get('PitOutTime')) or bool(lap_row.get('IsPitOut', False))
+                is_pit_out = not pandas_is_null(lap_row.get('PitOutTime')) or (
+                    not pandas_is_null(lap_row.get("IsPitOut")) and bool(lap_row["IsPitOut"]))
                 is_valid = bool(lap_row.get('IsValid', True)) if 'IsValid' in lap_row and not pandas_is_null(lap_row.get('IsValid')) else True
 
                 if pandas_is_null(lap_row.get("Deleted")) is False and lap_row.get("Deleted"):
