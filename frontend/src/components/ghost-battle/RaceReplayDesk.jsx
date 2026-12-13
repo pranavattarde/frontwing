@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircuitCanvas3D } from "./CircuitCanvas3D";
+import { BattleStudio } from "./BattleStudio";
 import { TelemetryAnalysis } from "./TelemetryAnalysis";
 import { ReplayEngineer } from "../replay-engineer/ReplayEngineer";
 import { sampleAtTime } from "./replayMath";
@@ -251,6 +252,7 @@ export function RaceReplayDesk({ data, onEdit }) {
     ).code;
   });
   const [playing, setPlaying] = useState(false);
+  const [capture, setCapture] = useState(null);
   const [speed, setSpeed] = useState(1);
   const clock = useRef(current),
     anchor = useRef(null);
@@ -350,6 +352,7 @@ export function RaceReplayDesk({ data, onEdit }) {
       <div className="replay-desk">
         <div className="replay-driving-view">
           <CircuitCanvas3D
+            capture={capture}
             circuit={data.circuit}
             drivers={data.drivers}
             currentTime={current}
@@ -416,6 +419,21 @@ export function RaceReplayDesk({ data, onEdit }) {
           best={data.session_best_sectors}
         />
       </div>
+      <BattleStudio
+        title={data.year + " " + data.grand_prix + " / Ghost Battle"}
+        {...{
+          clock,
+          current,
+          end,
+          playing,
+          speed,
+          camera,
+          setCapture,
+          setPlaying,
+          setSpeed,
+          seek,
+        }}
+      />
       <TelemetryAnalysis
         drivers={data.drivers}
         currentTime={current}

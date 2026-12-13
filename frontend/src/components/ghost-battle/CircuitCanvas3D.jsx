@@ -308,6 +308,29 @@ function TrackMap({
   );
 }
 
+// A positive priority owns the render pass. Split already renders both
+// viewports at priority 1. Copy the pixels synchronously before WebGL clears
+// the drawing buffer, and return to Fiber's normal render path after capture.
+function StudioFrame({
+  capture,
+  readTime,
+  mode,
+  motions,
+  selected,
+  secondary,
+}) {
+  useFrame(({ gl, scene, camera }) => {
+    if (mode !== "split") gl.render(scene, camera);
+    capture.draw({
+      canvas: gl.domElement,
+      time: readTime(),
+      first: motions.find((m) => m.driver.code === selected),
+      second: motions.find((m) => m.driver.code === secondary),
+    });
+  }, 2);
+  return null;
+}
+
 function Scene({
   track,
   motions,
@@ -321,6 +344,7 @@ function Scene({
   secondary,
   lines,
   light,
+  capture,
 }) {
   const models = useRef(new Map());
   const selectedPose = useRef(null);
@@ -339,6 +363,11 @@ function Scene({
   }, [readTime, isPlaying, invalidate]);
   return (
     <>
+      {capture && (
+        <StudioFrame
+          {...{ capture, readTime, mode, motions, selected, secondary }}
+        />
+      )}
       <ReplayWorld track={track} overview={mode === "circuit"} light={light} />
       {lines &&
         motions
@@ -426,6 +455,7 @@ export function CircuitCanvas3D({
   raceMode = false,
   cameraMode,
   onCameraChange,
+  capture,
 }) {
   const controls = useRef(null);
   const [localMode, setMode] = useState("follow"),
@@ -635,6 +665,7 @@ export function CircuitCanvas3D({
                   secondary,
                   lines,
                   light,
+                  capture,
                 }}
               />
             </Canvas>

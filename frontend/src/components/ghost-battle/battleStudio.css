@@ -1,0 +1,95 @@
+.battle-studio {
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+  color: var(--ink);
+  min-width: 0;
+  font: 500 0.88rem/1.4 var(--font-body);
+}
+.battle-studio summary {
+  cursor: pointer;
+  font-weight: 700;
+  padding: 1rem;
+}
+.battle-studio summary span {
+  margin-left: 0.65rem;
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.studio-editor,
+.studio-control {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: center;
+}
+.studio-editor {
+  padding: 0 1rem 1rem;
+  align-items: flex-start;
+  gap: 1rem;
+}
+.studio-editor > div {
+  min-width: 0;
+  flex: 1 1 18rem;
+}
+.studio-editor p {
+  max-width: 60ch;
+  color: var(--muted);
+  margin-bottom: 0.8rem;
+}
+.studio-editor [role="status"]:not(:empty) {
+  margin: 0.8rem 0 0;
+}
+.studio-editor progress {
+  display: block;
+  margin-top: 1rem;
+  accent-color: var(--button-red);
+  width: min(100%, 25rem);
+}
+.studio-control {
+  align-items: flex-end;
+}
+.studio-control label {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 700;
+}
+.studio-control :is(a, button, select) {
+  border: 1px solid var(--keyline);
+  background: var(--panel);
+  color: var(--ink);
+  padding: 0.5rem 0.8rem;
+  min-height: 42px;
+  display: inline-flex;
+  align-items: center;
+  font: 700 0.85rem/1.25 var(--font-body);
+  cursor: pointer;
+}
+.studio-control .studio-start,
+.studio-control a {
+  background: var(--button-red);
+  color: var(--on-red);
+  border-color: var(--button-red);
+}
+.studio-control :disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+.studio-result video {
+  display: block;
+  max-height: 20rem;
+  background: #11131a;
+  width: 100%;
+  margin-bottom: 0.7rem;
+}
+@media (max-width: 520px) {
+  .battle-studio summary span {
+    display: block;
+    margin-left: 1rem;
+    font-size: 0.8rem;
+  }
+  .studio-control :is(a, button, select) {
+    padding-inline: 0.5rem;
+  }
+}

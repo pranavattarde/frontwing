@@ -6,6 +6,7 @@ import { MomentActions } from "../paddock/MomentActions";
 import { fetchGhostBattleRoster } from "@/lib/api";
 import { useRaceData } from "@/lib/raceEvidence";
 import { CircuitCanvas3D } from "../ghost-battle/CircuitCanvas3D";
+import { BattleStudio } from "../ghost-battle/BattleStudio";
 import { TelemetryAnalysis } from "../ghost-battle/TelemetryAnalysis";
 import { ReplayEngineer } from "../replay-engineer/ReplayEngineer";
 import { lapClock } from "../ghost-battle/RaceReplayDesk";
@@ -141,6 +142,7 @@ function RaceClock({ session, index }) {
   });
   const [speed, setSpeed] = useState(1);
   const [play, setPlay] = useState(false);
+  const [capture, setCapture] = useState(null);
   const clock = useRef(current);
   const stream = useRaceStream(index, current, play);
   const playing = play && stream.ready;
@@ -251,6 +253,7 @@ function RaceClock({ session, index }) {
         <div className="replay-driving-view">
           {drivers.length ? (
             <CircuitCanvas3D
+              capture={capture}
               circuit={index.circuit}
               drivers={drivers}
               focusCode={selected}
@@ -347,6 +350,22 @@ function RaceClock({ session, index }) {
           })}
         </nav>
       )}
+      <BattleStudio
+        title={session.year + " " + session.name + " / Race replay"}
+        ready={stream.ready && drivers.length > 0}
+        setPlaying={setPlay}
+        {...{
+          clock,
+          current,
+          end,
+          playing,
+          speed,
+          camera,
+          setCapture,
+          setSpeed,
+          seek,
+        }}
+      />
       <TelemetryAnalysis
         drivers={drivers}
         currentTime={current}
