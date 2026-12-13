@@ -1,49 +1,18 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
+import { usePublication } from "@/lib/publication";
 import { Link } from "react-router-dom";
 import { cachedFeature, fetchFeaturedRace } from "@/lib/featuredRace";
 import { comparisonPath } from "@/lib/raceEvidence";
 
+function readFeature(_key, signal) {
+  return fetchFeaturedRace(AbortSignal.any([signal, AbortSignal.timeout(45_000)]));
+}
+
 function useFeature() {
-  const [data, setData] = useState(cachedFeature);
-  const [error, setError] = useState(false);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    const controller = new AbortController();
-    let busy = false;
-    async function refresh() {
-      if (busy || document.hidden) return;
-      busy = true;
-      try {
-        const feature = await fetchFeaturedRace(
-          AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
-        );
-        if (!controller.signal.aborted) {
-          setData(feature);
-          setError(false);
-        }
-      } catch {
-        if (!controller.signal.aborted) setError(true);
-      } finally {
-        busy = false;
-      }
-    }
-    refresh();
-    const timer = setInterval(refresh, 300000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, [attempt]);
-  return {
-    data,
-    error,
-    retry: () => {
-      setError(false);
-      setAttempt((n) => n + 1);
-    },
-  };
+  const { value, error, retry, loading } = usePublication("feature", readFeature);
+  // Previously stored classifications are a fallback, never the initial
+  // answer to a fresh "latest" request.
+  return { data: value || (error && cachedFeature()), error, retry, loading };
 }
 
 function GapChart({ feature }) {
@@ -253,7 +222,7 @@ function GapChart({ feature }) {
 }
 
 export function FeaturedRace() {
-  const { data, error, retry } = useFeature();
+  const { data, error, retry, loading } = useFeature();
   const m = data?.moment;
   const lusail = data?.id?.includes("qatar");
   const hasCrossings = m && data.crossings?.length > 0;
@@ -322,8 +291,8 @@ export function FeaturedRace() {
           {data
             ? "Showing the last saved race briefing."
             : "The latest timing could not be loaded."}{" "}
-          <button className="desk-link" onClick={retry}>
-            Retry
+          <button className="desk-link" disabled={loading} onClick={retry}>
+            {loading ? "Refreshing…" : "Retry"}
           </button>
         </p>
       )}
@@ -332,7 +301,7 @@ export function FeaturedRace() {
           Reading the latest classified race…
         </p>
       )}
-      {data && !m && (
+      {data && !m && !error && (
         <p className="desk-status">
           The latest classification is available. Verified timing moments will
           appear here when published.

@@ -39,7 +39,8 @@ UNSUPPORTED_METRIC_KEYWORDS = [
     "psi", "brake pressure", "brake psi", "pedal pressure", "tire temperature", "tyre temperature",
     "carcass temperature", "steering wheel angle", "steering angle", "pit crew", "crew member",
     "crew headcount", "downforce in kg", "front wing downforce", "wind tunnel", "aero coefficient",
-    "fuel flow rate", "engine oil temperature", "oil temperature", "suspension travel", "damper velocity"
+    "fuel flow", "fuel load", "fuel usage", "fuel consumption", "how much fuel", "engine oil temperature",
+    "oil temperature", "suspension travel", "damper velocity", "tyre pressure", "tire pressure"
 ]
 
 # =====================================================================
@@ -191,7 +192,9 @@ F1_TEAM_ALIAS_MAP = {
     "sauber": "Kick Sauber",
     "kick sauber": "Kick Sauber",
     "rb": "RB",
-    "racing bulls": "RB"
+    "racing bulls": "RB",
+    "audi": "Audi",
+    "cadillac": "Cadillac"
 }
 
 
@@ -307,7 +310,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
                 gp = val
                 break
                 
-    from app.services.query_context import match_drivers, resolve_event, session_roster
+    from app.services.query_context import match_drivers, requested_place, resolve_event, session_roster
     context = context or {}
     event = resolve_event(q_norm, gp, season, context)
     session_id = event.get("session_id")
@@ -338,6 +341,11 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
             break
 
     team_keys = {r["team"] for r in entrants if r.get("team")}
+    if team:
+        # Match aliases against the selected race's constructor labels (e.g. RB and Racing Bulls).
+        equivalent = [name for name in team_keys if F1_TEAM_ALIAS_MAP.get(normalized_name(name)) == team]
+        if len(equivalent) == 1:
+            team = equivalent[0]
     for name in sorted(team_keys, key=len, reverse=True):
         if f" {normalized_name(name)} " in f" {normalized_name(q_norm)} ":
             team = name
@@ -345,7 +353,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
 
     # 5. Position / Metric Determination
     requested_position = None
-    requested_metric = "winner"
+    requested_metric = "unknown"
     intent = "race_result"
     limit = None
     aggregation = "single"
@@ -368,25 +376,12 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
         limit = 10
         aggregation = "top_n"
     else:
-        pos_match = re.search(r'\b(?:p(\d+)|(\d+)(?:st|nd|rd|th))\b', q_lower)
-        if pos_match and any(w in q_lower for w in ["finish", "who", "place", "which driver", "ended", "came", "was", "finisher", "position"]):
-            requested_position = int(pos_match.group(1) or pos_match.group(2))
+        requested_position = requested_place(q_lower)
+        if requested_position is not None:
             requested_metric = "driver_at_position"
-        elif re.search(r'\b(first|winner|won|1st|victory)\b', q_lower) and any(w in q_lower for w in ["who", "which", "winner", "won", "victory", "first", "1st"]):
+        elif re.search(r'\b(winner|won|victory)\b', q_lower):
             requested_position = 1
             requested_metric = "winner"
-        elif re.search(r'\b(second|2nd)\b', q_lower) and any(w in q_lower for w in ["who", "which", "place", "came", "finished", "was"]):
-            requested_position = 2
-            requested_metric = "driver_at_position"
-        elif re.search(r'\b(third|3rd)\b', q_lower) and any(w in q_lower for w in ["who", "which", "place", "came", "finished", "was"]):
-            requested_position = 3
-            requested_metric = "driver_at_position"
-        elif re.search(r'\b(fourth|4th)\b', q_lower) and any(w in q_lower for w in ["who", "which", "place", "came", "finished", "was"]):
-            requested_position = 4
-            requested_metric = "driver_at_position"
-        elif re.search(r'\b(fifth|5th)\b', q_lower) and any(w in q_lower for w in ["who", "which", "place", "came", "finished", "was"]):
-            requested_position = 5
-            requested_metric = "driver_at_position"
 
         
     # Check Fastest Lap
@@ -400,28 +395,25 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
         intent = "points"
         
     # Check Driver Specific Finishing Position ("How did Leclerc finish?", "what was his race result and finishing position?")
-    elif (driver or any(p in q_lower for p in ["his", "their", "he", "they", "driver"])) and any(k in q_lower for k in ["finish", "result", "where did", "how did", "place", "position", "standings"]):
+    elif requested_metric != "unknown":
+        pass  # A specific place, podium or top-N request takes priority over "finished".
+    elif (driver or re.search(r"\b(his|their|he|she|they)\b", q_lower)) and any(k in q_lower for k in ["finish", "result", "where did", "how did", "place", "position", "standings"]):
         requested_metric = "finishing_position"
         intent = "driver_position"
 
-    elif any(k in q_lower for k in ["race result", "finishing position", "race results", "final result", "classification", "who finished"]):
-        requested_metric = "finishing_position"
-        intent = "driver_position"
-        
-    # Check Team Specific Result ("How did McLaren finish?")
     elif team and ("finish" in q_lower or "result" in q_lower or "how did" in q_lower):
         requested_metric = "team_result"
         intent = "team_result"
+    elif re.search(r"\b(?:results?|classification|who finished|finishers|race order|race standings)\b", q_lower):
+        requested_metric = "classification"
+        intent = "race_result"
+        aggregation = "all"
+    elif re.search(r"\b(?:win|wins|winning driver|took victory|came out on top)\b", q_lower):
+        requested_metric = "winner"
         
     comparison_drivers = matched_drivers
 
     # Check Unsupported Metric Queries (metrics not available in timing/telemetry datasets)
-    UNSUPPORTED_METRIC_KEYWORDS = [
-        "psi", "brake pressure in psi", "pedal pressure", "tire temperature", "tyre temperature",
-        "carcass temperature", "steering wheel angle", "steering angle", "pit crew", "crew member",
-        "crew headcount", "downforce in kg", "front wing downforce", "wind tunnel", "aero coefficient",
-        "fuel flow rate", "engine oil temperature", "oil temperature", "suspension travel", "damper velocity"
-    ]
     is_unsupported_query = any(k in q_lower for k in UNSUPPORTED_METRIC_KEYWORDS)
 
     # Check Knowledge / Explanation Queries (Concept definitions, regulations, tyres, technical terms)
@@ -445,7 +437,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
     is_scoring_query = (any(k in q_lower for k in ["perform", "performance", "score", "scorecard", "rate", "rating", "score card"]) or (driver and "how did" in q_lower and not any(k in q_lower for k in ["finish", "win", "qualify", "p1", "p2", "p3", "result", "position", "pit", "pitted"]))) and not is_investigation_query
 
     # Check Telemetry & Driver Comparison
-    is_telemetry_query = any(k in q_lower for k in ["telemetry", "lap time", "lap timing", "lap times", "sector", "speed", "top speed", "delta", "gain time", "faster", "pace"])
+    is_telemetry_query = bool(re.search(r"\b(?:telemetry|lap times?|lap timing|sectors?|speeds?|delta|gain time|faster|pace|throttle|braking|brakes?|gears?|rpm)\b", q_lower))
     has_comparison_keywords = any(k in q_lower for k in ["compare", "vs", "versus", "against", "faster than", "gap to", "delta between", "both", "their"])
     is_true_comparison = len(comparison_drivers) >= 2 or (len(comparison_drivers) == 1 and has_comparison_keywords)
 
@@ -453,7 +445,12 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
         intent = "unsupported_metric"
         requested_metric = "unsupported_metric"
         aggregation = "single"
-    elif is_explanation_prefix or (is_knowledge_term and not is_simulation_query and not is_strategy_query and not is_scoring_query and not is_telemetry_query and not is_pit_timing_query and not is_investigation_query):
+    elif (is_explanation_prefix or is_knowledge_term) and not (
+        (gp or driver or team) and (
+            is_telemetry_query or is_true_comparison or is_pit_timing_query
+            or is_strategy_query or is_investigation_query or requested_metric != "unknown"
+        )
+    ):
         intent = "knowledge"
         requested_metric = "knowledge"
         aggregation = "single"
@@ -498,6 +495,12 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
         requested_metric = requested_metric or "historical_fact"
 
     confidence_score = 0.15 if is_unsupported_query else 0.95
+
+    if not clarification and intent == "historical_fact" and requested_metric == "unknown":
+        clarification = ("I couldn't identify a verified metric for that question. Ask for the classification, "
+                         "a driver's position, race points, fastest lap, pit stops or recorded telemetry.")
+    if len(set(re.findall(r"\b(?:19[5-9]\d|20\d{2})\b", q_norm))) > 1:
+        clarification = "Which single season should I use for this race comparison?"
 
     if not clarification and len(matched_drivers) < 2 and re.search(r"\b(?:vs|versus)\b", q_lower) and not team and intent != "knowledge":
         clarification = "Which two drivers would you like to compare? Please give their names or timing codes."

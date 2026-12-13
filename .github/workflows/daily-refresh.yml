@@ -2,127 +2,73 @@ name: Daily F1 Schedule & Results Refresh
 
 on:
   schedule:
-    # Check every 15 minutes Friday to Sunday and hourly Monday to Thursday (UTC).
+    # Every 15 minutes Friday to Sunday, hourly the rest of the week (UTC).
     - cron: '7,22,37,52 * * * 0,5,6'
     - cron: '7 * * * 1-4'
     - cron: '31 3 * * *'
   workflow_dispatch:
 
-concurrency:
-  group: publish-race-data
-  cancel-in-progress: false
+permissions:
+  contents: read
+  id-token: write
 
 jobs:
   refresh-hero:
     name: Refresh Hero Content & Race Debrief
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
+    timeout-minutes: 30
+    concurrency:
+      group: publish-race-data
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - name: Check the Qatar 2026 classification against the recorded official result
-        env:
-          PYTHONPATH: ai_services
-        run: python .github/scripts/check_classification.py
-
-      - name: Refresh and verify the published schedule
-        shell: bash
-        run: |
-          set -euo pipefail
-          TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
-          echo "::add-mask::$TOKEN"
-          curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/hero/refresh \
-            | jq -e '.status == "refreshed" and .data.freshness == "fresh" and .data.source == "fastf1_classification_v2"'
-          publication=$(curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/sync-latest)
-          echo "$publication" | jq -e '(.status == "published" or .status == "current") and (.session_id | length > 0) or .status == "awaiting_classification"'
-          if [[ "$(jq -r .status <<< "$publication")" == "published" ]]; then
-            session=$(jq -er '.session_id | @uri' <<< "$publication")
-            TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
-            curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" "https://frontwing-backend.onrender.com/api/sessions/$session/evidence/refresh" | jq -e '.status == "checked"'
-          fi
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" || "$(date -u +%H)" =~ ^(00|12)$ && "$(date -u +%M)" -lt 22 ]]; then
-            curl -fsS --max-time 35 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/editorial/refresh \
-            | jq -e '.status == "refreshed" and ([.data.featured_stories[], .data.trending_insights[]] | length > 0 and all(.source_url and .source_outlet))'
-          fi
-
-      - name: Publish the latest two classified drivers' measured replay
-        shell: bash
-        run: |
-          set -euo pipefail
-          TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
-          echo "::add-mask::$TOKEN"
-          curl -fsS --max-time 150 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/ghost-battle/refresh-latest \
-            | jq -e '(.status == "published" and (.driver_codes | length == 2)) or .status == "awaiting_classification"'
+        with:
+          persist-credentials: false
+      - name: Publish schedule, classification, timing and verified default replay
+        run: python -u .github/scripts/publication.py publish
 
       - name: Recheck queued telemetry channels
-        if: github.event_name != 'workflow_dispatch' && github.event.schedule != '31 3 * * *'
-        shell: bash
-        run: |
-          set -euo pipefail
-          TOKEN=$(curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value)
-          curl -fsS --max-time 155 -X POST -H "Authorization: Bearer $TOKEN" https://frontwing-backend.onrender.com/api/sessions/maintenance/warm-laps | jq -e 'select((.checked | type)=="array")'
+        if: "!cancelled() && github.event_name != 'workflow_dispatch' && github.event.schedule != '31 3 * * *'"
+        run: python -u .github/scripts/publication.py warm
+
+      - name: Refresh due editorial stories
+        if: "!cancelled()"
+        run: python -u .github/scripts/publication.py editorial
 
   reconcile:
     name: Reconcile recent race (offset ${{ matrix.offset }})
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '31 3 * * *'
+    needs: refresh-hero
+    if: "!cancelled() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '31 3 * * *')"
     runs-on: ubuntu-latest
-    permissions:
-      id-token: write
+    timeout-minutes: 30
+    concurrency:
+      group: reconcile-recent-races
+      cancel-in-progress: false
     strategy:
       fail-fast: false
       max-parallel: 1
       matrix:
         offset: [2, 1, 0]
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Reconcile classification, timing and late telemetry
-        shell: bash
-        run: |
-          set -euo pipefail
-          api=https://frontwing-backend.onrender.com/api/sessions
-          token() {
-            curl -fsS --max-time 15 -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=frontwing-maintenance" | jq -er .value
-          }
-          post() {
-            curl -fsS --retry 1 --retry-all-errors --max-time 155 -X POST -H "Authorization: Bearer $(token)" "$api/$1"
-          }
-          session=$(post "reconcile/${{ matrix.offset }}" | jq -er '.session_id | @uri')
-          post "$session/evidence/refresh" | jq -e '.status == "checked"'
-          curl -fsS --max-time 60 "$api/$session/evidence" | jq -e '[.laps[] | select(.duration > 0) | .driver] | unique | length >= 2'
-          post "maintenance/warm-laps" | jq -e 'select((.checked | type)=="array")'
-          if [[ "${{ matrix.offset }}" == "0" ]]; then
-            health=$(post "maintenance/publication-health")
-            echo "$health" | jq .
-            echo "$health" | jq -e '.status == "complete"'
-          fi
-      - name: Verify the opening race recording after timing corrections
-        shell: bash
-        run: |
-          set -euo pipefail
-          api=https://frontwing-backend.onrender.com/api/sessions
-          session=$(curl -fsS --max-time 45 "$api/latest/briefing" | jq -er '.id | @uri')
-          for step in replay replay/0; do
-            for attempt in {1..12}; do
-              curl -fsS --compressed --max-time 75 --retry 1 "$api/$session/$step" -o "$RUNNER_TEMP/recording.json"
-              if ! jq -e '.pending' "$RUNNER_TEMP/recording.json" >/dev/null; then break; fi
-              sleep 5
-            done
-            jq -e '(.duration_s > 0 and (.centerline | length) > 30) or ([.drivers[]? | select((.xy|length) > 1)]|length) >= 2' "$RUNNER_TEMP/recording.json"
-          done
-        if: matrix.offset == 0
-      - name: Flag incomplete publication
-        if: failure()
-        run: echo "::error::A recent completed race still lacks confirmed classification or timing. Inspect the reconciliation step for the affected round."
+        run: python -u .github/scripts/publication.py ${{ matrix.offset }}
 
   archive:
-    name: Fill missing historical race results
+    name: Reconcile historical race results and lap times
     needs: [refresh-hero, reconcile]
-    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '31 3 * * *'
+    if: "!cancelled() && (github.event_name == 'workflow_dispatch' || github.event.schedule == '31 3 * * *')"
     runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
+    timeout-minutes: 90
+    # A long historical backfill must never block the current race publisher.
+    concurrency:
+      group: reconcile-historical-races
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
-      - name: Check three seasons and retrieve up to two missing classifications
-        run: python .github/scripts/reconcile_archive.py --refresh
+        with:
+          persist-credentials: false
+      - name: Reconcile all completed races against the published calendar
+        run: python -u .github/scripts/reconcile_archive.py --refresh

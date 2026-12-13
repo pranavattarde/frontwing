@@ -584,6 +584,7 @@ export default function History() {
           </Link>
         </nav>
       </header>
+      {record.value && record.error && <LoadStatus record={record} />}
       {record.value ? (
         <Comparison data={record.value} {...{ query, setQuery, teams }} />
       ) : (

@@ -13,6 +13,24 @@ import {
   fetchGhostBattleData,
 } from "@/lib/api";
 import "@/components/ghost-battle/battle-desk.css";
+import { usePublication } from "@/lib/publication";
+
+async function readSeasons(_key, signal) {
+  const data = await fetchGhostBattleYears(signal);
+  if (!data?.years?.length) throw new Error("Season calendar unavailable");
+  return data.years;
+}
+async function readCalendar(key, signal) {
+  const data = await fetchGhostBattleGPs(key.split(":")[0], signal);
+  if (!data?.gps?.length) throw new Error("Grand Prix calendar unavailable");
+  return data.gps;
+}
+async function readRoster(key, signal) {
+  const data = await fetchGhostBattleRoster(key.split(":")[0], signal);
+  if (!data?.drivers?.length || !data?.teams?.length)
+    throw new Error("Race entries unavailable");
+  return data;
+}
 
 export function GhostBattle3D() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -25,15 +43,18 @@ export function GhostBattle3D() {
   const querySession = requestedSession === "latest" ? null : requestedSession;
   const queryDrivers = searchParams.get("drivers");
 
-  const [years, setYears] = useState([]);
-  const [isLoadingYears, setIsLoadingYears] = useState(true);
-  const [calendar, setCalendar] = useState(null);
-  const [isLoadingGPs, setIsLoadingGPs] = useState(false);
-  const [refreshTick, setRefreshTick] = useState(0);
+  const [authRevision, setAuthRevision] = useState(0);
+  const seasons = usePublication("seasons:" + authRevision, readSeasons);
+  const years = seasons.value || [];
+  const isLoadingYears = seasons.loading;
   const requestedYear =
     Number(querySession?.split("_")[0]) || Number(queryYear);
   const selectedYear = years.includes(requestedYear) ? requestedYear : years[0];
-  const gps = calendar && calendar.year === selectedYear ? calendar.gps : [];
+  const calendar = usePublication(
+    selectedYear ? selectedYear + ":" + authRevision : null, readCalendar,
+  );
+  const gps = calendar.value || [];
+  const isLoadingGPs = selectedYear && calendar.loading;
   const gp = querySession
     ? gps.find(
         (r) =>
@@ -45,9 +66,12 @@ export function GhostBattle3D() {
   const selectedGpName = gp?.name || "";
 
   // Step 3: Roster (Teams and Drivers)
-  const [roster, setRoster] = useState(null);
+  const entries = usePublication(
+    selectedSessionId ? selectedSessionId + ":" + authRevision : null, readRoster,
+  );
+  const roster = entries.value;
   const [selectedDriverCodes, setSelectedDriverCodes] = useState([]);
-  const [isLoadingRoster, setIsLoadingRoster] = useState(false);
+  const isLoadingRoster = selectedSessionId && entries.loading;
 
   // Step 4: 3D Ghost Battle Simulation Data
   const [battleData, setBattleData] = useState(null);
@@ -55,7 +79,10 @@ export function GhostBattle3D() {
   const [battleError, setBattleError] = useState("");
   const requestGeneration = useRef(0);
   const selectionContext = useRef(null);
-  const [authRevision, setAuthRevision] = useState(0);
+
+  const archiveError = (seasons.error && "The season calendar could not be refreshed.") ||
+    (calendar.error && "The race calendar could not be refreshed.") ||
+    (entries.error && "The race entry list could not be refreshed.");
 
   const [editing, setEditing] = useState(false);
 
@@ -74,102 +101,28 @@ export function GhostBattle3D() {
   }, []);
 
   useEffect(() => {
-    const refresh = () => {
-      if (!document.hidden) setRefreshTick((n) => n + 1);
-    };
-    const timer = setInterval(refresh, 5 * 60_000);
-    document.addEventListener("visibilitychange", refresh);
-    return () => {
-      clearInterval(timer);
-      document.removeEventListener("visibilitychange", refresh);
-    };
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    fetchGhostBattleYears(controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted) setYears(data.years);
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setBattleError("The season calendar could not be refreshed.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoadingYears(false);
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [authRevision, refreshTick]);
-
-  useEffect(() => {
-    if (!selectedYear) return;
-    const controller = new AbortController();
-    setIsLoadingGPs(true);
-    fetchGhostBattleGPs(selectedYear, controller.signal)
-      .then((data) => {
-        if (!controller.signal.aborted)
-          setCalendar({ year: selectedYear, gps: data.gps });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setBattleError("The race calendar could not be refreshed.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoadingGPs(false);
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [selectedYear, refreshTick, authRevision]);
-
-  useEffect(() => {
-    setRoster(null);
     setBattleData(null);
     setEditing(false);
     setSelectedDriverCodes([]);
     setBattleError("");
     requestGeneration.current++;
+    selectionContext.current = null;
     setIsLoadingBattle(false);
   }, [selectedSessionId, authRevision]);
 
   useEffect(() => {
-    if (!selectedSessionId) return;
-    const controller = new AbortController();
-    setIsLoadingRoster(true);
-    fetchGhostBattleRoster(selectedSessionId, controller.signal)
-      .then((data) => {
-        if (controller.signal.aborted) return;
-        setRoster(data);
-        const eligible = new Set(data.drivers.map((d) => d.code));
-        const context = [selectedSessionId, queryDrivers, authRevision].join(
-          ":",
-        );
-        const restore = selectionContext.current !== context;
-        selectionContext.current = context;
-        setSelectedDriverCodes((previous) => {
-          const fromLink = queryDrivers
-            ?.split(",")
-            .map((code) => code.trim().toUpperCase());
-          const defaults = data.drivers.slice(0, 2).map((d) => d.code);
-          const selected = restore ? fromLink || defaults : previous;
-          return [
-            ...new Set(selected.filter((code) => eligible.has(code))),
-          ].slice(0, 22);
-        });
-      })
-      .catch(() => {
-        if (!controller.signal.aborted)
-          setBattleError("The race entry list could not be refreshed.");
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setIsLoadingRoster(false);
-      });
-    return () => {
-      controller.abort();
-    };
-  }, [selectedSessionId, queryDrivers, refreshTick, authRevision]);
+    if (!roster) return;
+    const eligible = new Set(roster.drivers.map((d) => d.code));
+    const context = [selectedSessionId, queryDrivers, authRevision].join(":");
+    const restore = selectionContext.current !== context;
+    selectionContext.current = context;
+    setSelectedDriverCodes((previous) => {
+      const fromLink = queryDrivers?.split(",").map((code) => code.trim().toUpperCase());
+      const defaults = roster.drivers.slice(0, 2).map((d) => d.code);
+      const selected = restore ? fromLink || defaults : previous;
+      return [...new Set(selected.filter((code) => eligible.has(code)))].slice(0, 22);
+    });
+  }, [selectedSessionId, queryDrivers, roster, authRevision]);
 
   // Handle Driver Toggle
   const handleToggleDriver = (code) => {
@@ -409,15 +362,17 @@ export function GhostBattle3D() {
             </button>
           </div>
         </div>
-        {battleError && (
+        {(battleError || archiveError) && (
           <p className="battle-status" role="alert">
-            {battleError}{" "}
+            {battleError || archiveError}{" "}
             <button
               type="button"
               className="battle-text-button"
               onClick={() => {
                 setBattleError("");
-                setRefreshTick((t) => t + 1);
+                seasons.retry();
+                calendar.retry();
+                entries.retry();
               }}
             >
               Refresh archive

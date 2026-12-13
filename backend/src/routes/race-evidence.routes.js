@@ -51,4 +51,14 @@ router.post('/reconcile/:offset', requireMaintenance, (req,res,next) => /^[012]$
 router.post('/:id/evidence/refresh', requireMaintenance, forward(p => '/race-evidence/' + encodeURIComponent(p.id) + '/refresh'));
 router.post('/maintenance/warm-laps', requireMaintenance, forward(() => '/maintenance/warm-laps'));
 router.post('/maintenance/publication-health', requireMaintenance, forward(() => '/maintenance/publication-health'));
+function archiveParams(req, res, next) {
+  const { year, round } = req.params;
+  if (!/^20\d{2}$/.test(year) || +year < 2018 || +year > new Date().getUTCFullYear() ||
+    !/^([1-9]|[1-3]\d|40)$/.test(round)) return res.sendStatus(400);
+  return next();
+}
+router.post('/maintenance/archive/:year/:round', requireMaintenance, archiveParams,
+  forward(p => '/maintenance/archive/' + p.year + '/' + p.round));
+router.post('/maintenance/archive-batch/:year/:round', requireMaintenance, archiveParams,
+  forward(p => '/maintenance/archive-batch/' + p.year + '/' + p.round));
 module.exports = router;

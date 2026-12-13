@@ -11,6 +11,16 @@ import {
   fetchEditorialCurrent,
 } from "@/lib/api";
 import { generateId } from "@/lib/utils";
+import { staleFeed, usePublication } from "@/lib/publication";
+
+async function readWeekend(_key, signal) {
+  const data = await fetchHeroCurrent(signal);
+  return data?.event_name ? data : null;
+}
+async function readNews(_key, signal) {
+  const data = await fetchEditorialCurrent(signal);
+  return data?.featured_stories?.length || data?.trending_insights?.length ? data : null;
+}
 
 const QUESTIONS = [
   [
@@ -178,10 +188,9 @@ export function BriefingRoom() {
       window.dispatchEvent(new CustomEvent("frontwing-focus-input"));
     }
   }, [location.hash, location.search, location.key]);
-  const [race, setRace] = useState(null);
-  const [editorial, setEditorial] = useState(null);
-  const [raceLoading, setRaceLoading] = useState(true);
-  const [newsLoading, setNewsLoading] = useState(true);
+  const weekend = usePublication("weekend", readWeekend);
+  const stories = usePublication("news", readNews);
+  const editorial = stories.value;
   const [dialog, setDialog] = useState(null);
   const closeDialog = useCallback(() => setDialog(null), []);
   const [prefill, setPrefill] = useState(
@@ -210,28 +219,8 @@ export function BriefingRoom() {
       setLatest(null);
     }
   }, []);
-  const refreshing = useRef(false);
-  const loadFeeds = useCallback(async (background = false) => {
-    if (refreshing.current) return;
-    refreshing.current = true;
-    if (background !== true) { setRaceLoading(true); setNewsLoading(true); }
-    try { await Promise.all([
-      fetchHeroCurrent().then((currentRace) => {
-        if (currentRace?.event_name) setRace(currentRace);
-        setRaceLoading(false);
-      }),
-      fetchEditorialCurrent().then((news) => {
-        if (news) setEditorial(news);
-        setNewsLoading(false);
-      }),
-    ]); } finally { refreshing.current = false; }
-  }, []);
   useEffect(() => {
     loadHistory();
-    loadFeeds();
-    const refreshVisible = () => { if (!document.hidden) loadFeeds(true); };
-    const refreshTimer = setInterval(refreshVisible, 5 * 60_000);
-    document.addEventListener("visibilitychange", refreshVisible);
     const prefillQuery = (event) => {
       if (event.detail?.query) setPrefill(event.detail.query);
     };
@@ -242,14 +231,12 @@ export function BriefingRoom() {
     const clock = setInterval(() => setNow(Date.now()), 60_000);
     return () => {
       clearInterval(clock);
-      clearInterval(refreshTimer);
-      document.removeEventListener("visibilitychange", refreshVisible);
       window.removeEventListener("frontwing-auth-changed", loadHistory);
       window.removeEventListener("frontwing-auth-unauthorized", loadHistory);
       window.removeEventListener("frontwing-history-updated", loadHistory);
       window.removeEventListener("frontwing-prefill-query", prefillQuery);
     };
-  }, [loadHistory, loadFeeds]);
+  }, [loadHistory]);
   const submit = (question) => {
     if (!question.trim()) return;
     if (!localStorage.getItem("frontwing_token")) {
@@ -275,6 +262,9 @@ export function BriefingRoom() {
   };
   const openArchive = () =>
     window.dispatchEvent(new CustomEvent("frontwing-toggle-sidebar"));
+  const race = weekend.value && (weekend.error || staleFeed(weekend.value, now))
+    ? { ...weekend.value, freshness: "stale" }
+    : weekend.value;
   const news = [
     ...(editorial?.featured_stories || []),
     ...(editorial?.trending_insights || []),
@@ -282,8 +272,8 @@ export function BriefingRoom() {
 
   return (
     <main className="race-home">
-      <RaceContext race={race} loading={raceLoading} now={now}
-        onSchedule={() => setDialog("schedule")} onRetry={loadFeeds}/>
+      <RaceContext race={race} loading={!weekend.error} now={now}
+        onSchedule={() => setDialog("schedule")} onRetry={weekend.retry}/>
       <FeaturedRace />
       <section className="home-investigate" id="race-engineer" aria-labelledby="engineer-title">
         <header>
@@ -363,7 +353,14 @@ export function BriefingRoom() {
             </p>
           </div>
           <Countdown race={race}/>
-          {race?.freshness === "stale" && <p role="status">Last verified {race.last_updated ? new Date(race.last_updated).toLocaleString() : "at an earlier refresh"}</p>}
+          {race?.freshness === "stale" && (
+            <p role="status">
+              Last verified {race.last_updated ? new Date(race.last_updated).toLocaleString() : "at an earlier refresh"}{" "}
+              <button className="desk-link" disabled={weekend.loading} onClick={weekend.retry}>
+                {weekend.loading ? "Refreshing…" : "Refresh schedule"}
+              </button>
+            </p>
+          )}
           {race?.sessions?.length ? (
             <>
               <div className="home-schedule-legend">
@@ -389,7 +386,15 @@ export function BriefingRoom() {
       {dialog === "news" && (
         <Dialog title="From the paddock" kind="news" onClose={closeDialog}>
           <p className="home-news-intro">
-            Race reporting and debriefs from the original sources.
+            {(stories.error && editorial) || staleFeed(editorial, now)
+              ? "Showing the last saved news."
+              : "Race reporting and debriefs from the original sources."}{" "}
+            {editorial?.last_updated && (
+              <time dateTime={editorial.last_updated}>Updated {new Date(editorial.last_updated).toLocaleString()}</time>
+            )}{" "}
+            <button className="desk-link" disabled={stories.loading} onClick={stories.retry}>
+              {stories.loading ? "Refreshing…" : "Refresh news"}
+            </button>
           </p>
           {news.length ? (
             <div className="home-news-list">
@@ -422,7 +427,7 @@ export function BriefingRoom() {
             </div>
           ) : (
             <p role="status">
-              {newsLoading
+              {!stories.error
                 ? "Opening the feed…"
                 : "The editorial feed is temporarily unavailable."}
             </p>

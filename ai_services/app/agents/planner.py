@@ -623,7 +623,7 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
     user_content = f"User question: {question}\nClassified Intent: {intent_norm}\n\nSession ID: {session_id}\nDriver ID: {driver_id}"
     
     try:
-        if comparison or (intent_norm == "historical_fact" and entities.get("session_id")):
+        if comparison or intent_norm in ("historical_fact", "unsupported_metric", "telemetry", "pit_stop_timing"):
             normalized, valid = None, False
             llm_provider = "rule_based"
         else:
@@ -1398,7 +1398,7 @@ def execute_node(state: AgentState) -> Dict[str, Any]:
     # (b) knowledge_tool returned missing_data, error, or 0 results (or web_search_tool was planned), AND
     # (c) web_search_tool is not already in evidence.
     is_f1_data_query = (
-        intent_norm in ("comparison", "telemetry", "telemetry_comparison", "scoring", "simulation", "strategy", "race_result", "podium", "top_n", "fastest_lap", "points", "driver_position", "team_result")
+        intent_norm in ("historical_fact", "unsupported_metric", "pit_stop_timing", "comparison", "telemetry", "telemetry_comparison", "scoring", "simulation", "strategy", "race_result", "podium", "top_n", "fastest_lap", "points", "driver_position", "team_result")
         or req_metric in ("telemetry", "telemetry_comparison", "scoring", "simulation", "strategy", "winner", "podium", "fastest_lap", "points", "driver_at_position", "finishing_position", "team_result")
     )
     knowledge_res = evidence.get("knowledge_tool")
@@ -1700,7 +1700,7 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
 
     # Invoke modular Explain Engineer to generate audience explanations from the same evidence
     explain_eng = engineer_registry.get_engineer("Explain Engineer")
-    explanations = {} if intent_name in ("comparison", "telemetry_comparison") else explain_eng.execute(state, {})
+    explanations = {} if intent_name in ("comparison", "telemetry_comparison", "historical_fact", "unsupported_metric", "telemetry") else explain_eng.execute(state, {})
     
     # =====================================================================
     # 2. Empty Evidence or Missing Data Handling — Human Readable
@@ -1832,9 +1832,9 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
 
     def _has_usable_evidence(val: Any) -> bool:
         if not isinstance(val, dict):
-            return True
-        if val.get("status") in ("missing_data", "DATA_UNAVAILABLE", "entity_not_found"):
-            return any(k in val for k in ["root_causes", "incidents", "cause", "classification", "winner", "drivers", "constructors", "historical_results", "lap_time_s", "telemetry"])
+            return bool(val) and val not in ("entity_not_found", "missing_data", "DATA_UNAVAILABLE")
+        if val.get("status") in ("missing_data", "DATA_UNAVAILABLE", "entity_not_found", "error"):
+            return any(val.get(k) for k in ["root_causes", "incidents", "cause", "classification", "drivers", "constructors", "historical_results", "lap_time_s", "telemetry"])
         return True
 
     has_any_evidence = any(_has_usable_evidence(v) for v in evidence.values())
@@ -2054,6 +2054,13 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                     exec_summary = f"Insufficient data for root cause analysis for {drv_disp} at the {season_val} {gp_name}."
 
             # 2. Points Query (e.g. "How many points did the race winner score?")
+            elif requested_metric == "classification":
+                listed = [f"P{r['position']} {r['driver']}" for r in classification if r.get("position") and r.get("driver")]
+                if listed:
+                    exec_summary = f"{season_val} {gp_name} classification. " + ", ".join(listed) + "."
+                else:
+                    exec_summary = "No published classification is available for this session."
+                    confidence = 0
             elif requested_metric == "points" or intent_name == "points":
                 pos_entry = None
                 if requested_pos is not None:
@@ -2068,13 +2075,21 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                         if t_lower in d_name.lower() or d_name.lower() in t_lower:
                             pos_entry = entry
                             break
-                elif winner_name:
+                elif target_team:
+                    entries = [row for row in classification if target_team.casefold() in (row.get("team") or "").casefold()]
+                    if entries and all(entry.get("points") is not None for entry in entries):
+                        points = sum(entry["points"] for entry in entries)
+                        unit = "point" if points == 1 else "points"
+                        exec_summary = f"{target_team} scored {points:g} race {unit} in the {season_val} {gp_name}."
+                elif winner_name and re.search(r"\b(?:winner|first|p1)\b", q_lower):
                     for entry in classification:
                         if entry.get("position") == 1:
                             pos_entry = entry
                             break
 
-                if pos_entry:
+                if exec_summary:
+                    pass
+                elif pos_entry:
                     drv = pos_entry.get("driver")
                     pts = pos_entry.get("points")
                     pos = pos_entry.get("position")
@@ -2097,7 +2112,8 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                         break
                 if driver_entry:
                     pos = driver_entry.get("position")
-                    exec_summary = f"{driver_entry.get('driver')} finished P{pos} in the {season_val} {gp_name}."
+                    result = f"was classified P{pos}" if pos else (driver_entry.get("status") or "has no recorded position")
+                    exec_summary = f"{driver_entry.get('driver')} {result} in the {season_val} {gp_name}."
                 else:
                     exec_summary = f"No verified finishing-position data is available for {target_driver} for the requested session."
 
@@ -2152,7 +2168,12 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                 elif season_val:
                     loc_prefix = f"In {season_val}, "
 
-                if status == "success":
+                if status == "success" and re.search(r"\b(?:speeds?|throttle|brakes?|braking|gears?|rpm)\b", q_lower):
+                    from app.services.channel_summary import channel_summary
+                    exec_summary, complete = channel_summary(q_lower, telem_data, loc_prefix)
+                    if not complete:
+                        confidence = min(confidence, 35)
+                elif status == "success":
                     drv_a = telem_data.get("driver", "Driver A")
                     lap_a = telem_data.get("lap_number")
                     lap_time_a = telem_data.get("lap_time_s")
@@ -2188,7 +2209,12 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                             
                             exec_summary = f"{loc_prefix}{drv_a}'s lap {lap_a} time was {lap_time_a}s compared to {drv_b}'s lap {lap_b} time of {lap_time_b}s (delta: {delta_str}). {sector_summary}."
                     elif lap_time_a:
-                        exec_summary = f"{loc_prefix}{drv_a}'s lap {lap_a} time was {lap_time_a}s (S1: {s1_a}s, S2: {s2_a}s, S3: {s3_a}s)."
+                        sectors = [f"S{n} {v:.3f}s" for n,v in enumerate((s1_a, s2_a, s3_a),1) if v is not None]
+                        exec_summary = f"{loc_prefix}{drv_a}'s lap {lap_a} time was {lap_time_a}s."
+                        if sectors:
+                            exec_summary += " " + ", ".join(sectors) + "."
+                        if len(sectors) < 3:
+                            exec_summary += " Some sector times are unavailable."
                     else:
                         exec_summary = f"{loc_prefix}no verified telemetry data is available for this comparison." if loc_prefix else "No verified telemetry data is available for this comparison."
                 else:
@@ -2450,6 +2476,10 @@ def run_ai_race_engineer(
         history = history or q_dict.get("history")
         context = context or q_dict.get("context")
         tags = tags or q_dict.get("tags")
+
+    from app.services.championship import championship_request, answer_championship
+    if championship_request(question):
+        return answer_championship(question)
         
     context = dict(context or {})
     if session_id:

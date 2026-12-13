@@ -147,3 +147,48 @@ def test_warm_batch_preserves_progress_when_supplier_throttles(monkeypatch):
         "deferred": [queued[1]],
     }
     assert attempted == ["AAA", "BBB"]
+
+
+def test_warm_defers_missing_telemetry_but_checks_next_driver(monkeypatch):
+    from app.services import race_evidence
+    from app.services.replay_archive import ReplayUnavailable
+
+    queued = [{"session_id": "race", "driver": d, "lap": 3} for d in ["AAA", "BBB", "CCC"]]
+    leases = []
+
+    def query(sql, params, fetch=False):
+        if fetch:
+            return queued
+        leases.append(params)
+
+    def read(session, driver, lap, retry):
+        if driver == "AAA":
+            raise ReplayUnavailable("no channels for this lap")
+        if driver == "BBB":
+            return {"pending": True}
+        return {"car": [[1]], "xy": [[1]]}
+
+    monkeypatch.setattr(race_evidence, "query", query)
+    monkeypatch.setattr(race_evidence, "trace", read)
+    assert race_evidence.warm(limit=3) == {
+        "checked": [["CCC", 3, True, True]],
+        "deferred": queued[:2],
+    }
+    assert leases == [("race", "AAA", 3)]
+
+
+def test_warm_never_swallows_invalid_provider_requests(monkeypatch):
+    import pytest
+    from requests import Response, HTTPError
+    from app.services import race_evidence
+
+    def read(*args, **kwargs):
+        invalid = Response()
+        invalid.status_code = 400
+        raise HTTPError(response=invalid)
+
+    queued = [{"session_id": "race", "driver": "AAA", "lap": 3}]
+    monkeypatch.setattr(race_evidence, "query", lambda *args, **kwargs: queued)
+    monkeypatch.setattr(race_evidence, "trace", read)
+    with pytest.raises(HTTPError):
+        race_evidence.warm(limit=1)

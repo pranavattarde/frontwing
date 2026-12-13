@@ -222,135 +222,18 @@ class FastF1Collector(BaseCollector):
         except DataNotLoadedError:
             return False
 
-    def save_classification(self, session):
+    def save_classification(self, session, race_id=None):
         """Persist the event and classified entrants independently of timing availability."""
-        year = int(session.event.get("Season") or session.date.year)
-        round_num = int(session.event.get('RoundNumber', getattr(session.event, 'round', 1))) if hasattr(session.event, 'get') else int(getattr(session.event, 'round', 1))
-        
-        session_type_map = {
-            "R": "Race", "Q": "Qualifying", "SQ": "Sprint Qualifying",
-            "S": "Sprint", "FP1": "FP1", "FP2": "FP2", "FP3": "FP3"
-        }
-        type_str = session_type_map.get(session.name, session.name)
+        from .weekend import resolve_weekend, store_session, store_results
+        with transaction():
+            session_id = store_session(session, race_id or resolve_weekend(session))
+            return session_id, store_results(session, session_id)
 
-        circuit_id = session.event['Location'].lower().replace(' ', '_')
-        event_name = str(session.event['EventName'])
-        existing_race = execute_query(
-            "SELECT id FROM races WHERE year = %s AND (circuit_id ILIKE %s OR name ILIKE %s)",
-            (year, f"%{circuit_id}%", f"%{event_name}%"),
-            fetch=True
-        )
-        if existing_race and isinstance(existing_race, list) and len(existing_race) > 0:
-            race_id = existing_race[0]["id"]
-        else:
-            event_clean = event_name.lower().replace(" ", "_").replace("grand_prix", "").replace("gp", "").strip("_")
-            race_id = f"{year}_{event_clean}_gp"
-        exists_circ = execute_query("SELECT id FROM circuits WHERE id = %s", (circuit_id,), fetch=True)
-        if not exists_circ:
-            name_match = execute_query("SELECT id FROM circuits WHERE name ILIKE %s OR location ILIKE %s", (f"%{session.event['Location']}%", f"%{session.event['Location']}%"), fetch=True)
-            if name_match:
-                circuit_id = name_match[0]["id"]
-            else:
-                execute_query(
-                    "INSERT INTO circuits (id, name, location, country) VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                    (circuit_id, session.event['EventName'], session.event['Location'], "Unknown")
-                )
-
-        # Confirm race is registered in DB
-        execute_query(
-            """
-            INSERT INTO races (id, year, round, name, circuit_id, date)
-            VALUES (%s, %s, %s, %s, %s, %s)
-            ON CONFLICT (id) DO UPDATE SET name = EXCLUDED.name, date = EXCLUDED.date
-            """,
-            (race_id, year, round_num, event_name, circuit_id, session.date.strftime('%Y-%m-%d'))
-        )
-
-        existing_sess = execute_query(
-            "SELECT id FROM sessions WHERE race_id = %s AND type = %s",
-            (race_id, type_str),
-            fetch=True
-        )
-        if existing_sess and isinstance(existing_sess, list) and len(existing_sess) > 0:
-            session_id = existing_sess[0]["id"]
-        else:
-            session_id = f"{race_id}_{type_str.lower().replace(' ', '_')}"
-
-        # Confirm session is registered in DB (1. sessions table)
-        execute_query(
-            """
-            INSERT INTO sessions (id, race_id, type, date, status)
-            VALUES (%s, %s, %s, %s, %s)
-            ON CONFLICT (id) DO UPDATE SET status = 'completed'
-            """,
-            (session_id, race_id, type_str, session.date.strftime('%Y-%m-%d'), "completed")
-        )
-
-        # 2. Process drivers & constructors & race_results (2. drivers & 6. race_results tables)
-        race_driver_ids = {}
-        if hasattr(session, 'results') and session.results is not None and len(session.results) > 0:
-            for _, r_row in session.results.iterrows():
-                try:
-                    code = str(r_row.get('Abbreviation', r_row.get('AbbreviatedName', r_row.get('DriverNumber', ''))))
-                    drv_id = str(r_row.get('DriverId', '')).lower()
-                    if not drv_id or drv_id == 'nan':
-                        drv_id = str(r_row.get('LastName', code)).lower()
-                    race_driver_ids[code] = drv_id
-                    
-                    team_name = str(r_row.get('TeamName', 'Unknown Team'))
-                    constructor_id = team_name.lower().replace(' ', '_')
-                    
-                    execute_query(
-                        "INSERT INTO constructors (id, name) VALUES (%s, %s) ON CONFLICT (id) DO NOTHING",
-                        (constructor_id, team_name)
-                    )
-                    
-                    first_name = str(r_row.get('FirstName', 'Driver'))
-                    last_name = str(r_row.get('LastName', code))
-                    drv_num = int(r_row['DriverNumber']) if not pandas_is_null(r_row['DriverNumber']) else None
-                    country = str(r_row.get('CountryCode', ''))
-                    
-                    execute_query(
-                        """
-                        INSERT INTO drivers (id, constructor_id, first_name, last_name, code, driver_number, nationality, profile_date)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (id) DO UPDATE SET
-                            constructor_id = EXCLUDED.constructor_id,
-                            first_name = EXCLUDED.first_name, last_name = EXCLUDED.last_name,
-                            code = EXCLUDED.code,
-                            driver_number = EXCLUDED.driver_number, profile_date = EXCLUDED.profile_date
-                        WHERE drivers.profile_date IS NULL OR drivers.profile_date <= EXCLUDED.profile_date
-                        """,
-                        (drv_id, constructor_id, first_name, last_name, code, drv_num, country, session.date.strftime('%Y-%m-%d'))
-                    )
-
-                    grid_pos = int(r_row['GridPosition']) if not pandas_is_null(r_row['GridPosition']) else None
-                    pos = int(r_row['Position']) if not pandas_is_null(r_row['Position']) else None
-                    pts = float(r_row['Points']) if not pandas_is_null(r_row['Points']) else 0.0
-                    status_str = str(r_row.get('Status', 'Finished'))
-                    
-                    execute_query(
-                        """
-                        INSERT INTO race_results (session_id, driver_id, constructor_id, grid_position, position, points, status)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (session_id, driver_id) DO UPDATE SET
-                            constructor_id = EXCLUDED.constructor_id, grid_position = EXCLUDED.grid_position,
-                            position = EXCLUDED.position,
-                            points = EXCLUDED.points,
-                            status = EXCLUDED.status
-                        """,
-                        (session_id, drv_id, constructor_id, grid_pos, pos, pts, status_str)
-                    )
-                except psycopg2.Error:
-                    raise
-                except Exception as r_ex:
-                    logger.warning(f"Failed to insert race result row: {r_ex}")
-
-        return session_id, race_driver_ids
-
-    def process_and_save(self, session: fastf1.core.Session, load_telemetry: bool = False, progress_callback=None, required_samples=()) -> str:
-        """Extracts sessions, drivers, laps, stints, weather, race_results, and optionally telemetry_metadata into PostgreSQL."""
-        session_id, race_driver_ids = self.save_classification(session)
+    def process_and_save(self, session: fastf1.core.Session, load_telemetry: bool = False, progress_callback=None,
+                         required_samples=(), race_id=None) -> str:
+        """Store the session timing in batches, optionally persisting individual car traces."""
+        session_id, race_driver_ids = self.save_classification(session, race_id)
+        weather, stints, laps = [], [], []
 
         # 3. Process weather data (5. weather table)
         if hasattr(session, 'weather_data') and session.weather_data is not None and len(session.weather_data) > 0:
@@ -366,22 +249,26 @@ class FastF1Collector(BaseCollector):
                     wind_dir = int(w_row['WindDirection']) if not pandas_is_null(w_row['WindDirection']) else None
                     wind_speed = float(w_row['WindSpeed']) if not pandas_is_null(w_row['WindSpeed']) else None
 
-                    execute_query(
-                        """
-                        INSERT INTO weather (session_id, timestamp, air_temperature, track_temperature, humidity, rainfall, wind_direction, wind_speed)
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                        ON CONFLICT (session_id, timestamp) DO NOTHING
-                        """,
-                        (session_id, w_time.strftime('%Y-%m-%d %H:%M:%S'), air_temp, track_temp, humidity, rainfall, wind_dir, wind_speed)
-                    )
-                except psycopg2.Error:
-                    raise
+                    weather.append((session_id, w_time.strftime('%Y-%m-%d %H:%M:%S'), air_temp,
+                                    track_temp, humidity, rainfall, wind_dir, wind_speed))
                 except Exception as w_ex:
                     logger.warning(f"Failed to insert weather row: {w_ex}")
 
         # 4. Process driver laps, stints & telemetry (3. laps, 4. stints, 7. telemetry_metadata)
         laps_df = session.laps
-        drivers_list = list(laps_df['Driver'].unique())
+        drivers_list = list(laps_df['Driver'].dropna().unique())
+        unmapped = [str(code) for code in drivers_list if code not in race_driver_ids]
+        if unmapped:
+            if session.name == "Race":
+                raise ValueError("Race laps contain unclassified driver identities")
+            found = execute_query("SELECT id,code FROM drivers WHERE code=ANY(%s) ORDER BY id",
+                                  (unmapped,), fetch=True)
+            for driver in found:
+                race_driver_ids.setdefault(driver["code"], driver["id"])
+            missing = [code for code in unmapped if code not in race_driver_ids]
+            write_rows("""INSERT INTO drivers (id,first_name,last_name,code) VALUES %s ON CONFLICT DO NOTHING""",
+                       [(code.lower(), code, "Driver", code) for code in missing])
+            race_driver_ids.update({code: code.lower() for code in missing})
         failed_telemetry_laps = []  # Track laps where telemetry persistence failed
 
         logger.info(f"[{self.name}] Processing laps for drivers: {drivers_list}")
@@ -390,16 +277,7 @@ class FastF1Collector(BaseCollector):
                 drv_pct = 50 + int(45 * (idx_drv + 1) / max(1, len(drivers_list)))
                 progress_callback(drv_pct, f"Extracting telemetry traces for driver {drv_code} ({idx_drv+1}/{len(drivers_list)})...")
 
-            drv_rows = execute_query("SELECT id FROM drivers WHERE code = %s", (drv_code,), fetch=True)
-            drv_id = race_driver_ids.get(drv_code) or (drv_rows[0]['id'] if drv_rows else drv_code.lower())
-            
-            exists_drv = execute_query("SELECT id FROM drivers WHERE id = %s", (drv_id,), fetch=True)
-            if not exists_drv:
-                execute_query(
-                    "INSERT INTO drivers (id, first_name, last_name, code) VALUES (%s, %s, %s, %s) ON CONFLICT (id) DO NOTHING",
-                    (drv_id, drv_code, "Driver", drv_code)
-                )
-
+            drv_id = race_driver_ids[drv_code]
             drv_laps = laps_df[laps_df["Driver"] == drv_code]
             stints_groups = drv_laps.groupby('Stint')
 
@@ -410,42 +288,24 @@ class FastF1Collector(BaseCollector):
                 end_lap = int(stint_df['LapNumber'].max())
                 stint_len = end_lap - start_lap + 1
 
-                execute_query(
-                    """
-                    INSERT INTO stints (session_id, driver_id, stint_number, compound, start_lap, end_lap, stint_length, is_new)
-                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
-                    ON CONFLICT (session_id, driver_id, stint_number) DO UPDATE SET
-                        compound = EXCLUDED.compound, start_lap = EXCLUDED.start_lap, end_lap = EXCLUDED.end_lap,
-                        stint_length = EXCLUDED.stint_length
-                    """,
-                    (session_id, drv_id, stint_num, compound, start_lap, end_lap, stint_len, True)
-                )
+                stints.append((session_id, drv_id, stint_num, compound, start_lap, end_lap, stint_len, True))
 
             lap_rows = {}
             for _, lap_row in drv_laps.iterrows():
                 lap_num = int(lap_row['LapNumber'])
-                lap_time_ms = int(lap_row['LapTime'].total_seconds() * 1000) if not pandas_is_null(lap_row['LapTime']) else None
-                s1_ms = int(lap_row['Sector1Time'].total_seconds() * 1000) if not pandas_is_null(lap_row['Sector1Time']) else None
-                s2_ms = int(lap_row['Sector2Time'].total_seconds() * 1000) if not pandas_is_null(lap_row['Sector2Time']) else None
-                s3_ms = int(lap_row['Sector3Time'].total_seconds() * 1000) if not pandas_is_null(lap_row['Sector3Time']) else None
+                lap_time_ms = round(lap_row['LapTime'].total_seconds() * 1000) if not pandas_is_null(lap_row['LapTime']) else None
+                s1_ms = round(lap_row['Sector1Time'].total_seconds() * 1000) if not pandas_is_null(lap_row['Sector1Time']) else None
+                s2_ms = round(lap_row['Sector2Time'].total_seconds() * 1000) if not pandas_is_null(lap_row['Sector2Time']) else None
+                s3_ms = round(lap_row['Sector3Time'].total_seconds() * 1000) if not pandas_is_null(lap_row['Sector3Time']) else None
                 
                 compound = str(lap_row.get('Compound', 'UNKNOWN')).upper() if not pandas_is_null(lap_row.get('Compound')) else 'UNKNOWN'
                 is_pit_out = not pandas_is_null(lap_row.get('PitOutTime')) or bool(lap_row.get('IsPitOut', False))
                 is_valid = bool(lap_row.get('IsValid', True)) if 'IsValid' in lap_row and not pandas_is_null(lap_row.get('IsValid')) else True
 
+                if pandas_is_null(lap_row.get("Deleted")) is False and lap_row.get("Deleted"):
+                    is_valid = False
                 lap_rows[lap_num] = (session_id, drv_id, lap_num, lap_time_ms, s1_ms, s2_ms, s3_ms, compound, is_pit_out, is_valid)
-            write_rows("""
-                    INSERT INTO laps (session_id, driver_id, lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound, is_pit_out_lap, is_valid)
-                    VALUES %s
-                    ON CONFLICT (session_id, driver_id, lap_number) DO UPDATE SET
-                        lap_time_ms = EXCLUDED.lap_time_ms,
-                        sector_1_ms = EXCLUDED.sector_1_ms,
-                        sector_2_ms = EXCLUDED.sector_2_ms,
-                        sector_3_ms = EXCLUDED.sector_3_ms,
-                        compound = EXCLUDED.compound,
-                        is_pit_out_lap = EXCLUDED.is_pit_out_lap,
-                        is_valid = EXCLUDED.is_valid
-                    """, list(lap_rows.values()))
+            laps.extend(lap_rows.values())
 
             # 2. Persist telemetry profiles into PostgreSQL telemetry_metadata and JSON cache only if load_telemetry is True
             if load_telemetry:
@@ -482,6 +342,24 @@ class FastF1Collector(BaseCollector):
                         )
                         failed_telemetry_laps.append((drv_code, lap_num))
 
+        write_rows("""INSERT INTO weather(session_id,timestamp,air_temperature,track_temperature,humidity,rainfall,
+                      wind_direction,wind_speed) VALUES %s ON CONFLICT(session_id,timestamp) DO NOTHING""", weather)
+        write_rows("""INSERT INTO stints(session_id,driver_id,stint_number,compound,start_lap,end_lap,stint_length,is_new)
+                      VALUES %s ON CONFLICT(session_id,driver_id,stint_number) DO UPDATE SET
+                      compound=excluded.compound,start_lap=excluded.start_lap,end_lap=excluded.end_lap,
+                      stint_length=excluded.stint_length""", stints)
+        write_rows("""INSERT INTO laps(session_id,driver_id,lap_number,lap_time_ms,sector_1_ms,sector_2_ms,
+                      sector_3_ms,compound,is_pit_out_lap,is_valid) VALUES %s
+                      ON CONFLICT(session_id,driver_id,lap_number) DO UPDATE SET
+                      lap_time_ms=coalesce(excluded.lap_time_ms,laps.lap_time_ms),
+                      sector_1_ms=coalesce(excluded.sector_1_ms,laps.sector_1_ms),
+                      sector_2_ms=coalesce(excluded.sector_2_ms,laps.sector_2_ms),
+                      sector_3_ms=coalesce(excluded.sector_3_ms,laps.sector_3_ms),
+                      compound=CASE WHEN excluded.compound='UNKNOWN' THEN laps.compound ELSE excluded.compound END,
+                      is_pit_out_lap=CASE WHEN excluded.sector_1_ms IS NULL
+                        THEN laps.is_pit_out_lap OR excluded.is_pit_out_lap ELSE excluded.is_pit_out_lap END,
+                      is_valid=CASE WHEN excluded.sector_1_ms IS NULL
+                        THEN laps.is_valid AND excluded.is_valid ELSE excluded.is_valid END""", laps)
         if load_telemetry:
             if failed_telemetry_laps:
                 logger.error(

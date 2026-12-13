@@ -22,14 +22,15 @@ class CacheService {
     const revision = await this.revision(payload.session_id);
     if (revision === null) return null;
     const digest = crypto.createHash('sha256').update(JSON.stringify([workspace, owner, revision, payload])).digest('hex');
-    return 'answer:v4:' + digest;
+    return 'answer:v5:' + digest;
   }
 
   static isErrorResponse(response) {
     if (!response || typeof response !== 'object') return true;
-    if (response.error) return true;
+    if (response.error || response.needs_clarification ||
+        ['DATA_UNAVAILABLE','missing_data','needs_clarification','error','backfill_in_progress'].includes(response.status)) return true;
     if (Object.values(response.evidence || {}).some(tool =>
-      ['missing_data', 'DATA_UNAVAILABLE', 'backfilling'].includes(tool?.status))) return true;
+      ['missing_data', 'DATA_UNAVAILABLE', 'backfilling', 'error', 'entity_not_found'].includes(tool?.status))) return true;
     if (Array.isArray(response.errors) && response.errors.length > 0) return true;
     if (typeof response.final_answer === 'string') {
       const fa = response.final_answer.toLowerCase();
@@ -56,6 +57,8 @@ class CacheService {
 
   static async set(key, data) {
     if (!key || !redisClient.isReady || this.isErrorResponse(data)) return;
+    // A season table changes independently of the session selected in the UI.
+    if (data.query_type === 'standings') return;
     try { await redisClient.setEx(key, this.DEFAULT_TTL, JSON.stringify(data)); }
     catch { /* The database remains authoritative. */ }
   }

@@ -1,17 +1,97 @@
 """Publish the latest classified FastF1 race into the shared session archive."""
+import argparse
 import hashlib
 import json
-import sys
+import time
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 import fastf1
 import pandas as pd
+import requests
 from fastf1.exceptions import DataNotLoadedError
 
 from app.core.db import execute_query, transaction
 from app.ingestion.fastf1_collector import FastF1Collector
-from app.services.replay_archive import ReplayArchive
+from app.ingestion.weekend import resolve_weekend
+from app.services.published_results import race_entry_results
+from app.services.replay_archive import ArchiveBusy, ReplayArchive, ReplayUnavailable
+
+
+def ensure_results(session, year, number):
+    """FastF1 can supply a starter roster with no classification when its results feed fails."""
+    try:
+        results = session.results
+    except DataNotLoadedError:
+        results = None
+    source = "FastF1"
+    if not classified(results):
+        published = race_entry_results(year, number, session.date.strftime("%Y-%m-%d"))
+        if not published:
+            raise ValueError("No verified race classification")
+        results = pd.DataFrame([{
+            "Abbreviation": r["Driver"]["code"], "DriverId": r["Driver"]["driverId"],
+            "DriverNumber": r["number"], "FirstName": r["Driver"]["givenName"],
+            "LastName": r["Driver"]["familyName"], "TeamName": r["Constructor"]["name"],
+            "Position": int(r["position"]), "GridPosition": int(r["grid"]),
+            "Points": float(r["points"]), "Status": r.get("status"), "Time": r.get("Time", {}).get("time")
+        } for r in published[1]])
+        if not classified(results):
+            raise ValueError("Incomplete or ambiguous classification")
+        source = "Jolpica F1"
+    return results, source
+
+
+def classified(results):
+    if results is None or results.empty:
+        return False
+    for key in ("Position", "DriverNumber", "Abbreviation", "TeamName", "Points"):
+        if key not in results or results[key].isna().any() or results[key].astype(str).str.strip().eq("").any():
+            return False
+    positions = pd.to_numeric(results.Position, errors="coerce")
+    numbers = pd.to_numeric(results.DriverNumber, errors="coerce")
+    return (positions.eq(1).sum() == 1 and positions.gt(0).all() and positions.is_unique
+            and numbers.gt(0).all() and numbers.is_unique and results.Abbreviation.is_unique)
+
+
+def lap_source(session, timing, weather=None):
+    return SimpleNamespace(date=session.date, name=session.name, event=session.event, results=session.results,
+                           laps=timing, weather_data=weather)
+
+
+def historical_timing(session, year, number):
+    """Use strictly paginated lap crossings when the older FastF1 archive is offline."""
+    url = f"https://api.jolpi.ca/ergast/f1/{year}/{number}/laps.json"
+    codes = dict(zip(session.results.DriverId, session.results.Abbreviation))
+    laps, total = {}, None
+    with requests.Session() as http:
+        while total is None or len(laps) < total:
+            offset = len(laps)
+            if offset:
+                time.sleep(.4)
+            response = http.get(url, params={"limit": 100, "offset": offset}, timeout=(4, 10))
+            response.raise_for_status()
+            page = response.json()["MRData"]
+            if total is None:
+                total = int(page["total"])
+            if total != int(page["total"]) or int(page["offset"]) != offset or not 0 < total <= 2500:
+                raise ValueError("Inconsistent historical timing pagination")
+            race, = page["RaceTable"]["Races"]
+            if (int(race["season"]), int(race["round"]), race["date"]) != (year, number, session.date.strftime("%Y-%m-%d")):
+                raise ValueError("Historical timing is for a different event")
+            for lap in race["Laps"]:
+                for row in lap["Timings"]:
+                    key = (codes[row["driverId"]], int(lap["number"]))
+                    if key in laps:
+                        raise ValueError("Duplicate historical lap")
+                    laps[key] = pd.Timedelta("0:" + row["time"])
+            if len(laps) <= offset or len(laps) > total:
+                raise ValueError("Incomplete historical timing response")
+    timing = pd.DataFrame([(code, n, duration) for (code, n), duration in laps.items()],
+                          columns=["Driver", "LapNumber", "LapTime"])
+    for k in ("Sector1Time", "Sector2Time", "Sector3Time"):
+        timing[k] = pd.NaT
+    return lap_source(session, timing.assign(Compound="UNKNOWN", Stint=float("nan")))
 
 
 def archived_timing(session, directory):
@@ -25,21 +105,20 @@ def archived_timing(session, directory):
     if laps.empty:
         raise ValueError("No published laps for this race")
     numbers = {int(d.DriverNumber): d.Abbreviation for _, d in session.results.iterrows()}
-    timing = pd.DataFrame({"Driver": laps.driver_number.map(numbers), "LapNumber": laps.lap_number,
-                           "IsPitOut": laps.is_pit_out_lap, "Stint": float("nan"), "Compound": "UNKNOWN"})
+    timing = pd.DataFrame({"Driver": pd.to_numeric(laps.driver_number).map(numbers), "LapNumber": laps.lap_number,
+                           "IsPitOut": laps.get("is_pit_out_lap", False), "Stint": float("nan"), "Compound": "UNKNOWN"})
     if timing.Driver.isna().any():
         raise ValueError("Published drivers do not match the FastF1 session")
     for key, col in (("LapTime", "lap_duration"), ("Sector1Time", "duration_sector_1"),
                      ("Sector2Time", "duration_sector_2"), ("Sector3Time", "duration_sector_3")):
-        timing[key] = pd.to_timedelta(laps[col], unit="s")
+        timing[key] = pd.to_timedelta(laps[col], unit="s") if col in laps else pd.NaT
     for stint in stints:
         if stint.get("lap_start") is None or stint.get("lap_end") is None:
             continue
         matches = (laps.driver_number == stint["driver_number"]) & laps.lap_number.between(stint["lap_start"], stint["lap_end"])
         timing.loc[matches, "Stint"] = stint["stint_number"]
         timing.loc[matches, "Compound"] = stint.get("compound") or "UNKNOWN"
-    return SimpleNamespace(date=session.date, name=session.name, event=session.event, results=session.results,
-                           laps=timing, weather_data=None)
+    return lap_source(session, timing)
 
 
 def sync_published_race(directory, offset=0):
@@ -57,33 +136,86 @@ def sync_published_race(directory, offset=0):
 
 
 def sync_round(directory, year, number):
-    session = fastf1.get_session(year, number, "R")
-    session.load(laps=True, telemetry=False, weather=True, messages=False)
-    source = "FastF1"
+    if year < 2018 or year > pd.Timestamp.now(tz="UTC").year or number < 1:
+        raise ValueError("Expected an archive season and championship round")
+    schedule = fastf1.get_event_schedule(year, include_testing=False)
+    calendar = [(r.EventName, int(r.RoundNumber)) for _, r in schedule.iterrows()]
+    race = schedule.get_event_by_round(number).get_race()
+    if race.date.year != year or int(race.event["RoundNumber"]) != number or pd.to_datetime(race.date, utc=True) > pd.Timestamp.now(tz="UTC"):
+        raise ValueError("No completed calendar race matches this year and round")
     try:
-        has_timing = not session.laps.empty and session.laps["LapTime"].notna().any()
+        race.load(laps=True, telemetry=False, weather=True, messages=False)
+    except (DataNotLoadedError, requests.RequestException, ValueError):
+        # Recover only through independent date-checked feeds below.
+        pass
+    results, source = ensure_results(race, year, number)
+    session = SimpleNamespace(date=race.date, name=race.name, event=race.event, results=results)
+    try:
+        native = race.laps
     except DataNotLoadedError:
-        has_timing = False
-    if not has_timing:
-        session = archived_timing(session, directory)
-        source = "FastF1 classification and OpenF1 laps"
-    if session.results.empty or session.laps.empty or not session.laps["LapTime"].notna().any():
+        native = None
+    if native is not None and not native.empty and native["LapTime"].notna().any():
+        try:
+            weather = race.weather_data
+        except DataNotLoadedError:
+            weather = None
+        native = native.copy()
+        numbers = {int(r.DriverNumber): r.Abbreviation for _, r in results.iterrows()}
+        if "DriverNumber" in native:
+            mapped = pd.to_numeric(native.DriverNumber, errors="coerce").map(numbers)
+            if (mapped.notna() & native.Driver.notna() & mapped.ne(native.Driver)).any():
+                raise ValueError("Timing and classification disagree on driver number")
+            native["Driver"] = native.Driver.fillna(mapped)
+        session = lap_source(session, native, weather)
+        if source != "FastF1":
+            source += " classification and FastF1 laps"
+    else:
+        archive = None
+        if year >= 2023:
+            try:
+                archive = archived_timing(session, directory)
+            except (ArchiveBusy, ReplayUnavailable, requests.RequestException):
+                pass
+        if archive is not None:
+            session = archive
+            source += " classification and OpenF1 laps"
+        else:
+            session = historical_timing(session, year, number)
+            source += " classification and Jolpica F1 laps"
+    return persist(session, year, number, source, calendar)
+
+
+def persist(session, year, number, source, calendar):
+    """Atomically publish a validated race from an official schedule and measured lap times."""
+    if session.date.year != year or int(session.event["RoundNumber"]) != number or session.name != "Race":
+        raise ValueError("Session identity does not match the requested race")
+    if not classified(session.results):
+        raise ValueError("Incomplete or ambiguous race results")
+    if session.laps.empty or not session.laps["LapTime"].notna().any():
         raise ValueError("Race timing is not published yet")
+    if not session.laps.Driver.isin(session.results.Abbreviation).all():
+        raise ValueError("Timing contains an entrant missing from the classification")
     # Hash only the evidence used by ingestion. Exclude fetch times and dataframe indexes.
     digest = hashlib.sha256(source.encode())
-    for table, columns in ((session.results, ["DriverNumber", "Abbreviation", "TeamName", "Position", "GridPosition", "Time", "Status", "Points"]),
+    for table, columns in ((session.results, ["DriverNumber", "Abbreviation", "TeamName", "Position", "GridPosition", "Time", "Status", "Points", "LapsCompleted"]),
                            (session.laps, ["Driver", "LapNumber", "LapTime", "Sector1Time", "Sector2Time", "Sector3Time",
                                            "Compound", "Stint", "TyreLife", "PitInTime", "PitOutTime", "IsPitOut", "Deleted"])):
         digest.update(table[[c for c in columns if c in table]].to_json(orient="values").encode())
     checksum = digest.hexdigest()
     with transaction():
-        execute_query("SELECT pg_advisory_xact_lock(hashtext(%s))", (f"published-race:{year}:{number}",))
-        existing = execute_query("SELECT session_id,checksum FROM published_race_sync WHERE season=%s AND round=%s", (year, number), fetch=True)
-        if existing and existing[0]["checksum"] == checksum:
+        race_id = resolve_weekend(session, calendar)
+        existing = execute_query("""SELECT p.session_id,p.checksum,s.race_id,
+                                  EXISTS(SELECT FROM race_results rr WHERE rr.session_id=p.session_id AND rr.position=1)
+                                  AND EXISTS(SELECT FROM laps l WHERE l.session_id=p.session_id AND l.lap_time_ms>0) AS ready
+                                  FROM published_race_sync p JOIN sessions s ON s.id=p.session_id
+                                  WHERE p.season=%s AND p.round=%s""", (year, number), fetch=True)
+        if existing and existing[0]["race_id"] != race_id:
+            raise ValueError("Publication key belongs to a different event")
+        if existing and existing[0]["ready"] and existing[0]["checksum"] == checksum:
             execute_query("UPDATE published_race_sync SET checked_at=now() WHERE season=%s AND round=%s", (year, number))
             record_classification(existing[0]["session_id"], checksum, source, session)
             return {"status": "current", "session_id": existing[0]["session_id"], "source": source}
-        session_id = FastF1Collector().process_and_save(session)
+        session_id = FastF1Collector().process_and_save(session, race_id=race_id)
         execute_query("UPDATE sessions SET data_revision=data_revision+1 WHERE id=%s", (session_id,))
         execute_query("""INSERT INTO published_race_sync (season,round,session_id,checksum,source) VALUES (%s,%s,%s,%s,%s)
             ON CONFLICT (season,round) DO UPDATE SET session_id=excluded.session_id,checksum=excluded.checksum,
@@ -100,7 +232,12 @@ def record_classification(session_id, checksum, source, session):
 
 
 if __name__ == "__main__":
+    cli = argparse.ArgumentParser()
+    cli.add_argument("offset", type=int, nargs="?", default=0)
+    cli.add_argument("--round", nargs=2, type=int, metavar=("YEAR", "ROUND"))
+    args = cli.parse_args()
     # In its own process, refresh FastF1's parsed cache without changing active replay readers.
     with TemporaryDirectory(prefix="frontwing-latest-") as directory:
         fastf1.Cache.enable_cache(directory, use_requests_cache=False)
-        print(json.dumps(sync_published_race(directory, int(sys.argv[1]) if len(sys.argv) > 1 else 0)))
+        result = sync_round(directory, *args.round) if args.round else sync_published_race(directory, args.offset)
+        print(json.dumps(result))

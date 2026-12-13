@@ -1,21 +1,26 @@
-import { useEffect, useState } from "react";
+import { usePublication } from "./publication";
 import { getBackendUrl } from "./api";
 
 const cache = new Map();
 const pending = new Map();
-function read(path) {
+function read(path, dynamic = false) {
   const cached = cache.get(path);
-  if (cached && Date.now() - cached.time < 60_000)
+  if (!dynamic && cached && Date.now() - cached.time < 60_000)
     return Promise.resolve(cached.value);
   if (!pending.has(path)) {
-    const request = fetch(getBackendUrl() + "/sessions/" + path)
+    // Coalesce concurrent subscribers. A component unmount must not cancel
+    // another component's copy of the same request.
+    const request = fetch(getBackendUrl() + "/sessions/" + path, {
+      cache: "no-cache",
+      signal: AbortSignal.timeout(160_000),
+    })
       .then(async (response) => {
-        const body = await response.json();
+        const body = await response.json().catch(() => null);
         if (!response.ok)
           throw new Error(
-            body.error || "The timing archive could not be reached.",
+            body?.error || body?.message || "The timing archive could not be reached.",
           );
-        if (!body.pending) {
+        if (body && !body.pending && !dynamic) {
           if (cache.size >= 32) cache.delete(cache.keys().next().value);
           cache.set(path, { value: body, time: Date.now() });
         }
@@ -27,39 +32,16 @@ function read(path) {
   return pending.get(path);
 }
 
-export function useRaceData(path, refresh = false) {
-  const [state, setState] = useState(null);
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!path) return;
-    let active = true,
-      timer;
-    async function load() {
-      try {
-        const value = await read(path);
-        if (!active) return;
-        if (value.pending) {
-          timer = setTimeout(load, 4000);
-          return;
-        }
-        setState({ path, value });
-        if (refresh) timer = setTimeout(load, 300_000);
-      } catch (e) {
-        if (active) setState({ path, error: e.message });
-      }
-    }
-    load();
-    return () => {
-      active = false;
-      clearTimeout(timer);
-    };
-  }, [path, refresh, attempt]);
+const readLatest = (path) => read(path, true);
+const readSnapshot = (path) => read(path);
+export function useRaceData(path, refresh = path?.endsWith("/evidence")) {
+  const record = usePublication(path, refresh ? readLatest : readSnapshot, refresh);
   return {
-    ...(state?.path === path ? state : {}),
+    ...record,
+    path,
     retry() {
       cache.delete(path);
-      setState(null);
-      setAttempt((n) => n + 1);
+      record.retry();
     },
   };
 }

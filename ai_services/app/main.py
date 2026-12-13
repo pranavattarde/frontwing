@@ -112,17 +112,43 @@ def refresh_hero_endpoint():
 def sync_latest_session(offset: int = 0):
     if offset not in (0, 1, 2):
         raise HTTPException(status_code=422, detail="Choose one of the three recent rounds.")
+    return run_publication(str(offset))
+
+
+@app.post("/maintenance/archive/{year}/{number}")
+def restore_historical_race(year: int, number: int):
+    if not (2018 <= year <= datetime.now(timezone.utc).year and 1 <= number <= 40):
+        raise HTTPException(422, detail="Unknown championship round.")
+    return run_publication("--round", str(year), str(number))
+
+
+@app.post("/maintenance/archive-batch/{year}/{first}")
+def restore_historical_batch(year: int, first: int):
+    if not (2018 <= year <= datetime.now(timezone.utc).year and first in range(1, 41, 6)):
+        raise HTTPException(422, detail="Unknown championship batch.")
+    from app.services.history_archive import restore_batch
+    return evidence_result(restore_batch, year, first)
+
+
+def run_publication(*args):
     import json
     import subprocess
     import sys
     from pathlib import Path
     try:
-        completed = subprocess.run([sys.executable, "-m", "app.ingestion.published_race", str(offset)],
+        completed = subprocess.run([sys.executable, "-m", "app.ingestion.published_race", *args],
                                    cwd=Path(__file__).resolve().parents[1], capture_output=True,
                                    text=True, check=True, timeout=140)
         return json.loads(completed.stdout.splitlines()[-1])
     except Exception as exc:
-        logger.error("Latest race synchronization failed: %s", type(exc).__name__, exc_info=True)
+        # Report only the category of the worker failure, never raw stderr or credentials.
+        reason = type(exc).__name__
+        if isinstance(exc, subprocess.CalledProcessError):
+            import re
+            lines = (exc.stderr or "").strip().splitlines()
+            if lines and re.fullmatch(r"[A-Za-z_.]{2,90}", lines[-1].partition(":")[0]):
+                reason = lines[-1].partition(":")[0]
+        logger.error("Race synchronization failed for %s (%s)", args, reason)
         raise HTTPException(status_code=503, detail="Published timing could not be synchronized") from exc
 
 

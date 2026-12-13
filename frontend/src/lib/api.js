@@ -392,26 +392,32 @@ export function submitStrategyQuery(question, conversationId, context = {}, sign
   return submitTurn("strategy", question, conversationId, context, signal);
 }
 
-export async function fetchHeroCurrent() {
+export async function fetchHeroCurrent(signal) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await sessionFetch(`${backendUrl}/hero/current`, { signal: AbortSignal.timeout(30000) });
+    const response = await sessionFetch(`${backendUrl}/hero/current`, {
+      cache: "no-cache",
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(30000)]) : AbortSignal.timeout(30000),
+    });
     if (!response.ok) return null;
     return await response.json();
   } catch (err) {
-    console.warn("[API Client] Failed to fetch current hero content:", err);
+    if (!signal?.aborted) console.warn("[API Client] Failed to fetch current hero content:", err);
     return null;
   }
 }
 
-export async function fetchEditorialCurrent() {
+export async function fetchEditorialCurrent(signal) {
   const backendUrl = getBackendUrl();
   try {
-    const response = await sessionFetch(`${backendUrl}/editorial/current`, { signal: AbortSignal.timeout(10000) });
+    const response = await sessionFetch(`${backendUrl}/editorial/current`, {
+      cache: "no-cache",
+      signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(20000)]) : AbortSignal.timeout(20000),
+    });
     if (!response.ok) return null;
     return await response.json();
   } catch (err) {
-    console.warn("[API Client] Failed to fetch current editorial content:", err);
+    if (!signal?.aborted) console.warn("[API Client] Failed to fetch current editorial content:", err);
     return null;
   }
 }
@@ -420,7 +426,11 @@ export async function fetchEditorialCurrent() {
 // Retry only public, idempotent catalogue reads and honour cancellation on navigation.
 async function readBattleCatalogue(path, signal) {
   const url = getBackendUrl() + "/ghost-battle/" + path;
-  const options = { headers: getAuthHeaders(), signal };
+  const options = {
+    headers: getAuthHeaders(),
+    cache: "no-cache",
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(65000)]) : AbortSignal.timeout(65000),
+  };
   const read = () => sessionFetch(url, options);
   let response;
   try {

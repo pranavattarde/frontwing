@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { SessionWorkspace } from "@/components/SessionWorkspace";
 import { LoadStatus, ShareLink } from "@/components/RaceEvidence";
 import { atPoint, comparisonPath, useRaceData } from "@/lib/raceEvidence";
+import { traceVersion } from "@/lib/publication";
 
 import "@/components/ghost-battle/comparison.css";
 
@@ -290,7 +291,7 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
   );
 }
 
-function Builder({ session, all }) {
+function Builder({ session, all, revision }) {
   const [query, setQuery] = useSearchParams();
   const find = (d, n) => all.find((r) => r.driver === d && r.lap === Number(n));
   const linkedA = find(query.get("a"), query.get("la")),
@@ -313,26 +314,25 @@ function Builder({ session, all }) {
         (linkedB || defaultB).lap,
       ];
   const base = encodeURIComponent(session.id) + "/laps/";
-  const first = useRaceData(base + a + "/" + la),
-    second = useRaceData(base + b + "/" + lb);
+  const pathFor = (row) =>
+    base + row.driver + "/" + row.lap + "?v=" + traceVersion(revision, row);
+  const first = useRaceData(pathFor(find(a, la))),
+    second = useRaceData(pathFor(find(b, lb)));
   const [checked, setChecked] = useState({});
   useEffect(() => {
     if (!first.value && !second.value) return;
     setChecked((previous) => {
       const next = { ...previous };
-      for (const [d, n, v] of [
-        [a, la, first.value],
-        [b, lb, second.value],
-      ]) {
-        if (v)
-          next[d + "/" + n] = { car: !!v.car.length, position: !!v.xy.length };
+      for (const {path, value} of [first, second]) {
+        if (value)
+          next[path] = { car: !!value.car.length, position: !!value.xy.length };
       }
       return next;
     });
-  }, [a, la, b, lb, first.value, second.value]);
+  }, [first.path, first.value, second.path, second.value]);
   const pickerRows = all.map((row) => ({
     ...row,
-    ...checked[row.driver + "/" + row.lap],
+    ...checked[pathFor(row)],
   }));
   const carA = first.value?.car;
   const carB = second.value?.car;
@@ -434,8 +434,9 @@ function Comparison({ session }) {
         <span aria-current="page">Compare recorded laps</span>
         <Link to={"/race/" + session.id}>Race briefing</Link>
       </nav>
+      {record.value && record.error && <LoadStatus record={record} />}
       {record.value?.laps?.length ? (
-        <Builder session={session} all={record.value.laps} />
+        <Builder session={session} all={record.value.laps} revision={record.value.revision} />
       ) : record.value ? (
         <p className="desk-notice" role="status">
           No recorded laps have been published for this session yet.

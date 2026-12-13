@@ -41,6 +41,7 @@ jobs:
         run: |
           python database/seeds/telemetry_manifest.py --check
           python .github/scripts/test_reconcile_archive.py
+          python .github/scripts/test_publication.py
 
       - name: Run Flake8 linter
         run: |
@@ -93,6 +94,7 @@ jobs:
         working-directory: frontend
         run: >-
           node --test src/components/race-clock/clock.test.js
+          src/lib/publication.test.mjs
           src/components/ghost-battle/replayAnalysis.test.mjs
           src/components/ghost-battle/clipRecorder.test.mjs
           src/components/replay-engineer/evidence.test.mjs
@@ -204,7 +206,7 @@ jobs:
           node tests/investigation_jobs.test.js
           node tests/circuit_geometry.test.js
           node tests/hero_cadence.test.js
-          node --test tests/replay-cache.test.js tests/insights.test.js
+          node --test tests/replay-cache.test.js tests/insights.test.js tests/answer-cache.test.js
 
       - name: Exercise archive edits through a browser and the real gateway
         env:

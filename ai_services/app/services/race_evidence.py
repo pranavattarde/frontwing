@@ -246,9 +246,12 @@ def forecast(session, driver, lap):
 
 
 def warm(limit=6):
+    from fastf1.exceptions import DataNotLoadedError
+
     results = []
     todo = query(
         """SELECT session_id,driver,lap FROM lap_evidence WHERE retry_at<=now()
+                 AND (timing->>'duration')::float>0 AND timing->>'start' IS NOT NULL
                  ORDER BY (checked_at IS NULL) DESC,retry_at LIMIT %s""",
         (limit,),
         fetch=True,
@@ -257,6 +260,7 @@ def warm(limit=6):
         todo += query(
             """SELECT l.session_id,l.driver,l.lap FROM lap_evidence l JOIN sessions s ON s.id=l.session_id
                       WHERE l.retry_at IS NULL AND l.car IS NULL AND (l.timing->>'duration')::float>0
+                      AND l.timing->>'start' IS NOT NULL
                       ORDER BY s.date DESC,l.lap,l.driver LIMIT %s""",
             (limit - len(todo),),
             fetch=True,
@@ -269,6 +273,26 @@ def warm(limit=6):
             # The row remains queued. Let the provider recover before taking the next lap.
             deferred.append(dict(row))
             break
+        except (ReplayUnavailable, DataNotLoadedError, HTTPError) as exc:
+            if isinstance(exc, HTTPError) and (
+                exc.response is None or exc.response.status_code not in (404, 408, 425, 429, 500, 502, 503, 504)
+            ):
+                raise
+            # Do not discard a prior good trace, or overwrite a timing revision
+            # or a successful foreground read that superseded this lease.
+            query(
+                """UPDATE lap_evidence SET retry_at=now()+interval '30 minutes',checked_at=now()
+                   WHERE session_id=%s AND driver=%s AND lap=%s
+                   AND retry_at>now() AND retry_at<=now()+interval '3 minutes'""",
+                (row["session_id"], row["driver"], row["lap"]),
+            )
+            deferred.append(dict(row))
+            if isinstance(exc, HTTPError) and exc.response.status_code != 404:
+                break
+            continue
+        if result.get("pending"):
+            deferred.append(dict(row))
+            continue
         results.append(
             [row["driver"], row["lap"], bool(result.get("car")), bool(result.get("xy"))]
         )
@@ -337,8 +361,10 @@ def resolve_calendar_race(session):
     with _build_locks[hash(session) % len(_build_locks)]:
         stored = query(
             """SELECT s.id FROM races r JOIN sessions s ON r.id=s.race_id
-                       WHERE r.year=%s AND r.round=%s AND lower(s.type)='race'""",
-            (race["year"], race["round"]),
+                       WHERE r.year=%s AND r.round=%s AND lower(r.name)=lower(%s) AND lower(s.type)='race'
+                       AND EXISTS(SELECT FROM race_results rr WHERE rr.session_id=s.id AND rr.position=1)
+                       AND EXISTS(SELECT FROM laps l WHERE l.session_id=s.id AND l.lap_time_ms>0)""",
+            (race["year"], race["round"], race["name"]),
             fetch=True,
         )
         if stored:

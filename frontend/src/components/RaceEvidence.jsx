@@ -37,10 +37,11 @@ export function ShareLink({ href, children = "Copy link" }) {
 export function LoadStatus({ record, children }) {
   return (
     <p role="status" className="ev-note">
+      {record.value && record.error && "Showing the last available data. "}
       {record.error || children}
       {record.error && (
-        <button type="button" className="ev-link ml-3" onClick={record.retry}>
-          Retry
+        <button type="button" className="ev-link ml-3" disabled={record.loading} onClick={record.retry}>
+          {record.loading ? "Refreshing…" : "Retry"}
         </button>
       )}
     </p>
@@ -89,6 +90,7 @@ export function RaceMoments({ session }) {
           Explore recorded laps
         </Link>
       </div>
+      {data && record.error && <LoadStatus record={record} />}
       {!data ? (
         <LoadStatus record={record}>Reading the lap crossings…</LoadStatus>
       ) : !selected ? (
@@ -220,6 +222,7 @@ export function StrategyRecord({ session, driver, pit }) {
         pace and earlier stops in this race under the same dry or wet
         conditions. The rival must stay out.
       </p>
+      {record.value && record.error && <LoadStatus record={record} />}
       {!record.value ? (
         <LoadStatus record={record}>Reading earlier pit decisions…</LoadStatus>
       ) : (
@@ -232,7 +235,7 @@ export function StrategyRecord({ session, driver, pit }) {
             Forecast {driver} boxing on lap {pit}
           </button>
           {target === key && (
-            <StopForecast sessionId={session.id} driver={driver} pit={pit} />
+            <StopForecast sessionId={session.id} driver={driver} pit={pit} revision={record.value.revision} />
           )}
           <details>
             <summary>
@@ -277,13 +280,13 @@ export function StrategyRecord({ session, driver, pit }) {
   );
 }
 
-export function StopForecast({ sessionId, driver, pit }) {
+export function StopForecast({ sessionId, driver, pit, revision }) {
   const forecast = useRaceData(
     encodeURIComponent(sessionId) +
       "/forecast/" +
       encodeURIComponent(driver) +
       "/" +
-      pit,
+      pit + (revision == null ? "" : "?revision=" + encodeURIComponent(revision)),
   );
   const f = forecast.value?.forecast;
   return (

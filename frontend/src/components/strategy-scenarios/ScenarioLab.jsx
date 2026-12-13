@@ -477,10 +477,10 @@ export function ScenarioLab({
       <details className="sim-method">
         <summary>Tyre degradation and model assumptions</summary>
         <p>
-          {archive.error
+          {archive.error && !archive.value
             ? "Archived timing unavailable. Using default wear and pit loss."
             : archive.value
-              ? "Using " +
+              ? (archive.error ? "Using the last saved " : "Using ") +
                 archive.value.source +
                 " timing from laps before L" +
                 cutoff +

@@ -626,211 +626,35 @@ class TelemetryTool(BaseF1Tool):
                 return c
         return None
 
-    def _compute_sector_telemetry_metrics(self, pts: List[Dict[str, Any]]) -> Dict[str, Dict[str, float]]:
-        """Computes sector-by-sector speed, throttle, and braking metrics from telemetry points."""
-        if not pts:
-            return {
-                "S1": {"top_speed": 0.0, "avg_speed": 0.0, "min_apex_speed": 0.0, "full_throttle_pct": 0.0, "brake_count": 0},
-                "S2": {"top_speed": 0.0, "avg_speed": 0.0, "min_apex_speed": 0.0, "full_throttle_pct": 0.0, "brake_count": 0},
-                "S3": {"top_speed": 0.0, "avg_speed": 0.0, "min_apex_speed": 0.0, "full_throttle_pct": 0.0, "brake_count": 0},
-            }
-        max_d = max([p.get("distanceM", 0.0) for p in pts]) if pts else 5000.0
-        n = len(pts)
-        if max_d > 100:
-            d1 = max_d / 3.0
-            d2 = 2.0 * max_d / 3.0
-            s_map = {
-                "S1": [p for p in pts if p.get("distanceM", 0.0) < d1],
-                "S2": [p for p in pts if d1 <= p.get("distanceM", 0.0) < d2],
-                "S3": [p for p in pts if p.get("distanceM", 0.0) >= d2]
-            }
-        else:
-            i1 = n // 3
-            i2 = (2 * n) // 3
-            s_map = {"S1": pts[:i1], "S2": pts[i1:i2], "S3": pts[i2:]}
-
-        out = {}
-        for s_key, p_list in s_map.items():
-            if not p_list:
-                p_list = pts
-            speeds = [float(p["speed"]) for p in p_list if p.get("speed") is not None]
-            throttles = [float(p["throttle"]) for p in p_list if p.get("throttle") is not None]
-            brakes = [p for p in p_list if (p.get("brake") is True or (isinstance(p.get("brake"), (int, float)) and p.get("brake") > 10))]
-            top_s = float(max(speeds)) if speeds else 0.0
-            avg_s = float(round(sum(speeds) / max(1, len(speeds)), 1)) if speeds else 0.0
-            c_speeds = [s for s in speeds if s > 40.0]
-            min_s = float(min(c_speeds)) if c_speeds else (float(min(speeds)) if speeds else 0.0)
-            full_thr = float(round(100.0 * sum(1 for t in throttles if t >= 90.0) / max(1, len(throttles)), 1)) if throttles else 0.0
-            out[s_key] = {
-                "top_speed": top_s,
-                "avg_speed": avg_s,
-                "min_apex_speed": min_s,
-                "full_throttle_pct": full_thr,
-                "brake_count": len(brakes)
-            }
-        return out
-
     def _generate_comparative_telemetry_analysis(
-        self,
-        gp_name: str,
-        season_val: int,
-        drv_a: str,
-        lap_a: int,
-        time_a: float,
-        s1_a: float,
-        s2_a: float,
-        s3_a: float,
-        pts_a: list,
-        drv_b: str,
-        lap_b: int,
-        time_b: float,
-        s1_b: float,
-        s2_b: float,
-        s3_b: float,
-        pts_b: list
+        self, gp_name, season_val, drv_a, lap_a, time_a, s1_a, s2_a, s3_a, pts_a,
+        drv_b, lap_b, time_b, s1_b, s2_b, s3_b, pts_b
     ) -> Dict[str, Any]:
-        """Generates evidence-grounded tabular and narrative comparative sector analysis."""
-        m_a = self._compute_sector_telemetry_metrics(pts_a)
-        m_b = self._compute_sector_telemetry_metrics(pts_b)
-
-        delta_lap = round(time_a - time_b, 3)
-        if delta_lap < -0.001:
-            fast_drv, fast_lap, fast_t = drv_a, lap_a, time_a
-            slow_drv, slow_lap, slow_t = drv_b, lap_b, time_b
-            margin = abs(delta_lap)
-            overall_winner = drv_a
-            overall_delta_str = f"-{margin:.3f}s"
-        elif delta_lap > 0.001:
-            fast_drv, fast_lap, fast_t = drv_b, lap_b, time_b
-            slow_drv, slow_lap, slow_t = drv_a, lap_a, time_a
-            margin = abs(delta_lap)
-            overall_winner = drv_b
-            overall_delta_str = f"+{margin:.3f}s"
-        else:
-            fast_drv, fast_lap, fast_t = drv_a, lap_a, time_a
-            slow_drv, slow_lap, slow_t = drv_b, lap_b, time_b
-            margin = 0.0
-            overall_winner = "Equal Pace"
-            overall_delta_str = "0.000s"
-
-        sec_data = [
-            ("Sector 1", "S1", s1_a, s1_b),
-            ("Sector 2", "S2", s2_a, s2_b),
-            ("Sector 3", "S3", s3_a, s3_b)
-        ]
-
-        sec_lines = []
-        a_wins = []
-        b_wins = []
-        sector_breakdown = {}
-        table_rows = []
-
-        for sec_label, sec_k, ta, tb in sec_data:
-            delta_s = round(ta - tb, 3)
-            sa_meta = m_a[sec_k]
-            sb_meta = m_b[sec_k]
-            sector_breakdown[sec_k] = {
-                "driver_a_time": ta,
-                "driver_b_time": tb,
-                "delta": delta_s,
-                "driver_a_top_speed": sa_meta["top_speed"],
-                "driver_b_top_speed": sb_meta["top_speed"],
-                "driver_a_throttle_pct": sa_meta["full_throttle_pct"],
-                "driver_b_throttle_pct": sb_meta["full_throttle_pct"]
-            }
-
-            if delta_s < -0.003:
-                diff = abs(delta_s)
-                a_wins.append(sec_label)
-                sec_winner = drv_a
-                sec_delta_disp = f"-{diff:.3f}s"
-                if sa_meta["top_speed"] > sb_meta["top_speed"] + 1.5:
-                    why = f"{drv_a} attained higher top speed ({sa_meta['top_speed']:.1f} km/h vs {sb_meta['top_speed']:.1f} km/h) with {sa_meta['full_throttle_pct']:.1f}% full throttle duration (vs {sb_meta['full_throttle_pct']:.1f}% for {drv_b}), delivering superior straight-line acceleration"
-                    short_why = f"Top Speed +{sa_meta['top_speed'] - sb_meta['top_speed']:.1f} km/h ({sa_meta['top_speed']:.0f} vs {sb_meta['top_speed']:.0f} km/h) & {sa_meta['full_throttle_pct']:.0f}% full throttle"
-                elif sa_meta["min_apex_speed"] > sb_meta["min_apex_speed"] + 1.5:
-                    why = f"{drv_a} carried greater apex minimum speed ({sa_meta['min_apex_speed']:.1f} km/h vs {sb_meta['min_apex_speed']:.1f} km/h) through corner apexes and committed earlier to full power ({sa_meta['full_throttle_pct']:.1f}% full throttle)"
-                    short_why = f"Apex Speed +{sa_meta['min_apex_speed'] - sb_meta['min_apex_speed']:.1f} km/h ({sa_meta['min_apex_speed']:.0f} vs {sb_meta['min_apex_speed']:.0f} km/h)"
-                else:
-                    why = f"{drv_a} maintained higher average sector speed ({sa_meta['avg_speed']:.1f} km/h vs {sb_meta['avg_speed']:.1f} km/h) with cleaner throttle progression"
-                    short_why = f"Average Speed +{sa_meta['avg_speed'] - sb_meta['avg_speed']:.1f} km/h ({sa_meta['avg_speed']:.0f} vs {sb_meta['avg_speed']:.0f} km/h)"
-                sec_lines.append(f"- {sec_label}: {drv_a} was quicker by {diff:.3f}s ({ta:.3f}s vs {tb:.3f}s). {why}.")
-            elif delta_s > 0.003:
-                diff = abs(delta_s)
-                b_wins.append(sec_label)
-                sec_winner = drv_b
-                sec_delta_disp = f"+{diff:.3f}s"
-                if sb_meta["top_speed"] > sa_meta["top_speed"] + 1.5:
-                    why = f"{drv_b} reached higher top speed ({sb_meta['top_speed']:.1f} km/h vs {sa_meta['top_speed']:.1f} km/h) with {sb_meta['full_throttle_pct']:.1f}% full throttle duration (vs {sa_meta['full_throttle_pct']:.1f}% for {drv_a}), maximizing top-end power"
-                    short_why = f"Top Speed +{sb_meta['top_speed'] - sa_meta['top_speed']:.1f} km/h ({sb_meta['top_speed']:.0f} vs {sb_meta['top_speed']:.0f} km/h) & {sb_meta['full_throttle_pct']:.0f}% full throttle"
-                elif sb_meta["min_apex_speed"] > sa_meta["min_apex_speed"] + 1.5:
-                    why = f"{drv_b} carried greater apex minimum speed ({sb_meta['min_apex_speed']:.1f} km/h vs {sa_meta['min_apex_speed']:.1f} km/h) through corner apexes and committed earlier to full power ({sb_meta['full_throttle_pct']:.1f}% full throttle)"
-                    short_why = f"Apex Speed +{sb_meta['min_apex_speed'] - sb_meta['min_apex_speed']:.1f} km/h ({sb_meta['min_apex_speed']:.0f} vs {sb_meta['min_apex_speed']:.0f} km/h)"
-                else:
-                    why = f"{drv_b} maintained higher average sector speed ({sb_meta['avg_speed']:.1f} km/h vs {sa_meta['avg_speed']:.1f} km/h) with cleaner throttle progression"
-                    short_why = f"Average Speed +{sb_meta['avg_speed'] - sb_meta['avg_speed']:.1f} km/h ({sb_meta['avg_speed']:.0f} vs {sb_meta['avg_speed']:.0f} km/h)"
-                sec_lines.append(f"- {sec_label}: {drv_b} was quicker by {diff:.3f}s ({tb:.3f}s vs {ta:.3f}s). {why}.")
-            else:
-                sec_winner = "Equal"
-                sec_delta_disp = "0.000s"
-                short_why = "Identical sector timing and throttle application"
-                sec_lines.append(f"- {sec_label}: Both drivers posted virtually identical pace ({ta:.3f}s vs {tb:.3f}s).")
-
-            sector_breakdown[sec_k]["faster_driver"] = sec_winner
-            sector_breakdown[sec_k]["winner_badge"] = f"{sec_winner.upper()} FASTER" if sec_winner != "Equal" else "EQUAL"
-            winner_disp = f"{sec_winner.upper()} FASTER" if sec_winner != "Equal" else "Equal"
-            table_rows.append(f"| **{sec_label}** | {ta:.3f}s | {tb:.3f}s | {sec_delta_disp} | **{winner_disp}** | {short_why} |")
-
-        # Top speed & throttle summary rows
-        top_a = max(m_a[k]["top_speed"] for k in ["S1", "S2", "S3"])
-        top_b = max(m_b[k]["top_speed"] for k in ["S1", "S2", "S3"])
-        top_winner = drv_a if top_a > top_b + 1.0 else (drv_b if top_b > top_a + 1.0 else "Equal")
-        top_delta = f"{'+' if top_a > top_b else ''}{top_a - top_b:.0f} km/h"
-        table_rows.append(f"| **Top Speed ($V_{{max}}$)** | {top_a:.0f} km/h | {top_b:.0f} km/h | {top_delta} | **{top_winner}** | Peak straight-line aerodynamic efficiency |")
-
-        thr_a = round(sum(m_a[k]["full_throttle_pct"] for k in ["S1", "S2", "S3"]) / 3.0, 1)
-        thr_b = round(sum(m_b[k]["full_throttle_pct"] for k in ["S1", "S2", "S3"]) / 3.0, 1)
-        thr_winner = drv_a if thr_a > thr_b + 1.0 else (drv_b if thr_b > thr_a + 1.0 else "Equal")
-        thr_delta = f"{'+' if thr_a > thr_b else ''}{thr_a - thr_b:.1f}%"
-        table_rows.append(f"| **Full Throttle %** | {thr_a:.1f}% | {thr_b:.1f}% | {thr_delta} | **{thr_winner}** | Total lap commitment at 100% accelerator pedal |")
-
-        if a_wins and b_wins:
-            perf_summary = f"{drv_a} was the stronger performer in {', '.join(a_wins)}, whereas {drv_b} held the advantage in {', '.join(b_wins)}."
-        elif a_wins:
-            perf_summary = f"{drv_a} was the stronger performer across all three sectors ({', '.join(a_wins)})."
-        else:
-            perf_summary = f"{drv_b} was the stronger performer across all three sectors ({', '.join(b_wins)})."
-
-        overall_sentence = f"{fast_drv} was faster overall on personal best laps at the {season_val} {gp_name} (Lap {fast_lap}: {fast_t:.3f}s vs {slow_t:.3f}s for {slow_drv} on Lap {slow_lap}), holding a total lap time advantage of {margin:.3f}s."
-
-        # FIX P: Short 2-3 line bullet summary for top AI_Verdict box (never full table)
-        strong_sectors = a_wins if fast_drv == drv_a else b_wins
-        strong_sectors_str = ", ".join(strong_sectors) if strong_sectors else "all sectors"
-        bullet_summary = (
-            f"- Overall Result: {fast_drv} held a {margin:.3f}s advantage on personal best laps (Lap {fast_lap}: {fast_t:.3f}s vs {slow_t:.3f}s).\n"
-            f"- Sector Dominance: {perf_summary}\n"
-            f"- Key Factor: {fast_drv} gained decisive time in {strong_sectors_str} through higher corner apex speeds and throttle commitment."
-        )
-
-        table_markdown = (
-            f"| Metric / Sector | {drv_a} (Lap {lap_a}) | {drv_b} (Lap {lap_b}) | Delta | Advantage | Key Telemetry Factor |\n"
-            f"| :--- | :---: | :---: | :---: | :---: | :--- |\n"
-            f"| **Total Lap Time** | **{time_a:.3f}s** | **{time_b:.3f}s** | **{overall_delta_str}** | **{overall_winner}** | **Fastest valid session lap pace** |\n"
-            + "\n".join(table_rows)
-        )
-
-        sector_narrative = "\n".join(sec_lines)
-        full_text = f"{overall_sentence}\n\n{table_markdown}\n\n**Sector-by-Sector Breakdown:**\n{sector_narrative}\n\nPerformance Summary: {perf_summary}"
-
+        """Use measured sector boundaries. Equal thirds of lap distance are not sectors."""
+        delta = round(time_a - time_b, 3)
+        faster = drv_a if delta < 0 else drv_b if delta > 0 else None
+        result = (f"{faster} was {abs(delta):.3f}s quicker." if faster
+                  else "The recorded lap times were equal.")
+        summary = (f"At the {season_val} {gp_name}, {drv_a} recorded {time_a:.3f}s on lap {lap_a} "
+                   f"and {drv_b} recorded {time_b:.3f}s on lap {lap_b}. {result}")
+        lines, sectors, a_wins, b_wins = [], [], [], []
+        for i, (a, b) in enumerate(zip((s1_a, s2_a, s3_a), (s1_b, s2_b, s3_b)), 1):
+            gap = round(a - b, 3)
+            quicker = drv_a if gap < 0 else drv_b if gap > 0 else None
+            if gap < 0:
+                a_wins.append(f"S{i}")
+            elif gap > 0:
+                b_wins.append(f"S{i}")
+            note = f"{quicker} gained {abs(gap):.3f}s" if quicker else "equal times"
+            lines.append(f"Sector {i}: {drv_a} {a:.3f}s, {drv_b} {b:.3f}s, {note}.")
+            sectors.append({"sector": f"S{i}", "driver_a_time": a, "driver_b_time": b,
+                            "delta": gap, "faster_driver": quicker})
         return {
-            "textual_analysis": full_text,
-            "analysis_summary": bullet_summary,
-            "executive_summary": bullet_summary,
-            "table_markdown": table_markdown,
-            "faster_driver": fast_drv,
-            "lap_delta_s": margin,
-            "driver_a_stronger_sectors": a_wins,
-            "driver_b_stronger_sectors": b_wins,
-            "sector_breakdown": sector_breakdown
+            "textual_analysis": "\n".join(lines),
+            "analysis_summary": summary, "executive_summary": summary,
+            "faster_driver": faster, "lap_delta_s": abs(delta),
+            "driver_a_stronger_sectors": a_wins, "driver_b_stronger_sectors": b_wins,
+            "sector_breakdown": sectors,
         }
 
     def execute(self, inputs: Dict[str, Any]) -> Any:
@@ -870,7 +694,8 @@ class TelemetryTool(BaseF1Tool):
             candidates = timing_driver_ids(session_id, name)
             return execute_query(
                 """SELECT driver_id, lap_number, lap_time_ms, sector_1_ms, sector_2_ms, sector_3_ms, compound
-                   FROM laps WHERE session_id=%s AND driver_id=ANY(%s) AND lap_time_ms IS NOT NULL
+                   FROM laps WHERE session_id=%s AND driver_id=ANY(%s) AND lap_time_ms > 0
+                     AND is_valid IS NOT FALSE
                      AND (%s::int IS NULL OR lap_number=%s)
                    ORDER BY is_valid DESC NULLS LAST, lap_time_ms, lap_number LIMIT 1""",
                 (session_id, candidates, number, number), fetch=True)
@@ -1248,12 +1073,10 @@ class TelemetryTool(BaseF1Tool):
                     "gear": g_val
                 })
 
-        pit_windows = [
-            {"stint": 1, "window_start_lap": max(1, lap_number - 3), "window_end_lap": lap_number + 2, "target_compound": "HARD"}
-        ]
-
-        top_speed_val = float(max([p["speed"] for p in speed_trace_pts_a])) if speed_trace_pts_a else 320.0
-        avg_speed_val = float(round(sum([p["speed"] for p in speed_trace_pts_a]) / max(1, len(speed_trace_pts_a)), 1)) if speed_trace_pts_a else 225.0
+        from app.services.channel_summary import measured_channels
+        recorded_speeds = [p["speed"] for p in telemetry_a if p.get("speed") is not None]
+        top_speed_val = max(recorded_speeds, default=None)
+        avg_speed_val = round(sum(recorded_speeds) / len(recorded_speeds), 1) if recorded_speeds else None
         brakes_list = [p for p in speed_trace_pts_a if p.get("brake", 0) > 0]
         driver_a_display = self._resolve_driver_display_name(driver_id)
 
@@ -1267,9 +1090,10 @@ class TelemetryTool(BaseF1Tool):
             "driver": driver_a_display,
             "driver_id": driver_id,
             "lap_number": lap_number,
-            "sector1_delta": s1_a or 29.0,
-            "sector2_delta": s2_a or 35.0,
-            "sector3_delta": s3_a or 24.0,
+            "sector1_delta": s1_a,
+            "sector2_delta": s2_a,
+            "sector3_delta": s3_a,
+            "channels": measured_channels(telemetry_a),
             "top_speed": top_speed_val,
             "average_speed": avg_speed_val,
             "brake_events": brakes_list,
@@ -1283,8 +1107,8 @@ class TelemetryTool(BaseF1Tool):
             "lap_times": lap_times_data,
             "sector_times": [],
             "tyre_degradation": tyre_deg_data,
-            "pit_windows": pit_windows,
-            "tyres": [{"compound": compound_a, "laps_run": lap_number}]
+            "pit_windows": [],
+            "tyres": [{"compound": compound_a}]
         }
 
         if comp_driver_id:
@@ -1368,6 +1192,7 @@ class TelemetryTool(BaseF1Tool):
             result["comparative_sector2_s"] = s2_b
             result["comparative_sector3_s"] = s3_b
             result["comparative_telemetry"] = speed_trace_pts_b
+            result["comparative_channels"] = measured_channels(telemetry_b)
             result["comparative_speed_trace"] = speed_trace_pts_b
 
             if lap_time_a_sec and lap_time_b_sec:
@@ -2003,9 +1828,9 @@ class RaceResultsTool(BaseF1Tool):
             for r in results:
                 driver_name = f"{r.get('first_name', '')} {r.get('last_name', '')}".strip()
                 pos = r.get("position")
-                grid = r.get("grid_position") or pos
-                status = r.get("status", "Finished")
-                points = float(r.get("points", 0.0))
+                grid = r.get("grid_position")
+                status = r.get("status") or "Unknown"
+                points = float(r["points"]) if r.get("points") is not None else None
 
                 entry = {
                     "driver_id": r.get("driver_id"),
@@ -2044,7 +1869,7 @@ class RaceResultsTool(BaseF1Tool):
                     fastest_lap = {"driver": f"{lap['first_name']} {lap['last_name']}",
                                    "lap_time": f"{minutes}:{ms / 1000:06.3f}"}
 
-            winner_name = winner["driver"] if winner else (classification[0]["driver"] if classification else "Unknown")
+            winner_name = winner["driver"] if winner else None
             podium = [c["driver"] for c in classification[:3]]
 
             return {

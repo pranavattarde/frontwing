@@ -51,7 +51,7 @@ def execute_query(query: str, params=None, fetch: bool = False):
 
 def write_rows(query, rows):
     with transaction() as conn, conn.cursor() as cursor:
-        execute_values(cursor, query, rows, page_size=100)
+        execute_values(cursor, query, rows, page_size=500)
 
 
 redis_pool = redis.ConnectionPool.from_url(REDIS_URL, decode_responses=True, socket_connect_timeout=2, socket_timeout=2)

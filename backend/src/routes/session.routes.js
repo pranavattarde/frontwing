@@ -11,6 +11,34 @@ const router = Router();
 
 const { featuredRace } = require('../services/featured-race.service');
 const { insights } = require('../services/insights');
+const { pool } = require('../config/db');
+
+// Return only published sporting data. One bounded inventory is faster than
+// loading an entire season of briefing pages to decide what's missing.
+router.get('/archive/coverage', async (_req,res,next) => {
+  try {
+    const { rows } = await pool.query(`
+      WITH entries AS MATERIALIZED (
+        SELECT session_id, count(*)::int AS entrants, count(*) FILTER(WHERE position=1)::int AS winners,
+          count(DISTINCT position)::int AS positions, count(DISTINCT d.code)::int AS driver_codes
+        FROM race_results rr JOIN drivers d ON d.id=rr.driver_id GROUP BY session_id
+      ), timing AS MATERIALIZED (
+        SELECT session_id, count(*) FILTER(WHERE lap_time_ms>0)::int AS timed_laps,
+          count(DISTINCT driver_id) FILTER(WHERE lap_time_ms>0)::int AS timed_drivers
+        FROM laps GROUP BY session_id
+      )
+      SELECT r.year,r.round,r.name,s.id AS session_id,s.date::text AS date, e.entrants,e.winners,
+        e.positions,e.driver_codes,t.timed_laps,t.timed_drivers,p.source,p.checked_at, ev.revision AS evidence_revision
+      FROM races r JOIN sessions s ON s.race_id=r.id
+      LEFT JOIN entries e ON e.session_id=s.id LEFT JOIN timing t ON t.session_id=s.id
+      LEFT JOIN published_race_sync p ON p.session_id=s.id
+      LEFT JOIN race_evidence ev ON ev.session_id=s.id
+      WHERE r.year>=2018 AND lower(s.type)='race' AND s.date<=CURRENT_DATE
+      ORDER BY r.year DESC,r.round`);
+    res.set('Cache-Control','no-store');
+    return res.json({races:rows});
+  } catch (err) { return next(err); }
+});
 
 const insightsQuery = z.object({
   year: z.string().regex(/^(19|20)\d{2}$/).transform(Number).optional(),

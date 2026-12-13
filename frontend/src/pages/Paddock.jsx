@@ -168,6 +168,7 @@ export default function Paddock() {
           </p>
         )}
       </header>
+      {latest.value && latest.error && <LoadStatus record={latest} />}
       {latest.value ? (
         <Field race={latest.value} prefs={prefs} update={update} />
       ) : (

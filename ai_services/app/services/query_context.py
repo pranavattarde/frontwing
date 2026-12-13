@@ -8,6 +8,25 @@ from app.core.session_resolver import SessionResolver, get_current_f1_season
 from app.services.published_results import match_event, normalized_name, published_events
 
 
+ORDINALS = ("first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+            "tenth", "eleventh", "twelfth", "thirteenth", "fourteenth", "fifteenth", "sixteenth",
+            "seventeenth", "eighteenth", "nineteenth", "twentieth", "twenty first", "twenty second")
+
+
+def requested_place(question):
+    q = normalized_name(question)
+    pos = re.search(r"\bp(\d+)\b", q)
+    if pos:
+        return int(pos[1])
+    if not re.search(r"\b(?:finish(?:ed|er)?|who|place|which driver|ended|came|was|position|ranked)\b", q):
+        return None
+    ordinal = re.search(r"\b(\d+)(?:st|nd|rd|th)\b", q)
+    if ordinal:
+        return int(ordinal[1])
+    match = re.search(r"\b(" + "|".join(reversed(ORDINALS)) + r")\b", q)
+    return ORDINALS.index(match[1]) + 1 if match else None
+
+
 def session_metadata(session_id):
     if not session_id:
         return None
@@ -30,8 +49,12 @@ def resolve_event(question, gp, season, context):
         if mentioned:
             session_type = f"FP{mentioned[1]}" if label == "practice" else label
             break
-    asks_for_result = re.search(r"\b(vs|versus|compare|finish(?:ed)?|won|winner|podium|pitted|points|fastest lap|lap times?|telemetry|race pace|pit strategy|stints?|qualifying|sprint)\b", question, re.I)
-    names_place = re.search(r"\b(at|in|grand prix|gp)\s+[^?]+", question, re.I)
+    asks_for_result = re.search(
+        r"\b(vs|versus|compare|finish(?:ed)?|won|winner|podium|pitted|points|fastest lap|best lap|"
+        r"lap times?|telemetry|race pace|pit strategy|stints?|qualifying|sprint|throttle|braking|speeds?|"
+        r"top (?:\d+|three|five|ten)|classification|results?|sectors?|lap \d+|race)\b", question, re.I
+    ) or requested_place(question) is not None
+    names_place = re.search(r"\b(at|in|grand prix|gp)\s+(?!(?:19\d{2}|20\d{2}|the (?:latest|last|previous|race)|p\d+)\b)[^?]+", question, re.I)
     implicit_latest = asks_for_result and not names_place and not (context.get("session_id") or context.get("grand_prix"))
     if gp or latest or asks_for_result or names_place:
         # A venue newly added to the calendar need not be in the nickname dictionary.
@@ -112,7 +135,7 @@ def match_drivers(question, entrants, aliases):
             # Some timing codes are also ordinary English words.
             if key in {"had", "per", "nor", "gas"} and not (
                 re.search(r"\b" + key.upper() + r"\b", question)
-                or re.search(r"\b(?:vs|versus|compare|against)\b", query)
+                or re.search(r"\b(?:vs|versus|compare|against)\s+" + key + r"\b|\b" + key + r"\s+(?:vs|versus|against)\b", query)
             ):
                 continue
             mentions.append((match.start(), match.end(), key))

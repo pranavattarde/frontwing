@@ -1,58 +1,11 @@
-import { useEffect, useState } from "react";
+import { useRaceData } from "@/lib/raceEvidence";
 import { Link, useParams } from "react-router-dom";
 import "@/styles/analysis-desk.css";
-import { getBackendUrl } from "@/lib/api";
 
 export function SessionWorkspace({ title, children }) {
   const { raceId } = useParams();
-  const [view, setView] = useState(null);
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let loading = false;
-    async function load() {
-      if (loading || document.hidden) return;
-      loading = true;
-      try {
-        const response = await fetch(
-          getBackendUrl() +
-            "/sessions/" +
-            encodeURIComponent(raceId) +
-            "/briefing",
-          { signal: controller.signal },
-        );
-        if (!response.ok)
-          throw new Error(
-            response.status === 404
-              ? "This session has no entry in the race archive."
-              : "The race archive is temporarily unavailable.",
-          );
-        const session = await response.json();
-        if (!controller.signal.aborted) setView({ raceId, session });
-      } catch (error) {
-        if (!controller.signal.aborted)
-          setView((old) =>
-            old?.raceId === raceId && old.session
-              ? old
-              : { raceId, error: error.message },
-          );
-      } finally {
-        loading = false;
-      }
-    }
-    load();
-    const interval = setInterval(load, 5 * 60_000);
-    document.addEventListener("visibilitychange", load);
-    return () => {
-      controller.abort();
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", load);
-    };
-  }, [raceId, attempt]);
-
-  const current = view?.raceId === raceId ? view : null;
-  const session = current?.session;
+  const current = useRaceData(encodeURIComponent(raceId) + "/briefing", true);
+  const session = current.value;
   const parentRace = "/race/" + encodeURIComponent(raceId);
   const titleId = "session-workspace-title";
   const checkedDate = session?.timing_checked_at
@@ -106,6 +59,12 @@ export function SessionWorkspace({ title, children }) {
           </div>
         )}
       </header>
+      {session && current.error && (
+        <p className="desk-notice" role="status">
+          Showing the last available classification.{" "}
+          <button className="desk-secondary" onClick={current.retry}>Retry</button>
+        </p>
+      )}
       {session ? (
         <div key={session.id}>{children(session)}</div>
       ) : (
@@ -117,10 +76,7 @@ export function SessionWorkspace({ title, children }) {
           {current?.error && (
             <button
               className="desk-secondary"
-              onClick={() => {
-                setView(null);
-                setAttempt((value) => value + 1);
-              }}
+              onClick={current.retry}
             >
               Retry
             </button>

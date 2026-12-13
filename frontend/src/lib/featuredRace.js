@@ -14,7 +14,7 @@ export function cachedFeature() {
 }
 
 async function get(path, signal) {
-  const response = await fetch(getBackendUrl() + path, { signal });
+  const response = await fetch(getBackendUrl() + path, { signal, cache: "no-cache" });
   if (!response.ok)
     throw new Error("The race archive is temporarily unavailable.");
   return response.json();
@@ -27,7 +27,11 @@ async function fromCatalogue(signal) {
   const catalogue = await get(
     "/sessions/" + encodeURIComponent(session.id) + "/evidence",
     signal,
-  );
+  ).catch((error) => {
+    if (signal.aborted) throw error;
+    // A new classification can be published before the timing index.
+    return {};
+  });
   const moment = catalogue.moments?.[0];
   return {
     id: session.id,
