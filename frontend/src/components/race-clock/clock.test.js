@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   raceIndex,
+  lapAt,
   timingAt,
   describeSegment,
   chunkIndex,
@@ -25,6 +26,61 @@ const manifest = {
   ],
 };
 const index = raceIndex(manifest, { drivers: [] });
+test("a crossing fills only subsecond timing drift and leaves source durations intact", () => {
+  const laps = [
+    {
+      driver: "A",
+      lap: 1,
+      start: 0,
+      end: 79.4,
+      duration: 79.4,
+      sectors: [21, 30, 28.4],
+    },
+    { driver: "A", lap: 2, start: 80, end: 160 },
+    { driver: "A", lap: 3, start: 170, end: null },
+  ];
+  const result = raceIndex({ ...manifest, laps }, { drivers: [] });
+  assert.equal(lapAt(result, "A", 79.9).lap, 1);
+  assert.equal(lapAt(result, "A", 80).lap, 2);
+  assert.equal(result.crossings[0].duration, 79.4);
+  assert.equal(laps[0].end, 79.4);
+  assert.equal(lapAt(result, "A", 165), null);
+  assert.equal(result.best[2].start, 51);
+});
+test("stationary feed after retirement is suppressed without hiding an active stop", () => {
+  const xy = [
+    [101, 10, 20],
+    [103, 10, 20],
+  ];
+  const car = [
+    [101, 0],
+    [103, 0],
+  ];
+  const retired = raceIndex(
+    {
+      ...manifest,
+      laps: [
+        { driver: "B", lap: 1, start: 0, end: null },
+        manifest.laps[0],
+        manifest.laps[2],
+      ],
+    },
+    { drivers: [] },
+  );
+  assert.equal(lapAt(retired, "B", 101), null);
+  assert.deepEqual(
+    describeSegment(retired, {
+      session_id: "race",
+      revision: 1,
+      start: 90,
+      drivers: [
+        { code: "B", xy, car },
+        { code: "A", xy, car },
+      ],
+    }).map((row) => row.code),
+    ["A"],
+  );
+});
 
 test("race order and timing never use future line crossings", () => {
   assert.equal(timingAt(index, 25)[0].line, undefined);

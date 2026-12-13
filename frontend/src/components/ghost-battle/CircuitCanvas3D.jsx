@@ -456,14 +456,21 @@ export function CircuitCanvas3D({
   cameraMode,
   onCameraChange,
   capture,
+  scene,
+  setScene,
 }) {
   const controls = useRef(null);
   const [localMode, setMode] = useState("follow"),
     [localFocus, setLocalFocus] = useState(null),
-    [rival, chooseRival] = useState(null),
-    [light, setLight] = useState("day"),
-    [lines, setLines] = useState(false),
+    [localScene, setLocalScene] = useState({
+      rival: null,
+      light: "day",
+      lines: false,
+    }),
     [lost, setLost] = useState(false);
+  const { rival, light, lines } = scene || localScene;
+  const changeScene = (next) =>
+    (setScene || setLocalScene)((s) => ({ ...s, ...next }));
   const motions = useMemo(
     () =>
       drivers
@@ -597,7 +604,7 @@ export function CircuitCanvas3D({
               <select
                 aria-label="Second driver"
                 value={secondary}
-                onChange={(e) => chooseRival(e.target.value)}
+                onChange={(e) => changeScene({ rival: e.target.value })}
               >
                 {motions
                   .filter((m) => m !== focused)
@@ -613,7 +620,7 @@ export function CircuitCanvas3D({
             <button
               type="button"
               aria-pressed={lines}
-              onClick={() => setLines((v) => !v)}
+              onClick={() => changeScene({ lines: !lines })}
             >
               Lines
             </button>
@@ -622,7 +629,7 @@ export function CircuitCanvas3D({
             <select
               value={light}
               aria-label="Scene lighting"
-              onChange={(e) => setLight(e.target.value)}
+              onChange={(e) => changeScene({ light: e.target.value })}
             >
               <option value="day">Day</option>
               <option value="dusk">Dusk</option>

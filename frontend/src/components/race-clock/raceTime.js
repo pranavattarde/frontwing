@@ -12,6 +12,7 @@ export function raceIndex(manifest, session, roster = []) {
   for (const d of roster) entries.set(d.code, { ...entries.get(d.code), ...d });
   const timed = manifest.laps
     .filter((r) => Number.isFinite(r.start) && r.lap > 0)
+    .map((r) => ({ ...r }))
     .sort((a, b) => a.start - b.start);
   const byDriver = new Map(),
     crossings = [],
@@ -19,12 +20,25 @@ export function raceIndex(manifest, session, roster = []) {
     best = [null, null, null];
   for (const lap of timed) {
     if (!byDriver.has(lap.driver)) byDriver.set(lap.driver, []);
-    byDriver.get(lap.driver).push(lap);
+    const laps = byDriver.get(lap.driver);
+    const previous = laps.at(-1);
+    // A reported duration and the next acquisition timestamp can disagree by
+    // a fraction of a second. Use a single crossing on the replay clock, but
+    // retain the official duration. Do not bridge missing laps or long gaps.
+    if (
+      previous?.lap + 1 === lap.lap &&
+      Number.isFinite(previous.end) &&
+      Math.abs(previous.end - lap.start) <= 1
+    )
+      previous.end = lap.start;
+    laps.push(lap);
     if (!jumps.has(lap.lap)) jumps.set(lap.lap, lap);
     if (Number.isFinite(lap.end)) crossings.push(lap);
+    let start = lap.start;
     lap.sectors?.forEach((s, i) => {
       if (i < 3 && s > 0 && (!best[i] || s < best[i].seconds))
-        best[i] = { seconds: s, driver: lap.driver, lap: lap.lap };
+        best[i] = { seconds: s, driver: lap.driver, lap: lap.lap, start };
+      start = start != null && s > 0 ? start + s : null;
     });
   }
   if (!timed.length) throw Error("No recorded lap starts are available.");
@@ -63,23 +77,35 @@ export function describeSegment(index, payload) {
   const rows = [];
   for (const row of payload.drivers) {
     const entry = index.entries.get(row.code) || {};
-    if (row.xy?.length < 2) continue;
+    if (!(row.xy?.length >= 2)) continue;
+    const last = index.byDriver.get(row.code)?.at(-1);
+    // Retired cars can continue transmitting a fixed coordinate and zeros.
+    // A car standing in its pit box with more laps is still part of the race.
+    if (
+      last &&
+      (last.end ?? last.start) < payload.start &&
+      row.xy.every(([, x, y]) => x === row.xy[0][1] && y === row.xy[0][2]) &&
+      !row.car?.some(([, speed]) => speed > 0)
+    )
+      continue;
     const telemetry = row.xy.map(([t, ...xyz]) => {
       const [x, y, z] = index.convert(xyz);
       return { t, x, y, z };
     });
     let d = 0;
-    const car_samples = row.car.map(([t, s, th, br, g, rpm, drs], i) => {
-      const prev = row.car[i - 1];
-      if (
-        prev &&
-        t - prev[0] <= 3 &&
-        Number.isFinite(s) &&
-        Number.isFinite(prev[1])
-      )
-        d += ((t - prev[0]) * (s + prev[1])) / 7.2;
-      return { t, s, th, br, g, rpm, drs, d };
-    });
+    const car_samples = (row.car || []).map(
+      ([t, s, th, br, g, rpm, drs], i) => {
+        const prev = row.car[i - 1];
+        if (
+          prev &&
+          t - prev[0] <= 3 &&
+          Number.isFinite(s) &&
+          Number.isFinite(prev[1])
+        )
+          d += ((t - prev[0]) * (s + prev[1])) / 7.2;
+        return { t, s, th, br, g, rpm, drs, d };
+      },
+    );
     rows.push({
       code: row.code,
       number: row.number ?? entry.number,
@@ -100,7 +126,10 @@ export function describeSegment(index, payload) {
 
 export function lapAt(index, code, t) {
   const last = index.byDriver.get(code)?.findLast((l) => l.start <= t);
-  return last && (last.end == null || t <= last.end + 0.05) ? last : null;
+  return last &&
+    (last.end == null ? t < last.start + index.manifest.chunk_s : t <= last.end)
+    ? last
+    : null;
 }
 
 // Order by the last completed crossing. Never present a future classification

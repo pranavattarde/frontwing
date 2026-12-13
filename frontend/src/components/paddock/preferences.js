@@ -54,6 +54,22 @@ export function chooseField(drivers, prefs) {
     (d) => prefs.drivers.includes(d.code) || prefs.teams.includes(d.team),
   );
 }
+export function sceneFrom(params) {
+  const against = params?.get("against");
+  const light = params?.get("light");
+  return {
+    rival: /^[A-Z0-9]{2,4}$/.test(against || "") ? against : null,
+    light: ["night", "dusk"].includes(light) ? light : "day",
+    lines: params?.get("lines") === "1",
+  };
+}
+export function sceneUrl(url, scene) {
+  const extras = new URLSearchParams();
+  if (scene.rival) extras.set("against", scene.rival);
+  if (scene.light !== "day") extras.set("light", scene.light);
+  if (scene.lines) extras.set("lines", "1");
+  return extras.size ? url + "&" + extras : url;
+}
 export function ghostUrl(
   session,
   drivers,

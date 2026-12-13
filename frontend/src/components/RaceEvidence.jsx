@@ -169,7 +169,7 @@ export function RaceMoments({ session }) {
                 </table>
               </details>
               <div className="ev-actions">
-                <Link className="ev-link" to={"/ghost-battle/" + session.id + "/race?lap=" + selected.first + "&driver=" + selected.a}>
+                <Link className="ev-link" to={"/ghost-battle/" + session.id + "/race?lap=" + selected.first + "&driver=" + selected.a+"&against="+selected.b+"&view=split"}>
                   Watch from lap {selected.first}
                 </Link>
                 <Link

@@ -4,8 +4,25 @@ import {
   parsePreferences,
   chooseField,
   ghostUrl,
+  sceneFrom,
+  sceneUrl,
   toggleChoice,
 } from "./preferences.js";
+test("shared moments preserve a chosen rival, lighting and tracing", () => {
+  const scene = { rival: "HAM", light: "dusk", lines: true };
+  const shared = sceneUrl(
+    ghostUrl("race", ["PIA", "ANT", "HAM"], 1, "ANT", "split"),
+    scene,
+  );
+  assert.deepEqual(
+    sceneFrom(new URL(shared, "https://example.org").searchParams),
+    scene,
+  );
+  assert.deepEqual(
+    sceneFrom(new URLSearchParams("light=bad&against=invalid")),
+    { rival: null, light: "day", lines: false },
+  );
+});
 test("personal classification follows a driver across teams and merges team selections", () => {
   const race = [
     { code: "ANT", team: "Mercedes" },

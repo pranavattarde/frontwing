@@ -3,6 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { SessionWorkspace } from "../SessionWorkspace";
 import { LoadStatus } from "../RaceEvidence";
 import { MomentActions } from "../paddock/MomentActions";
+import { sceneFrom, sceneUrl } from "../paddock/preferences";
 import { fetchGhostBattleRoster } from "@/lib/api";
 import { useRaceData } from "@/lib/raceEvidence";
 import { CircuitCanvas3D } from "../ghost-battle/CircuitCanvas3D";
@@ -131,7 +132,14 @@ function RaceClock({ session, index }) {
   const { manifest, jumps } = index;
   const end = manifest.duration_s;
   const limit = (t) => Math.min(Math.max(0, t), end);
-  const [focus, setFocus] = useState(query.get("driver"));
+  const [scene, setScene] = useState(() => sceneFrom(query));
+  const [focus, setFocus] = useState(
+    () =>
+      query.get("driver") ||
+      [...index.entries.values()].find((d) => Number(d.grid_position) === 1)
+        ?.code ||
+      jumps[0]?.driver,
+  );
   const [camera, setCamera] = useState(query.get("view") || "follow");
   const [current, setCurrent] = useState(() => {
     const requested = Number(query.get("lap"));
@@ -162,8 +170,14 @@ function RaceClock({ session, index }) {
     [session, index, drivers, current],
   );
   const record = useRaceData(encodeURIComponent(session.id) + "/evidence");
-  const currentLap =
+  const raceLap =
     jumps.findLast((l) => l.start <= current)?.lap ?? jumps[0].lap;
+  const focusLaps = index.byDriver.get(selected || focus);
+  const currentLap = lapAt(index, selected || focus, current)?.lap ?? raceLap;
+  function goTo(code, t) {
+    setFocus(code);
+    seek(t);
+  }
   function seek(t, stop = true) {
     if (stop) setPlay(false);
     clock.current = limit(t);
@@ -218,23 +232,34 @@ function RaceClock({ session, index }) {
           <h2>Race replay</h2>
         </div>
         <label>
-          Jump to lap
+          {selected || focus} · Jump to lap
           <select
             aria-label="Jump to lap"
             value={currentLap}
             onChange={(e) =>
-              seek(jumps.find((l) => l.lap === Number(e.target.value)).start)
+              seek(
+                (
+                  focusLaps?.find((l) => l.lap === Number(e.target.value)) ||
+                  jumps.find((l) => l.lap === Number(e.target.value))
+                ).start,
+              )
             }
           >
             {jumps.map((l) => (
               <option key={l.lap} value={l.lap}>
                 {l.lap} / {jumps.at(-1).lap}
+                {focusLaps && !focusLaps.some((r) => r.lap === l.lap)
+                  ? " · field"
+                  : ""}
               </option>
             ))}
           </select>
         </label>
         <MomentActions
-          href={raceUrl(session.id, current, selected || focus || "", camera)}
+          href={sceneUrl(
+            raceUrl(session.id, current, selected || focus || "", camera),
+            scene,
+          )}
           label={
             session.year +
             " " +
@@ -262,6 +287,8 @@ function RaceClock({ session, index }) {
               isPlaying={playing}
               onFocusChange={setFocus}
               cameraMode={camera}
+              scene={scene}
+              setScene={setScene}
               onCameraChange={setCamera}
             />
           ) : (
@@ -280,7 +307,7 @@ function RaceClock({ session, index }) {
           )}
           <div className="replay-transport">
             <div className="replay-transport-head">
-              <b>Lap {currentLap}</b>
+              <b>Race lap {raceLap}</b>
               <output aria-label="Race clock">{lapClock(current)}</output>
               <span>/ {lapClock(end)}</span>
             </div>
@@ -329,6 +356,30 @@ function RaceClock({ session, index }) {
           focus={selected}
         />
       </div>
+      {index.best.some(Boolean) && (
+        <nav
+          className="clock-events clock-fastest"
+          aria-label="Fastest recorded sectors"
+        >
+          <strong>Fastest sectors</strong>
+          {index.best.map(
+            (s, i) =>
+              s && (
+                <button
+                  key={i}
+                  type="button"
+                  disabled={s.start == null}
+                  onClick={() => goTo(s.driver, s.start)}
+                >
+                  <b>S{i + 1}</b> {s.seconds.toFixed(3)} s{" "}
+                  <span>
+                    {s.driver} · L{s.lap}
+                  </span>
+                </button>
+              ),
+          )}
+        </nav>
+      )}
       {record.value?.moments?.length > 0 && (
         <nav className="clock-events" aria-label="Replay key moments">
           <strong>Race changes</strong>
@@ -340,8 +391,9 @@ function RaceClock({ session, index }) {
               <button
                 key={m.id}
                 onClick={() => {
-                  setFocus(m.a);
-                  seek(line.start);
+                  setScene((s) => ({ ...s, rival: m.b }));
+                  setCamera("split");
+                  goTo(m.a, line.start);
                 }}
               >
                 L{m.first}–{m.last} · {m.a} / {m.b}

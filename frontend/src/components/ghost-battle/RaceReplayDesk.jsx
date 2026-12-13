@@ -5,7 +5,7 @@ import { TelemetryAnalysis } from "./TelemetryAnalysis";
 import { ReplayEngineer } from "../replay-engineer/ReplayEngineer";
 import { sampleAtTime } from "./replayMath";
 import { useSearchParams } from "react-router-dom";
-import { ghostUrl } from "../paddock/preferences";
+import { ghostUrl, sceneFrom, sceneUrl } from "../paddock/preferences";
 import { MomentActions } from "../paddock/MomentActions";
 import "./race-replay.css";
 
@@ -210,6 +210,9 @@ function DriverReadouts({ drivers, current, focus, setFocus, best }) {
 
 export function RaceReplayDesk({ data, onEdit }) {
   const [params] = useSearchParams();
+  const [scene, setScene] = useState(() =>
+    sceneFrom(data.shared ? params : null),
+  );
   const [camera, setCamera] = useState(
     (data.shared && params.get("view")) || "follow",
   );
@@ -326,12 +329,15 @@ export function RaceReplayDesk({ data, onEdit }) {
         </div>
         {!data.race_lap && (
           <MomentActions
-            href={ghostUrl(
-              data.session_id,
-              data.drivers.map((d) => d.code),
-              current,
-              focus,
-              camera,
+            href={sceneUrl(
+              ghostUrl(
+                data.session_id,
+                data.drivers.map((d) => d.code),
+                current,
+                focus,
+                camera,
+              ),
+              scene,
             )}
             label={
               data.year +
@@ -360,6 +366,8 @@ export function RaceReplayDesk({ data, onEdit }) {
             isPlaying={playing}
             focusCode={focus}
             cameraMode={camera}
+            scene={scene}
+            setScene={setScene}
             onCameraChange={setCamera}
             onFocusChange={setFocus}
             raceMode={data.race_lap != null}
