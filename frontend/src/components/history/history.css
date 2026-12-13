@@ -1,0 +1,415 @@
+.hist {
+  --ev-accent: var(--red);
+  --ev-ink: var(--ink);
+  --ev-rule: var(--rule);
+  --ev-paper: var(--paper);
+  --hist-mono: 600 0.77rem/1.4 var(--font-mono, monospace);
+  font-variant-numeric: tabular-nums;
+}
+.hist-header,
+.hist-toolbar,
+.hist-heading,
+.hist-score,
+.hist-key,
+.hist-drivers,
+.hist-header nav,
+.hist [data-line] > span,
+.hist-key span {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.hist-header,
+.hist-heading,
+.hist-score {
+  justify-content: space-between;
+}
+.hist-header {
+  padding-bottom: 1.2rem;
+  border-bottom: 2px solid var(--ink);
+  align-items: flex-end;
+}
+.hist-header h1 {
+  font: italic 800 clamp(3rem, 6.5vw, 6.7rem) / 0.96 var(--font-display);
+  letter-spacing: -0.03em;
+  margin: 0.55rem 0 0;
+}
+.hist-header nav {
+  gap: 0;
+  border: 1px solid var(--ink);
+  flex-wrap: nowrap;
+}
+.hist-header a {
+  display: grid;
+  place-items: center;
+  min-height: 44px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  padding: 0 1rem;
+}
+.hist-header a[aria-current] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.hist-toolbar {
+  padding: 1.1rem 0;
+  align-items: flex-end;
+  border-bottom: 1px solid var(--rule);
+}
+.hist-pick {
+  min-width: 0;
+  flex: 1 1 9rem;
+}
+.hist-pick span,
+.hist-heading small,
+.hist-key,
+.hist-ledger thead {
+  font: var(--hist-mono);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.hist-pick span {
+  display: block;
+  margin-bottom: 0.38rem;
+}
+.hist select,
+.hist-change button {
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--keyline);
+  border-radius: 0;
+  font-size: 1rem;
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  padding: 0.5rem;
+}
+.hist-grid-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.85fr) minmax(330px, 1fr);
+  margin-top: 1.3rem;
+  gap: clamp(1rem, 3vw, 3rem);
+}
+.hist-main {
+  min-width: 0;
+}
+.hist-heading {
+  margin: 0.5rem 0 0.85rem;
+  gap: 0.4rem;
+}
+.hist-heading h2,
+.hist-read h3 {
+  font: 800 clamp(2rem, 3.45vw, 4rem) / 1 var(--font-display);
+  letter-spacing: -0.02em;
+  margin: 0;
+}
+.hist-heading strong {
+  font: italic 800 clamp(2.2rem, 3.75vw, 4.1rem) / 1 var(--font-display);
+  color: var(--red);
+}
+.hist-heading small {
+  display: block;
+  text-align: end;
+  margin-top: 0.25rem;
+}
+.hist-help,
+.hist-read p,
+.hist-empty {
+  color: var(--muted);
+  font-size: 0.94rem;
+  line-height: 1.46;
+  max-width: 82ch;
+  margin: 0;
+}
+.hist-empty {
+  min-height: 180px;
+  display: grid;
+  align-content: center;
+  background: var(--panel);
+  padding: 1rem;
+}
+.hist-key {
+  column-gap: 1.3rem;
+  margin: 1.25rem 0;
+}
+.hist [data-line] {
+  --trace: var(--red);
+}
+.hist [data-line="1"] {
+  --trace: var(--wet);
+}
+.hist [data-line="2"] {
+  --trace: var(--ink);
+}
+.hist [data-line] > span,
+.hist-key span {
+  gap: 0.45rem;
+}
+.hist [data-line] i {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  background: var(--trace);
+  border: 1px solid var(--paper);
+}
+.hist [data-line="1"] i {
+  border-radius: 100%;
+}
+.hist [data-line="2"] i {
+  transform: rotate(45deg);
+}
+.hist-plot {
+  height: clamp(176px, 18vw, 268px);
+  margin: 1.65rem 0.65rem 2.9rem 3.95rem;
+  position: relative;
+  isolation: isolate;
+}
+.hist-grid {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 1px solid var(--rule);
+}
+.hist-grid.zero {
+  border-color: var(--keyline);
+  border-top-style: dashed;
+}
+.hist-grid span,
+.hist-x {
+  position: absolute;
+  font: var(--hist-mono);
+  font-size: 0.7rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.hist-grid span {
+  right: calc(100% + 0.45rem);
+  transform: translateY(-55%);
+}
+.hist-x {
+  top: calc(100% + 0.75rem);
+  transform: translateX(-50%);
+}
+.hist-hair {
+  position: absolute;
+  top: -0.5rem;
+  bottom: -0.5rem;
+  border-left: 1px dashed var(--ink);
+}
+.hist-plot svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  stroke: var(--trace);
+  stroke-width: 1.8;
+}
+.hist-plot [data-line] i {
+  position: absolute;
+  width: clamp(6px, 0.8vw, 10px);
+  height: clamp(6px, 0.8vw, 10px);
+  translate: -50% -50%;
+}
+.hist-plot [data-line] i.chosen {
+  width: 11px;
+  height: 11px;
+  outline: 1px solid var(--trace);
+}
+.hist-plot input[type="range"] {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  margin: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: crosshair;
+  touch-action: pan-y;
+  appearance: none;
+}
+.hist-plot input::-webkit-slider-thumb {
+  appearance: none;
+  width: 1px;
+  height: 1px;
+}
+.hist-plot input::-moz-range-thumb {
+  width: 1px;
+  height: 1px;
+}
+.hist-plot:focus-within {
+  outline: 2px solid var(--red);
+  outline-offset: 9px;
+}
+.hist-read {
+  background: var(--panel);
+  border-top: 3px solid var(--ink);
+  padding: clamp(0.8rem, 1.6vw, 1.45rem);
+  min-width: 0;
+}
+.hist-read h3 {
+  font-size: clamp(1.6rem, 2.1vw, 2.3rem);
+  margin: 1.18rem 0;
+}
+.hist-change {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+}
+.hist-change button {
+  font: 800 1.6rem/1 var(--font-display);
+}
+.hist-change select {
+  background: var(--paper);
+  border-inline: none;
+}
+.hist-read article {
+  border-top: 1px solid var(--rule);
+  padding: 0.65rem 0;
+}
+.hist-score {
+  font-weight: 700;
+  gap: 0.2rem 0.65rem;
+}
+.hist-score strong {
+  font: 800 1.8rem/1 var(--font-display);
+  color: var(--trace);
+}
+.hist-read p {
+  font-size: 0.86rem;
+  margin-top: 0.3rem;
+}
+.hist-drivers {
+  gap: 0.1rem 0.9rem;
+}
+.hist-drivers a {
+  display: flex;
+  align-items: center;
+  min-height: 42px;
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+  font-size: 0.83rem;
+  font-weight: 700;
+}
+.hist-drivers a:first-child {
+  color: var(--red);
+}
+.hist-movement {
+  font-size: 1.04rem;
+  line-height: 1.5;
+  max-width: 88ch;
+  padding-top: 1rem;
+}
+.hist-method summary {
+  width: fit-content;
+  cursor: pointer;
+  color: var(--red);
+  font-weight: 700;
+  padding-block: 0.65rem;
+}
+.hist-method .hist-help {
+  margin-bottom: 0.6rem;
+}
+.hist-ledger {
+  border-top: 2px solid var(--ink);
+  padding: 1rem 0;
+  margin-top: 1.5rem;
+}
+.hist-overflow {
+  max-width: 100%;
+  overflow-x: auto;
+  margin-top: 1rem;
+}
+.hist-overflow table {
+  width: 100%;
+  white-space: nowrap;
+  text-align: right;
+  border-collapse: collapse;
+}
+.hist-overflow :is(th, td) {
+  padding: 0.8rem 0.75rem;
+  border-bottom: 1px solid var(--rule);
+}
+.hist-overflow th:first-child {
+  position: sticky;
+  left: 0;
+  background: var(--paper);
+  text-align: left;
+}
+.hist-overflow .current,
+.hist-overflow .current th {
+  background: var(--panel);
+}
+.hist-overflow button {
+  min-height: 44px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.hist-overflow button[aria-pressed="true"] {
+  color: var(--red);
+}
+.hist-overflow th:has(button) {
+  padding-block: 0;
+}
+@media (max-width: 950px) {
+  .hist-grid-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .hist-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .hist-overflow :is(th, td) {
+    font-size: 0.84rem;
+    padding-inline: 0.55rem;
+  }
+}
+@media (max-width: 540px) {
+  .hist-heading {
+    display: block;
+  }
+  .hist-heading > div {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    margin-top: 0.4rem;
+  }
+  .hist-header nav {
+    width: 100%;
+  }
+  .hist-header nav a {
+    flex: 1;
+    padding-inline: 0.35rem;
+  }
+  .hist-main .desk-rubric {
+    font-size: 0.68rem;
+  }
+  .hist-pick span {
+    font-size: 0.7rem;
+  }
+  .hist-toolbar {
+    gap: 0.7rem;
+  }
+  .hist-plot {
+    margin-inline: 3.5rem 0.45rem;
+  }
+  .hist-plot [data-line] i.chosen {
+    width: 8px;
+    height: 8px;
+  }
+  .hist-grid span,
+  .hist-x {
+    font-size: 0.63rem;
+  }
+  .hist-overflow th:first-child {
+    max-width: 35vw;
+    white-space: normal;
+  }
+  .hist-overflow button {
+    padding-block: 0.25rem;
+  }
+}

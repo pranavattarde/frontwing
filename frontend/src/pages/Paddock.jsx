@@ -79,11 +79,23 @@ function Field({ race, prefs, update }) {
                     <small>Points</small>
                     {d.points == null ? "N/A" : Number(d.points)}
                   </div>
-                  <Link
-                    to={"/ghost-battle/" + race.id + "/race?driver=" + d.code}
-                  >
-                    Follow {d.code}
-                  </Link>
+                  <div className="pad-links">
+                    <Link
+                      to={"/ghost-battle/" + race.id + "/race?driver=" + d.code}
+                    >
+                      Follow {d.code}
+                    </Link>
+                    <Link
+                      to={
+                        "/history?tab=dna&driver=" +
+                        d.code +
+                        "&year=" +
+                        race.year
+                      }
+                    >
+                      Driver DNA
+                    </Link>
+                  </div>
                 </li>
               ))}
             </ul>
@@ -102,6 +114,9 @@ function Field({ race, prefs, update }) {
                 Explore recorded laps
               </Link>
               <Link to={"/strategy/" + race.id}>Test a pit strategy</Link>
+              <Link to={"/history?tab=teams&year=" + race.year}>
+                Team development
+              </Link>
             </nav>
           </>
         ) : (

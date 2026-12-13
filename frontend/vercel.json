@@ -12,6 +12,7 @@
   ],
   "rewrites": [
     { "source": "/paddock", "destination": "/index.html" },
+    { "source": "/history", "destination": "/index.html" },
     { "source": "/ghost-battle/:raceId/race", "destination": "/index.html" },
     { "source": "/strategy", "destination": "/strategy/index.html" },
     { "source": "/ghost-battle", "destination": "/ghost-battle/index.html" },

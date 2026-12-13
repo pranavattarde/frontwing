@@ -89,7 +89,14 @@ jobs:
         run: npm run lint
       - name: Test recorded sessions, analysis, strategy and paddock
         working-directory: frontend
-        run: node --test src/components/race-clock/clock.test.js src/components/ghost-battle/replayAnalysis.test.mjs src/components/replay-engineer/evidence.test.mjs src/components/strategy-scenarios/model.test.mjs src/components/paddock/preferences.test.mjs
+        run: >-
+          node --test src/components/race-clock/clock.test.js
+          src/components/ghost-battle/replayAnalysis.test.mjs
+          src/components/ghost-battle/clipRecorder.test.mjs
+          src/components/replay-engineer/evidence.test.mjs
+          src/components/strategy-scenarios/model.test.mjs
+          src/components/paddock/preferences.test.mjs
+          src/components/history/historyModel.test.js
 
   # =========================================================================
   # 2. FRONTEND PRODUCTION BUILD GATE
@@ -195,7 +202,7 @@ jobs:
           node tests/investigation_jobs.test.js
           node tests/circuit_geometry.test.js
           node tests/hero_cadence.test.js
-          node --test tests/replay-cache.test.js
+          node --test tests/replay-cache.test.js tests/insights.test.js
 
       - name: Exercise archive edits through a browser and the real gateway
         env:

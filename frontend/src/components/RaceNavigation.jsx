@@ -220,7 +220,27 @@ export function RaceNavigation() {
                   className="desk-tools-menu"
                   aria-label="Paddock tools"
                 >
-                  <Link to="/paddock" onClick={()=>setMenuOpen(false)}>My paddock</Link>
+                  <Link to="/paddock" onClick={() => setMenuOpen(false)}>
+                    My paddock
+                  </Link>
+                  <Link
+                    to="/history?tab=dna"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Driver DNA
+                  </Link>
+                  <Link
+                    to="/history?tab=teams"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Team development
+                  </Link>
+                  <Link
+                    to="/ghost-battle/latest/race"
+                    onClick={() => setMenuOpen(false)}
+                  >
+                    Race Time Machine
+                  </Link>
                   <button
                     onClick={() => {
                       setMenuOpen(false);

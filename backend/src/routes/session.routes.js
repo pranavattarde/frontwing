@@ -10,6 +10,23 @@ const { z } = require('zod');
 const router = Router();
 
 const { featuredRace } = require('../services/featured-race.service');
+const { insights } = require('../services/insights');
+
+const insightsQuery = z.object({
+  year: z.string().regex(/^(19|20)\d{2}$/).transform(Number).optional(),
+  driver: z.string().regex(/^[a-zA-Z0-9]{2,3}$/).transform(value => value.toUpperCase()).optional()
+});
+
+router.get('/insights/:report(teams|dna)', async (req, res, next) => {
+  const params = insightsQuery.safeParse(req.query);
+  if (!params.success) return res.status(400).json({ error: 'Use a four-digit year and a driver code.' });
+  try {
+    const result = await insights(req.params.report, params.data);
+    if (!result) return res.status(404).json({ error: 'No classified races for that year or driver.' });
+    res.set('Cache-Control', 'public, max-age=60');
+    return res.json(result);
+  } catch (error) { next(error); }
+});
 
 router.get('/latest/feature', async (req, res, next) => {
   try {

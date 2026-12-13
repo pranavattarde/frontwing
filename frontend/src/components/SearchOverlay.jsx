@@ -18,6 +18,26 @@ const navigation = [
     detail: "Compare authentic flying laps in 3D",
     path: "/ghost-battle",
   },
+  {
+    label: "Race Time Machine",
+    detail: "Full race replay, fastest sectors and Battle Studio video export",
+    path: "/ghost-battle/latest/race",
+  },
+  {
+    label: "Driver DNA",
+    detail: "Compare pace, consistency, throttle and braking across seasons",
+    path: "/history?tab=dna",
+  },
+  {
+    label: "Team Development Tracker",
+    detail: "Compare constructors by round",
+    path: "/history?tab=teams",
+  },
+  {
+    label: "My paddock",
+    detail: "Favourite drivers, teams and saved moments",
+    path: "/paddock",
+  },
 ];
 const questions = [
   "Why did Hamilton win the 2024 British Grand Prix?",
