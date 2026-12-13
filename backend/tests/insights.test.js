@@ -1,13 +1,54 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { Client } = require('pg');
-const { createInsights, pace, sampleLap, teams } = require('../src/services/insights');
+const {
+  createInsights,
+  pace,
+  sampleLap,
+  sampleRace,
+  teams,
+  calendarOrder
+} = require('../src/services/insights');
 
 const buckets = Array.from({ length: 50 }, (_, i) => ({
   speed: 180 + i,
   throttle: i < 30 ? 95 : 80,
   brake: i >= 40
 }));
+
+test('historical intervals fill eligible laps only, with one vote per lap and database corrections first', () => {
+  const request = { sid: '2025_bahrain_gp_race', id: 'max_verstappen', code: 'VER', numbers: [22, 13] };
+  const points = sampleRace(request, [{ lap: 22, buckets }]);
+  assert.equal(points.length, 2);
+  assert.equal(points[0].full, 60);
+  assert.equal(points[1].bundled, true);
+  assert.equal(points[1].brake, (100 * 18) / 52);
+  assert.equal(sampleRace({ ...request, numbers: [] }, []).length, 0);
+  assert.equal(sampleRace({ ...request, sid: 'unavailable' }, []).length, 0);
+  assert.equal(
+    sampleRace({ ...request, numbers: Array.from({ length: 90 }, (_, i) => i + 1) }, []).length,
+    5
+  );
+});
+
+test('classifications use calendar order without overwriting original race identities', () => {
+  const rows = [
+    { session_id: 'first', year: 2026, name: 'Earlier GP', round: 4 },
+    { session_id: 'second', year: 2026, name: 'Later GP', round: 5 }
+  ];
+  const calendar = {
+    gps: [
+      { name: 'Later GP', year: 2026, round: 3 },
+      { name: 'Earlier GP', year: 2025, round: 8 }
+    ]
+  };
+  const result = calendarOrder(rows, calendar);
+  assert.equal(result[0].session_id, 'second');
+  assert.equal(result[0].archive_round, 5);
+  assert.equal(result[1].round, 4);
+  assert.equal(rows[1].round, 5);
+  assert.deepEqual(calendarOrder(rows, null), rows);
+});
 
 test('pace and dispersion use matching-lap percentages and minimum coverage', () => {
   assert.deepEqual(pace([{ deltas: [-1, 0, 0, 1, 6] }]), { laps: 5, pace_pct: 0, consistency_pct: 1 });
@@ -106,7 +147,9 @@ test(
         INSERT INTO lap_evidence VALUES ('2025','D1',6,'{"in":true}',false,NULL);
         UPDATE laps SET lap_time_ms=170000 WHERE driver_id='1' AND lap_number=7;
       `);
-      await client.query("INSERT INTO telemetry_metadata VALUES ('2025','1',8,$1)", [JSON.stringify(buckets)]);
+      await client.query("INSERT INTO telemetry_metadata VALUES ('2025','1',8,$1)", [
+        JSON.stringify(buckets)
+      ]);
       // Production uses a connection pool. Serialize the three seasonal
       // reads on this test's one connection to share its temporary tables.
       let previous = Promise.resolve();

@@ -1,4 +1,6 @@
 const { pool } = require('../config/db');
+const intervals = require('../../database/telemetry-intervals.json');
+const { GhostBattleService } = require('./ghost_battle.service');
 
 // Historical imports can contain more than one session per weekend and more
 // than one database identity for a single entrant. Count each exactly once.
@@ -55,10 +57,10 @@ const PACE = `
 // Read a bounded sample for the selected driver only. Prefer validated
 // traces and sample across the race instead of always taking the fastest lap.
 const TRACES = `
-  SELECT d.sid, t.raw, t.buckets FROM jsonb_to_recordset($1::jsonb)
+  SELECT d.sid, t.lap, t.raw, t.buckets FROM jsonb_to_recordset($1::jsonb)
     AS d(sid text, id text, code text, numbers integer[])
   CROSS JOIN LATERAL (
-    SELECT CASE WHEN e.car THEN e.samples->'car' END AS raw, m.sample_data AS buckets
+    SELECT n.lap, CASE WHEN e.car THEN e.samples->'car' END AS raw, m.sample_data AS buckets
     FROM unnest(d.numbers) n(lap)
     LEFT JOIN lap_evidence e ON e.session_id=d.sid AND e.driver=d.code AND e.lap=n.lap
     LEFT JOIN telemetry_metadata m ON m.session_id=d.sid AND m.driver_id=d.id AND m.lap_number=n.lap
@@ -142,14 +144,45 @@ function style(rows, traces) {
   return {
     ...pace(rows),
     telemetry_laps: values.length,
+    bundled_laps: values.filter((v) => v.bundled).length,
     full_throttle_pct: round(median(values.map((v) => v.full)), 1),
     brake_pct: round(median(values.map((v) => v.brake)), 1),
     peak_kmh: values.length ? Math.max(...values.map((v) => v.peak)) : null
   };
 }
 
-function race({ session_id, year, round, name, circuit, circuit_id }) {
-  return { session_id, year, round, name, circuit, circuit_id };
+function race({ session_id, year, round, name, circuit, circuit_id, archive_round }) {
+  return { session_id, year, round, name, circuit, circuit_id, archive_round };
+}
+
+// Older imports numbered rounds before calendar revisions. Match on event
+// identity, never on a now-ambiguous number, and retain the stored identifier.
+function calendarOrder(field, schedule) {
+  if (!schedule?.gps?.length) return field;
+  const events = new Map(schedule.gps.map((gp) => [gp.name.toLowerCase(), gp]));
+  return field
+    .map((row) => {
+      const gp = events.get(row.name.toLowerCase());
+      if (!gp || gp.year !== row.year || !(gp.round > 0) || gp.round === row.round) return row;
+      return { ...row, archive_round: row.round, round: gp.round };
+    })
+    .sort((a, b) => a.round - b.round);
+}
+
+async function loadCalendar(year) {
+  let timer;
+  try {
+    return await Promise.race([
+      GhostBattleService.getAvailableGPs(year),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve(null), 2000);
+      })
+    ]);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function teamKey(row) {
@@ -203,6 +236,28 @@ function teams(rows) {
   return results.sort((a, b) => b.points - a.points || b.wins - a.wins || a.name.localeCompare(b.name));
 }
 
+// Some installations keep old lap files only on the worker. Their interval
+// counts ship with the gateway so a comparison never needs 100 remote reads.
+function sampleRace({ sid, id, code, numbers }, samples) {
+  const byLap = new Map();
+  for (const row of samples) {
+    const point = sampleLap(row);
+    if (point) byLap.set(row.lap, point);
+  }
+  const field = intervals[sid];
+  if (field && byLap.size < 5) {
+    const allowed = new Set(numbers);
+    const key = Object.keys(field).find((driver) => id.endsWith('_' + driver));
+    const bundled = field[id] || field[code.toLowerCase()] || field[key] || [];
+    for (const [lap, count, full, brake, peak] of bundled) {
+      if (byLap.size >= 5) break;
+      if (!allowed.has(lap) || byLap.has(lap)) continue;
+      byLap.set(lap, { full: (100 * full) / count, brake: (100 * brake) / count, peak, bundled: true });
+    }
+  }
+  return [...byLap.values()];
+}
+
 async function dna(db, rows) {
   const input = rows
     .filter((r) => r.numbers.length)
@@ -213,13 +268,8 @@ async function dna(db, rows) {
       numbers: r.numbers
     }));
   const samples = input.length ? (await db.query(TRACES, [JSON.stringify(input)])).rows : [];
-  const traces = new Map();
-  for (const row of samples) {
-    const lap = sampleLap(row);
-    if (!lap) continue;
-    if (!traces.has(row.sid)) traces.set(row.sid, []);
-    traces.get(row.sid).push(lap);
-  }
+  const bySession = group(samples, (r) => r.sid);
+  const traces = new Map(input.map((r) => [r.sid, sampleRace(r, bySession.get(r.sid) || [])]));
   return [...group(rows, (r) => r.year)].map(([year, entries]) => ({
     year,
     races: entries.length,
@@ -236,7 +286,7 @@ async function dna(db, rows) {
 
 // Coalesce concurrent requests. Bound both the number of cached seasons and
 // driver reports, never caching raw trace JSON or failed reads.
-function createInsights(db) {
+function createInsights(db, calendar = async () => null) {
   const cache = new Map();
   function cached(key, load) {
     const hit = cache.get(key);
@@ -280,13 +330,16 @@ function createInsights(db) {
       chosen.map((y) =>
         cached('pace:' + y, async () => {
           const roster = field.filter((r) => r.year === y);
-          const data = await db.query(PACE, [
-            roster.map((r) => r.session_id),
-            roster.map((r) => r.driver_id),
-            roster.map((r) => r.code)
+          const [schedule, data] = await Promise.all([
+            calendar(y),
+            db.query(PACE, [
+              roster.map((r) => r.session_id),
+              roster.map((r) => r.driver_id),
+              roster.map((r) => r.code)
+            ])
           ]);
           const byId = new Map(data.rows.map((r) => [r.session_id + ':' + r.driver_id, r]));
-          return roster.map((r) => ({
+          return calendarOrder(roster, schedule).map((r) => ({
             ...r,
             deltas: [],
             numbers: [],
@@ -306,4 +359,12 @@ function createInsights(db) {
   };
 }
 
-module.exports = { insights: createInsights(pool), createInsights, sampleLap, pace, teams };
+module.exports = {
+  insights: createInsights(pool, loadCalendar),
+  createInsights,
+  sampleLap,
+  sampleRace,
+  pace,
+  teams,
+  calendarOrder
+};

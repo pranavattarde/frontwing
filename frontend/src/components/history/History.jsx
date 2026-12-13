@@ -216,8 +216,11 @@ function RaceReadout({
                   </p>
                   {!teams && (
                     <p>
-                      {r.telemetry_laps || 0} telemetry laps ·{" "}
-                      {formatMetric(r.peak_kmh, "peak_kmh")}
+                      {r.telemetry_laps || 0} telemetry laps
+                      {r.bundled_laps
+                        ? " (" + r.bundled_laps + " archived)"
+                        : ""}{" "}
+                      · {formatMetric(r.peak_kmh, "peak_kmh")}
                     </p>
                   )}
                   <div className="hist-drivers">
@@ -535,10 +538,11 @@ function Comparison({ data, teams, query, setQuery }) {
             </p>
             {!teams && (
               <p className="hist-help">
-                We sample up to five available telemetry laps per race. Throttle
-                and braking use the median lap share of sampled intervals. A
-                circuit match uses the venue, so a layout change or resurfacing
-                can affect year-to-year results.
+                We sample up to five available telemetry laps per race. Archived
+                FastF1 readings fill gaps where the database has no car data.
+                Throttle and braking use the median lap share of sampled
+                intervals. A circuit match uses the venue, so a layout change or
+                resurfacing can affect year-to-year results.
               </p>
             )}
           </details>

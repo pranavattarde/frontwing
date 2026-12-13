@@ -38,7 +38,9 @@ jobs:
           pip install flake8
 
       - name: Verify bundled telemetry coverage and checksums
-        run: python database/seeds/telemetry_manifest.py --check
+        run: |
+          python database/seeds/telemetry_manifest.py --check
+          python .github/scripts/test_reconcile_archive.py
 
       - name: Run Flake8 linter
         run: |

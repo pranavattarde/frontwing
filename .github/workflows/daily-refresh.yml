@@ -113,3 +113,16 @@ jobs:
       - name: Flag incomplete publication
         if: failure()
         run: echo "::error::A recent completed race still lacks confirmed classification or timing. Inspect the reconciliation step for the affected round."
+
+  archive:
+    name: Fill missing historical race results
+    needs: [refresh-hero, reconcile]
+    if: github.event_name == 'workflow_dispatch' || github.event.schedule == '31 3 * * *'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check three seasons and retrieve up to two missing classifications
+        run: python .github/scripts/reconcile_archive.py --refresh

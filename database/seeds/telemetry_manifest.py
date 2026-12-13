@@ -8,9 +8,24 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTPUT = ROOT / "backend/database/telemetry-manifest.json"
+SUMMARY = OUTPUT.with_name("telemetry-intervals.json")
 
 
-def manifest():
+def counts(samples):
+    """Keep counts, not rounded percentages or duplicate raw car channels."""
+    if len(samples) < 40 or not all(
+        isinstance(p.get("speed"), (float, int)) and 0 <= p["speed"] <= 450
+        and isinstance(p.get("throttle"), (float, int)) and 0 <= p["throttle"] <= 100
+        and isinstance(p.get("brake"), bool) for p in samples
+    ):
+        return None
+    peak = max(p["speed"] for p in samples)
+    if peak:
+        return [len(samples), sum(p["throttle"] >= 95 for p in samples),
+                sum(p["brake"] for p in samples), peak]
+
+
+def manifest(intervals=None):
     names = subprocess.check_output(["git", "ls-files", "-z", "ai_services/cache/telemetry/*.json"], cwd=ROOT)
     sessions = {}
     for name in sorted(filter(None, names.decode("utf-8").split("\0"))):
@@ -18,11 +33,13 @@ def manifest():
         match = re.fullmatch(r"(.+?_(?:race|sprint|qualifying|fp[123]))_(.+)_(\d+)", path.stem, re.I)
         if not match:
             raise ValueError("Unrecognized artifact " + path.name)
-        session, driver, _ = match.groups()
+        session, driver, lap = match.groups()
         data = path.read_bytes().replace(b"\r\n", b"\n")
         samples = json.loads(data)
         if not isinstance(samples, list) or not samples:
             raise ValueError("Empty telemetry artifact " + path.name)
+        if intervals is not None and (row := counts(samples)):
+            intervals.setdefault(session, {}).setdefault(driver, []).append([int(lap), *row])
         group = sessions.setdefault(session, {"laps": 0, "drivers": set(), "digest": hashlib.sha256()})
         group["laps"] += 1
         group["drivers"].add(driver)
@@ -32,9 +49,16 @@ def manifest():
 
 
 if __name__ == "__main__":
-    output = json.dumps(manifest(), ensure_ascii=False, indent=2) + "\n"
-    if "--check" in sys.argv:
-        if output != OUTPUT.read_text(encoding="utf-8"):
-            raise SystemExit("Telemetry manifest differs from the tracked samples")
-    else:
-        OUTPUT.write_text(output, encoding="utf-8", newline="\n")
+    intervals = {}
+    output = json.dumps(manifest(intervals), ensure_ascii=False, indent=2) + "\n"
+    for session, drivers in intervals.items():
+        for rows in drivers.values():
+            # Use the same deterministic sampling order as the database.
+            rows.sort(key=lambda row: hashlib.md5(f"{session}:{row[0]}".encode(), usedforsecurity=False).hexdigest())
+    summary = json.dumps(intervals, ensure_ascii=False, separators=(",", ":")) + "\n"
+    for target, content in ((OUTPUT, output), (SUMMARY, summary)):
+        if "--check" in sys.argv:
+            if content != target.read_text(encoding="utf-8"):
+                raise SystemExit(target.name + " differs from the tracked samples")
+        else:
+            target.write_text(content, encoding="utf-8", newline="\n")
