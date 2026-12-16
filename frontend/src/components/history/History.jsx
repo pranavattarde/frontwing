@@ -585,6 +585,9 @@ export default function History() {
         </nav>
       </header>
       {record.value && record.error && <LoadStatus record={record} />}
+      {record.value?.stale && (
+        <p role="status" className="desk-notice">Showing a saved analysis. <button onClick={record.retry}>Retry</button></p>
+      )}
       {record.value ? (
         <Comparison data={record.value} {...{ query, setQuery, teams }} />
       ) : (

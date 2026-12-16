@@ -1,5 +1,6 @@
 import { usePublication } from "./publication";
 import { getBackendUrl } from "./api";
+import { withArchive } from "./publicArchive";
 
 const cache = new Map();
 const pending = new Map();
@@ -10,22 +11,22 @@ function read(path, dynamic = false) {
   if (!pending.has(path)) {
     // Coalesce concurrent subscribers. A component unmount must not cancel
     // another component's copy of the same request.
-    const request = fetch(getBackendUrl() + "/sessions/" + path, {
+    const request = withArchive("sessions/" + path, () => fetch(getBackendUrl() + "/sessions/" + path, {
       cache: "no-cache",
       signal: AbortSignal.timeout(160_000),
     })
       .then(async (response) => {
         const body = await response.json().catch(() => null);
         if (!response.ok)
-          throw new Error(
+          throw Object.assign(new Error(
             body?.error || body?.message || "The timing archive could not be reached.",
-          );
-        if (body && !body.pending && !dynamic) {
+          ), { status: response.status });
+        if (body && !body.pending && !body.stale && !dynamic) {
           if (cache.size >= 32) cache.delete(cache.keys().next().value);
           cache.set(path, { value: body, time: Date.now() });
         }
         return body;
-      })
+      }))
       .finally(() => pending.delete(path));
     pending.set(path, request);
   }

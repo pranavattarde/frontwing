@@ -252,7 +252,9 @@ export function FeaturedRace() {
               ? m.kind === "pit"
                 ? `${b} led into the pit cycle. By the end of lap ${m.last}, ${a} was ahead. Follow the gap across both stops.`
                 : `${b} led at the end of lap ${m.first}. On lap ${m.last}, ${a} crossed the line first. Compare the two laps.`
-              : "Explore the latest classification, trace where drivers gained time and replay their recorded laps."}
+              : data?.stale
+                ? "Explore the saved classification and compare recorded lap times."
+                : "Explore the latest classification, trace where drivers gained time and replay their recorded laps."}
           </p>
           <div className="desk-story-actions">
             <Link className="feature-button" to={briefing}>
@@ -286,7 +288,7 @@ export function FeaturedRace() {
         </figure>
       </section>
       {hasCrossings && <GapChart key={data.id + "/" + m.id} feature={data} />}
-      {error && (
+      {(error || data?.stale) && (
         <p className="desk-status" role="status">
           {data
             ? "Showing the last saved race briefing."
@@ -301,7 +303,7 @@ export function FeaturedRace() {
           Reading the latest classified race…
         </p>
       )}
-      {data && !m && !error && (
+      {data && !m && !error && !data.stale && (
         <p className="desk-status">
           The latest classification is available. Verified timing moments will
           appear here when published.

@@ -99,18 +99,32 @@ app.use((err, req, res, next) => {
   next(err);
 });
 
-// General API rate limiter safety net
-app.get('/live', (_req, res) => res.json({ live: true }));
+// Infrastructure probes must never keep a sleeping database awake.
+app.get(['/live', '/health'], (_req, res) => res.json({
+  live: true, status: 'healthy', service: 'frontwing-backend',
+  release: process.env.RENDER_GIT_COMMIT || process.env.RELEASE_SHA || null
+}));
 
-// Basic health check endpoint
-app.get(['/health', '/ready'], async (req, res) => {
+// A cold boot during a database suspension must still pass liveness. Gate all
+// other traffic until startup migrations have committed, including /ready.
+let ensureStorage;
+app.use(async (_req, res, next) => {
+  if (!ensureStorage) return next();
+  try {
+    if (await ensureStorage()) return next();
+    return res.status(503).set('Retry-After', '30').json({ status: 'unhealthy', error: 'Storage unavailable' });
+  } catch (error) { return next(error); }
+});
+
+app.get('/ready', async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     // Ping PostgreSQL
     await pool.query('SELECT state, priced_answers FROM investigation_job_metrics LIMIT 0');
     const dbStatus = 'connected';
     
     // Ping Redis
-    const redisStatus = redisClient.isOpen ? 'connected' : 'disconnected';
+    const redisStatus = redisClient.isReady ? 'connected' : 'disconnected';
     
     res.json({
       status: 'healthy',
@@ -120,7 +134,7 @@ app.get(['/health', '/ready'], async (req, res) => {
       release: process.env.RENDER_GIT_COMMIT || process.env.RELEASE_SHA || null
     });
   } catch (error) {
-    res.status(500).json({
+    res.status(503).json({
       status: 'unhealthy',
       error: process.env.NODE_ENV === 'production' ? 'Database connection check failed' : error.message
     });
@@ -170,6 +184,7 @@ app.use('/sessions', sessionRoutes);
 const { requireMaintenance } = require('./middleware/maintenance');
 const { fetchAI } = require('./services/ai-client');
 const { GhostBattleService } = require('./services/ghost_battle.service');
+const { invalidatePublic } = require('./services/publications');
 
 app.post('/api/ghost-battle/refresh-latest', requireMaintenance, async (_req, res, next) => {
   try { return res.json(await GhostBattleService.publishLatestReplay()); }
@@ -181,7 +196,11 @@ app.post('/api/sessions/sync-latest', requireMaintenance, async (_req, res, next
     const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
     const reply = await fetchAI(base + '/sessions/sync-latest', { method: 'POST', signal: AbortSignal.timeout(150000) });
     if (!reply.ok) return res.status(503).json({ error: 'Published timing could not be synchronized' });
-    return res.json(await reply.json());
+    const data = await reply.json();
+    if (data.status === 'published') {
+      await Promise.all([invalidatePublic(), GhostBattleService.invalidateSession(data.session_id)]);
+    }
+    return res.json(data);
   } catch (error) { next(error); }
 });
 
@@ -193,7 +212,7 @@ app.get(['/api/editorial/current', '/editorial/current'], EditorialController.ge
 app.post(['/api/editorial/refresh', '/editorial/refresh'], requireMaintenance, EditorialController.refresh);
 
 // Global safe error handling middleware (prevents leaking internal stack traces / SQL errors)
-app.use((err, req, res, next) => {
+app.use((err, req, res, _next) => {
   console.error('[Global Error Handler] Unhandled exception:', err.stack || err);
 
   if (err.message && err.message.includes('not allowed by CORS policy')) {
@@ -233,27 +252,27 @@ wss.on('connection', (ws) => {
   });
 });
 
-const { runDatabaseMigrations } = require('./services/migration.service');
+const { runDatabaseMigrations, storageGate } = require('./services/migration.service');
+
+function startJobs() {
+  startWorker(require('./services/investigation.service').investigate);
+  // Production uses the signed publisher in daily-refresh.yml as its only clock.
+  const hosted = process.env.RENDER === 'true' || process.env.NODE_ENV === 'production';
+  if ((process.env.IN_PROCESS_REFRESH ?? String(!hosted)) === 'true') {
+    HeroService.startScheduledJob();
+    EditorialService.startScheduledJob();
+  }
+
+}
 
 async function startServer() {
-  console.log('[Server] Initializing FrontWing Express Backend...');
-  
-  await runDatabaseMigrations();
-  // 2. Validate Redis connectivity
-  console.log('[Server] Connecting to Redis...');
   try {
     await connectRedis();
-    console.log('[Server] Redis connected successfully');
   } catch (redisErr) {
     console.warn('[Server] Redis connection unavailable (offline mode):', redisErr.message);
   }
-
-  // 3. Start scheduled background jobs
-  startWorker(require('./services/investigation.service').investigate);
-  HeroService.startScheduledJob();
-  EditorialService.startScheduledJob();
-
-  // 4. Start listening
+  ensureStorage = storageGate(runDatabaseMigrations, startJobs);
+  if (!await ensureStorage()) console.warn('[Server] Waiting for database availability.');
   server.listen(port, () => {
     console.log(`[Server] FrontWing Backend server listening on port ${port}`);
     console.log(`[Server] WebSockets enabled on ws://localhost:${port}`);

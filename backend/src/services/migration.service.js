@@ -25,4 +25,28 @@ async function runDatabaseMigrations() {
     client.release();
   }
 }
-module.exports = {runDatabaseMigrations};
+// Retry connection failures only on demand. Invalid migrations must still fail
+// deployment rather than starting a worker against an incompatible schema.
+function storageGate(migrate, startJobs, now = Date.now) {
+  let ready = false, pending, retryAt = 0;
+  return async function ensureStorage() {
+    if (ready) return true;
+    if (pending) return pending;
+    if (retryAt > now()) return false;
+    pending = (async () => {
+      try {
+        await migrate();
+      } catch (error) {
+        if (!/^(08|57P0[123]|53300|ECONN|EAI_AGAIN|ENOTFOUND|ETIMEDOUT)/.test(error.code) &&
+            !/compute time|quota exceeded|endpoint is disabled|timeout exceeded when trying to connect|connection terminated/i.test(error.message)) throw error;
+        retryAt = now() + 30000;
+        return false;
+      }
+      startJobs();
+      ready = true;
+      return true;
+    })().finally(() => { pending = undefined; });
+    return pending;
+  };
+}
+module.exports = {runDatabaseMigrations, storageGate};

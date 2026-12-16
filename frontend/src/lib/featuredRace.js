@@ -1,4 +1,5 @@
 import { getBackendUrl } from "./api";
+import { withArchive } from "./publicArchive";
 
 const cacheKey = "frontwing:public-race-feature:v1";
 const day = 86_400_000;
@@ -16,15 +17,15 @@ export function cachedFeature() {
 async function get(path, signal) {
   const response = await fetch(getBackendUrl() + path, { signal, cache: "no-cache" });
   if (!response.ok)
-    throw new Error("The race archive is temporarily unavailable.");
+    throw Object.assign(new Error("The race archive is temporarily unavailable."), { status: response.status });
   return response.json();
 }
 
 // Older gateway builds expose the two verified crossings through the race catalogue.
 // Never generate intermediate timing samples from the endpoints.
 async function fromCatalogue(signal) {
-  const session = await get("/sessions/latest/briefing", signal);
-  const catalogue = await get(
+  const session = await withArchive("sessions/latest/briefing", () => get("/sessions/latest/briefing", signal), signal);
+  const catalogue = session.archiveThrough ? {} : await get(
     "/sessions/" + encodeURIComponent(session.id) + "/evidence",
     signal,
   ).catch((error) => {
@@ -39,6 +40,8 @@ async function fromCatalogue(signal) {
     name: session.name,
     round: session.round,
     date: session.date,
+    stale: session.stale || catalogue.stale,
+    archiveThrough: session.archiveThrough,
     moment,
     surnames: Object.fromEntries(
       (session.drivers || []).map((d) => [
@@ -64,6 +67,10 @@ export async function fetchFeaturedRace(signal) {
   } catch (error) {
     if (signal.aborted) throw error;
     feature = await fromCatalogue(signal);
+  }
+  if (feature.stale) {
+    const saved = cachedFeature();
+    return saved?.date >= feature.date ? { ...saved, stale: true } : feature;
   }
   try {
     localStorage.setItem(

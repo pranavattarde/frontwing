@@ -1,12 +1,19 @@
 const { fetchAI } = require('./ai-client');
-const { CacheService } = require('./cache.service');
+const { publicReplays } = require('./replay-cache');
 const path = require('path');
 const { execFile } = require('child_process');
-const { redisClient } = require('../config/redis');
 const { pool } = require('../config/db');
 
-const CURRENT_TTL = 300;
-const cacheTTL = year => Number(year) >= new Date().getUTCFullYear() ? CURRENT_TTL : 86400;
+// Ghost Battle only lists classified races. Publishing a result invalidates
+// both the season and its roster immediately, including the season opener.
+const catalogueTTL = year => Number(year) >= new Date().getUTCFullYear() ? 1800 : 86400;
+const replayTTL = year => Number(year) >= new Date().getUTCFullYear() ? 300 : 3600;
+const calendar = year => 'calendar:' + year;
+const battle = (session, codes) => ({
+  session,
+  valid: data => data.session_id === session &&
+    codes.every(code => data.drivers?.some(d => d.code === code && d.telemetry?.length >= 10))
+});
 
 class GhostBattleService {
   static getPythonEnvironment() {
@@ -24,15 +31,18 @@ class GhostBattleService {
       if (action === 'available_years') {
         const res = await fetchAI(`${aiServiceUrl}/ghost-battle/available-years`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
+        if (res.status < 500) throw Object.assign(new Error('Race seasons unavailable'), { status: res.status });
       } else if (action === 'available_gps') {
         const year = args[0] || new Date().getUTCFullYear();
         const res = await fetchAI(`${aiServiceUrl}/ghost-battle/available-gps?year=${year}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
+        if (res.status < 500) throw Object.assign(new Error('Race calendar unavailable'), { status: res.status });
       } else if (action === 'drivers_teams') {
         const sessionId = args[0];
         if (!sessionId) throw new Error('Select a race to load its entrants.');
-        const res = await fetchAI(`${aiServiceUrl}/ghost-battle/drivers-teams?session_id=${sessionId}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
+        const res = await fetchAI(`${aiServiceUrl}/ghost-battle/drivers-teams?session_id=${encodeURIComponent(sessionId)}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
+        if (res.status < 500) throw Object.assign(new Error('Race roster unavailable'), { status: res.status });
       } else if (action === 'ghost_battle_data') {
         let payload;
         try {
@@ -74,7 +84,7 @@ class GhostBattleService {
     const { projectRoot, pythonExe } = this.getPythonEnvironment();
     
     return new Promise((resolve, reject) => {
-      execFile(pythonExe, ['-m', 'app.services.ghost_battle_service', action, ...args], { cwd: path.join(projectRoot, 'ai_services'), timeout: timeoutMs, maxBuffer: 1024 * 1024 * 30 }, (error, stdout, stderr) => {
+      execFile(pythonExe, ['-m', 'app.services.ghost_battle_service', action, ...args], { cwd: path.join(projectRoot, 'ai_services'), timeout: timeoutMs, maxBuffer: 1024 * 1024 * 30 }, (error, stdout) => {
         if (error) {
           console.error(`[GhostBattleService] Python execution error for ${action}:`, error.message);
           return reject(error);
@@ -99,85 +109,36 @@ class GhostBattleService {
     });
   }
 
-  /**
-   * 1. GET /ghost-battle/available-years
-   */
-  static async getAvailableYears() {
-    const cacheKey = 'cache:ghost:v3:years';
-    try {
-      if (redisClient.isOpen) {
-        const cached = await redisClient.get(cacheKey);
-        if (cached) return JSON.parse(cached);
-      }
-    } catch (err) {
-      console.warn('[GhostBattleService] Redis lookup warning:', err.message);
-    }
-
-    const data = await this.runPython('available_years', [], 20000);
-    
-    if (redisClient.isOpen && data && data.years) {
-      try {
-        await redisClient.setEx(cacheKey, CURRENT_TTL, JSON.stringify(data));
-      } catch {}
-    }
-    return data;
+  static async invalidateSession(sessionId) {
+    if (!sessionId) return;
+    await Promise.all([
+      publicReplays.invalidate(sessionId),
+      publicReplays.invalidate(calendar(sessionId.slice(0, 4)))
+    ]);
   }
 
-  /**
-   * 2. GET /ghost-battle/available-gps?year=X
-   */
+  static async getAvailableYears() {
+    const year = new Date().getUTCFullYear();
+    return publicReplays.json('years', catalogueTTL(year), () => this.runPython('available_years', [], 20000),
+      { session: calendar(year), valid: data => data.years?.length > 0, staleFor: 86400 });
+  }
+
   static async getAvailableGPs(year) {
     const y = Number(year) || new Date().getUTCFullYear();
-    const cacheKey = `cache:ghost:v3:gps:${y}`;
-    try {
-      if (redisClient.isOpen) {
-        const cached = await redisClient.get(cacheKey);
-        if (cached) return JSON.parse(cached);
-      }
-    } catch (err) {
-      console.warn('[GhostBattleService] Redis lookup warning:', err.message);
-    }
-
-    const data = await this.runPython('available_gps', [y.toString()], 25000);
-    
-    if (redisClient.isOpen && data && data.gps) {
-      try {
-        await redisClient.setEx(cacheKey, cacheTTL(y), JSON.stringify(data));
-      } catch {}
-    }
-    return data;
+    return publicReplays.json('gps', catalogueTTL(y), () => this.runPython('available_gps', [String(y)], 25000),
+      { session: calendar(y), valid: data => data.year === y && Array.isArray(data.gps), staleFor: 86400 });
   }
 
-  /**
-   * 3. GET /ghost-battle/drivers-teams?session_id=X
-   */
   static async getDriversAndTeams(sessionId) {
-    if (!sessionId) throw new Error('session_id is required');
-    const revision = await CacheService.revision(sessionId);
-    const cacheKey = `cache:ghost:v3:roster:${sessionId}:${revision}`;
-    try {
-      if (revision !== null && redisClient.isReady) {
-        const cached = await redisClient.get(cacheKey);
-        if (cached) return JSON.parse(cached);
-      }
-    } catch (err) {
-      console.warn('[GhostBattleService] Redis lookup warning:', err.message);
-    }
-
-    const data = await this.runPython('drivers_teams', [sessionId], 30000);
-    
-    if (redisClient.isOpen && data && data.teams) {
-      try {
-        await redisClient.setEx(cacheKey, cacheTTL(sessionId.slice(0, 4)), JSON.stringify(data));
-      } catch {}
-    }
-    return data;
+    if (typeof sessionId !== 'string' || !sessionId || sessionId.length > 100) throw new Error('session_id is required');
+    return publicReplays.json('roster', catalogueTTL(sessionId.slice(0, 4)),
+      () => this.runPython('drivers_teams', [sessionId], 30000), {
+        session: sessionId,
+        valid: data => data.session_id === sessionId && data.teams?.length > 0 && data.drivers?.length > 0,
+        staleFor: 86400
+      });
   }
 
-  /**
-   * 4. POST /ghost-battle/data
-   * Enforces min 2 / max 22 driver selection server-side.
-   */
   static async publishLatestReplay() {
     const { rows: [race] } = await pool.query(`SELECT p.session_id,h.last_race_results AS classification
       FROM hero_content h JOIN published_race_sync p ON
@@ -190,13 +151,17 @@ class GhostBattleService {
     }
     const codes = race.classification.podium.slice(0, 2).map(driver => driver.code).sort();
     const data = await this.runPython('ghost_battle_data', [race.session_id, codes.join(',')], 140000);
-    if (data.session_id !== race.session_id || codes.length !== 2 ||
-        !codes.every(code => data.drivers?.some(d => d.code === code && d.telemetry?.length >= 10))) {
+    const options = battle(race.session_id, codes);
+    if (codes.length !== 2 || !options.valid(data)) {
       throw new Error('Default replay is awaiting complete measured laps');
     }
-    await pool.query(`INSERT INTO published_race_replays(session_id,driver_codes,payload) VALUES ($1,$2,$3)
-      ON CONFLICT(session_id) DO UPDATE SET driver_codes=excluded.driver_codes,payload=excluded.payload,checked_at=now()`,
+    const { rows: [saved] } = await pool.query(`INSERT INTO published_race_replays(session_id,driver_codes,payload) VALUES ($1,$2,$3)
+      ON CONFLICT(session_id) DO UPDATE SET driver_codes=excluded.driver_codes,payload=excluded.payload,checked_at=now()
+      RETURNING checked_at`,
       [race.session_id,codes,data]);
+    await publicReplays.invalidate(race.session_id);
+    await publicReplays.put(['battle', codes], replayTTL(race.session_id.slice(0, 4)),
+      { ...data, published_at: saved.checked_at }, options);
     return {status: 'published',session_id: race.session_id,driver_codes:codes};
   }
 
@@ -215,31 +180,18 @@ class GhostBattleService {
 
     // Clean and sort driver IDs for consistent cache key
     const cleanedDrivers = driverIds.map(d => String(d).trim().toUpperCase()).sort();
-    const { rows: [published] } = await pool.query(
-      'SELECT payload, checked_at FROM published_race_replays WHERE session_id=$1 AND driver_codes=$2::text[]',
-      [sessionId, cleanedDrivers]);
-    if (published) return { ...published.payload, published_at: published.checked_at };
-    const revision = await CacheService.revision(sessionId);
-    const hashKey = `${sessionId}:${revision}:${cleanedDrivers.join(',')}`;
-    const cacheKey = `cache:ghost:v3:data:${hashKey}`;
-
-    try {
-      if (revision !== null && redisClient.isReady) {
-        const cached = await redisClient.get(cacheKey);
-        if (cached) return JSON.parse(cached);
-      }
-    } catch (err) {
-      console.warn('[GhostBattleService] Redis lookup warning:', err.message);
-    }
-
-    const data = await this.runPython('ghost_battle_data', [sessionId, cleanedDrivers.join(',')], 150000);
-
-    if (redisClient.isOpen && data && data.drivers) {
-      try {
-        await redisClient.setEx(cacheKey, cacheTTL(sessionId.slice(0, 4)), JSON.stringify(data));
-      } catch {}
-    }
-    return data;
+    return publicReplays.json(['battle', cleanedDrivers], replayTTL(sessionId.slice(0, 4)), async () => {
+      // A classification correction can land before its replacement replay.
+      // In that window build the comparison from the new timing source.
+      const { rows: [published] } = await pool.query(
+        `SELECT payload, checked_at FROM published_race_replays r
+          WHERE session_id=$1 AND driver_codes=$2::text[]
+          AND NOT EXISTS (SELECT 1 FROM published_race_sync s
+                          WHERE s.session_id=r.session_id AND s.updated_at > r.checked_at)`,
+        [sessionId, cleanedDrivers]);
+      if (published) return { ...published.payload, published_at: published.checked_at };
+      return this.runPython('ghost_battle_data', [sessionId, cleanedDrivers.join(',')], 150000);
+    }, battle(sessionId, cleanedDrivers));
   }
 }
 

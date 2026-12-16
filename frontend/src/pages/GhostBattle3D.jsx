@@ -59,6 +59,7 @@ export function GhostBattle3D() {
     ? gps.find(
         (r) =>
           r.session_id === querySession ||
+          r.alias === querySession ||
           r.name.toLowerCase() === querySession.toLowerCase(),
       )
     : gps.at(-1);
@@ -362,6 +363,13 @@ export function GhostBattle3D() {
             </button>
           </div>
         </div>
+        {roster?.stale && (
+          <p className="battle-status" role="status">
+            Showing saved race entries. If 3D is unavailable, use the timing archive.{" "}
+            <Link className="battle-text-button" to={lapPath}>Compare recorded lap times</Link>{" "}
+            <button className="battle-text-button" onClick={entries.retry}>Refresh entries</button>
+          </p>
+        )}
         {(battleError || archiveError) && (
           <p className="battle-status" role="alert">
             {battleError || archiveError}{" "}

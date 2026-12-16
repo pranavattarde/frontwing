@@ -2,7 +2,8 @@ name: Daily F1 Schedule & Results Refresh
 
 on:
   schedule:
-    # Every 15 minutes Friday to Sunday, hourly the rest of the week (UTC).
+    # Check public feeds every 15 minutes Friday to Sunday and hourly otherwise.
+    # Unchanged ticks outside a race weekend do not contact the application.
     - cron: '7,22,37,52 * * * 0,5,6'
     - cron: '7 * * * 1-4'
     - cron: '31 3 * * *'
@@ -24,16 +25,39 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout: .github/scripts
+      - name: Restore the last successful publication receipt
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ runner.temp }}/frontwing-publication.json
+          key: frontwing-publication-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: frontwing-publication-v1-
+      - name: Check the public calendar and latest classification
+        id: plan
+        env:
+          PUBLICATION_CRON: ${{ github.event.schedule }}
+        run: python -u .github/scripts/refresh_plan.py
+
       - name: Publish schedule, classification, timing and verified default replay
+        if: steps.plan.outputs.publish == 'true'
+        env:
+          PUBLISHED_ROUND: ${{ steps.plan.outputs.expected }}
         run: python -u .github/scripts/publication.py publish
 
       - name: Recheck queued telemetry channels
-        if: "!cancelled() && github.event_name != 'workflow_dispatch' && github.event.schedule != '31 3 * * *'"
+        if: "!cancelled() && steps.plan.outputs.publish == 'true' && github.event_name != 'workflow_dispatch' && github.event.schedule != '31 3 * * *'"
         run: python -u .github/scripts/publication.py warm
 
       - name: Refresh due editorial stories
-        if: "!cancelled()"
+        if: "!cancelled() && steps.plan.outputs.editorial == 'true'"
         run: python -u .github/scripts/publication.py editorial
+
+      - name: Remember verified public feed versions
+        if: success() && steps.plan.outputs.publish == 'true' && steps.plan.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/frontwing-publication.json
+          key: frontwing-publication-v1-${{ github.run_id }}-${{ github.run_attempt }}
 
   reconcile:
     name: Reconcile recent race (offset ${{ matrix.offset }})
@@ -53,6 +77,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout: .github/scripts
       - name: Reconcile classification, timing and late telemetry
         run: python -u .github/scripts/publication.py ${{ matrix.offset }}
 
@@ -70,5 +95,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          sparse-checkout: .github/scripts
       - name: Reconcile all completed races against the published calendar
         run: python -u .github/scripts/reconcile_archive.py --refresh

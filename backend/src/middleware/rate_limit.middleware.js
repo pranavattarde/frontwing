@@ -1,6 +1,8 @@
 const rateLimit = require('express-rate-limit');
 const { ipKeyGenerator } = rateLimit;
 const { PostgresRateStore } = require('./postgres-rate-store');
+const { GhostRateStore } = require('./ghost-rate-store');
+const { redisClient } = require('../config/redis');
 
 /**
  * Key generator that keys by authenticated user ID if available,
@@ -56,7 +58,7 @@ const queryLimiter = rateLimit({
  * Limit: 40 requests per 15 minutes per user/IP.
  */
 const ghostBattleLimiter = rateLimit({
-  store: new PostgresRateStore('ghostBattle'),
+  store: new GhostRateStore(redisClient),
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 40,
   keyGenerator: userOrIpKeyGenerator,

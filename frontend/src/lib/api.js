@@ -1,4 +1,5 @@
 import { beginTurn, finishTurn, clearPendingTurns, pendingTurn, restoreTurn } from "./pendingInvestigations";
+import { withArchive } from "./publicArchive";
 
 async function sessionFetch(url, options = {}) {
   const authorization = options.headers?.Authorization;
@@ -425,6 +426,10 @@ export async function fetchEditorialCurrent(signal) {
 // The timing worker may still be warming up when the first calendar read arrives.
 // Retry only public, idempotent catalogue reads and honour cancellation on navigation.
 async function readBattleCatalogue(path, signal) {
+  return withArchive("ghost-battle/" + path, () => loadBattleCatalogue(path, signal), signal);
+}
+
+async function loadBattleCatalogue(path, signal) {
   const url = getBackendUrl() + "/ghost-battle/" + path;
   const options = {
     headers: getAuthHeaders(),
@@ -447,7 +452,7 @@ async function readBattleCatalogue(path, signal) {
     handleAuthUnauthorized();
     throw new Error("Authentication required to access Ghost Battle.");
   }
-  if (!response.ok) throw new Error("The timing catalogue is temporarily unavailable.");
+  if (!response.ok) throw Object.assign(new Error("The timing catalogue is temporarily unavailable."), { status: response.status });
   return response.json();
 }
 

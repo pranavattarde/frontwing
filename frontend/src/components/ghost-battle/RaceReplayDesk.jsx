@@ -324,7 +324,7 @@ export function RaceReplayDesk({ data, onEdit }) {
     >
       <header className="replay-heading">
         <div>
-          <p>{data.year} / Recorded race telemetry</p>
+            <p>{data.year} / {data.stale ? "Saved replay · refresh unavailable" : "Recorded race telemetry"}</p>
           <h1 id="replay-title">{data.grand_prix}</h1>
         </div>
         {!data.race_lap && (

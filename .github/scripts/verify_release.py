@@ -17,7 +17,7 @@ ORIGINS = ("https://frontwing.pancred.space", "https://frontwing.pranavattarde.i
 
 
 def get(url):
-    with urlopen(Request(url, headers={"Cache-Control": "no-cache"}), timeout=12) as response:
+    with urlopen(Request(url, headers={"Cache-Control": "no-cache"}), timeout=45) as response:
         return json.load(response)
 
 

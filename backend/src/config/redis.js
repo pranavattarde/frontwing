@@ -7,11 +7,13 @@ const redisUrl = process.env.REDIS_URL || 'redis://localhost:6379';
 
 const redisClient = createClient({
   url: redisUrl,
+  // Let callers fall back immediately instead of replaying queued writes after recovery.
+  disableOfflineQueue: true,
   socket: {
-    reconnectStrategy: (retries) => {
-      if (retries > 2) return new Error('Redis offline');
-      return Math.min(retries * 100, 1000);
-    }
+    connectTimeout: 3000,
+    reconnectStrategy: process.env.REDIS_URL
+      ? retries => Math.min(60000, 500 * (2 ** Math.min(retries, 7)))
+      : false
   }
 });
 
@@ -33,12 +35,18 @@ redisClient.on('error', (err) => {
 });
 
 async function connectRedis() {
-  if (!redisClient.isOpen) {
-    try {
-      await redisClient.connect();
-    } catch (e) {
-      console.warn('[Redis] Redis server offline:', e.message);
-    }
+  if (redisClient.isOpen) return;
+  // Configured clients keep reconnecting in the background. Startup must be bounded.
+  let timer;
+  try {
+    await Promise.race([
+      redisClient.connect(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Redis connection timed out')), 3500);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

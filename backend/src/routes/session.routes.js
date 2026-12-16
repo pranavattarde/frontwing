@@ -5,6 +5,7 @@ const { validateBody, sessionLoadSchema } = require('../middleware/validation.mi
 
 const { queryLimiter } = require('../middleware/rate_limit.middleware');
 const { sessionBriefing } = require('../services/session-briefing.service');
+const { readPublic } = require('../services/publications');
 const { fetchAI } = require('../services/ai-client');
 const { z } = require('zod');
 const router = Router();
@@ -55,32 +56,40 @@ router.get('/insights/:report(teams|dna)', async (req, res, next) => {
   const params = insightsQuery.safeParse(req.query);
   if (!params.success) return res.status(400).json({ error: 'Use a four-digit year and a driver code.' });
   try {
-    const result = await insights(req.params.report, params.data);
+    const { report } = req.params;
+    const key = JSON.stringify([report, params.data.year, report === 'dna' && params.data.driver]);
+    const result = await readPublic(key, version => insights(report, params.data, version));
     if (!result) return res.status(404).json({ error: 'No classified races for that year or driver.' });
-    res.set('Cache-Control', 'public, max-age=60');
+    res.set('Cache-Control', result.stale ? 'no-store' : 'no-cache');
     return res.json(result);
   } catch (error) { next(error); }
 });
 
 router.get('/latest/feature', async (req, res, next) => {
   try {
-    const race = await featuredRace();
+    const race = await readPublic('feature', featuredRace);
     if (!race) return res.status(404).json({ error: 'No classified race is available yet.' });
-    res.set('Cache-Control', 'public, max-age=60');
+    res.set('Cache-Control', 'no-cache');
     return res.json(race);
   } catch (error) { next(error); }
 });
 
+async function loadBriefing(id) {
+  const data = await sessionBriefing(id);
+  if (data || !/^20[0-9]{2}_[\p{L}0-9_-]{1,65}_gp_race$/u.test(id)) return data;
+  const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
+  const match = await fetchAI(base + '/calendar/races/' + encodeURIComponent(id), { signal: AbortSignal.timeout(145000) });
+  if (match.ok) return sessionBriefing((await match.json()).session_id);
+  if (match.status === 404) return null;
+  throw Object.assign(new Error('The historical timing archive is temporarily unavailable.'), { status: 503 });
+}
+
 router.get('/:id/briefing', async (req, res, next) => {
   try {
-    let briefing = await sessionBriefing(req.params.id);
-    if (!briefing && /^20[0-9]{2}_[\p{L}0-9_-]{1,65}_gp_race$/u.test(req.params.id)) {
-      const base = process.env.AI_SERVICE_URL || 'https://pranav722-frontwing-ai-services.hf.space';
-      const match = await fetchAI(base + '/calendar/races/' + encodeURIComponent(req.params.id), { signal: AbortSignal.timeout(145000) });
-      if (match.ok) briefing = await sessionBriefing((await match.json()).session_id);
-      else if (match.status !== 404) return res.status(503).json({ error: 'The historical timing archive is temporarily unavailable.' });
-    }
+    const { id } = req.params;
+    const briefing = await readPublic('briefing:' + id, () => loadBriefing(id), id === 'latest' ? 1800 : 21600);
     if (!briefing) return res.status(404).json({ error: 'This session is unavailable in the race archive.' });
+    res.set('Cache-Control', briefing.stale ? 'no-store' : 'no-cache');
     return res.json(briefing);
   } catch (error) { next(error); }
 });

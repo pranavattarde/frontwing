@@ -64,6 +64,7 @@ class CacheService {
   }
 
   static async invalidateSessionCache(session) {
+    if (session) await require('./publications').invalidatePublic();
     if (session && redisClient.isReady) await redisClient.incr('revision:' + session);
   }
 }

@@ -91,8 +91,13 @@ export function RaceMoments({ session }) {
         </Link>
       </div>
       {data && record.error && <LoadStatus record={record} />}
+      {data?.stale && !session.stale && (
+        <p className="ev-note" role="status">Showing saved timing. <button onClick={record.retry}>Retry</button></p>
+      )}
       {!data ? (
         <LoadStatus record={record}>Reading the lap crossings…</LoadStatus>
+      ) : data.archiveThrough ? (
+        <p className="ev-note">Recorded lap times are available. Race moments and full replays need the timing service.</p>
       ) : data.timing_only ? (
         <p className="ev-note">Recorded lap times are available. Waiting for crossing times to verify race moments.</p>
       ) : !selected ? (

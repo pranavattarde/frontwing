@@ -1,6 +1,10 @@
 const { randomUUID } = require('node:crypto');
 const { pool } = require('../config/db');
+const { redisClient } = require('../config/redis');
 const { HistoryService } = require('./history.service');
+const { startWorker: startQueue } = require('./investigation-worker');
+
+let worker;
 
 async function enqueue(workspace, owner, input, id) {
   const existing = await HistoryService.resolveThread(input.conversation_id, owner);
@@ -12,6 +16,7 @@ async function enqueue(workspace, owner, input, id) {
       AND investigation_jobs.request=excluded.request
     RETURNING id AS job_id,state`, [id, owner, workspace, input, threadKey]);
   if (!rows.length) throw Object.assign(new Error('Request identifier is already in use'), { status: 409 });
+  if (rows[0].state === 'queued') worker?.notify();
   return rows[0];
 }
 
@@ -106,25 +111,39 @@ async function runOne(investigate) {
   return true;
 }
 
+async function nextDelay() {
+  // Only the oldest pending job per conversation can progress. A follow-up
+  // waiting behind a delayed retry must not trigger a tight claim loop.
+  const { rows: [row] } = await pool.query(`
+    WITH heads AS (
+      SELECT DISTINCT ON (user_id,thread_key)
+        CASE WHEN state='running' THEN lease_until ELSE next_run END AS due
+      FROM investigation_jobs WHERE state IN ('running','queued')
+      ORDER BY user_id,thread_key,created_at,id
+    )
+    SELECT ceil(extract(epoch FROM min(due)-now())*1000) AS delay FROM heads`);
+  return row.delay == null ? null : Math.max(100, Number(row.delay));
+}
+
 function startWorker(investigate) {
-  let stopped = false;
+  worker?.stop();
   let cleanupAt = 0;
-  async function tick() {
-    if (stopped) return;
-    let busy = false;
-    try {
+  const current = startQueue({
+    redis: redisClient,
+    nextDelay,
+    async run() {
       if (Date.now() >= cleanupAt) {
         await pool.query("DELETE FROM investigation_jobs WHERE state IN ('completed','failed') AND updated_at < now()-interval '24 hours'");
         await pool.query("DELETE FROM request_budgets WHERE expires_at <= now()");
         cleanupAt = Date.now() + 3600000;
       }
-      busy = await runOne(investigate);
-    } catch (error) {
-      console.error('[InvestigationWorker]', error.name, error.code);
+      return runOne(investigate);
     }
-    if (!stopped) setTimeout(tick, busy ? 0 : 2000).unref();
-  }
-  void tick();
-  return () => { stopped = true; };
+  });
+  worker = current;
+  return () => {
+    if (worker === current) worker = undefined;
+    current.stop();
+  };
 }
 module.exports = { enqueue, savedTurn, currentJob, getJob, runOne, startWorker };

@@ -267,7 +267,7 @@ def trace(session, driver, lap, retry=False):
     )
     if not updated:
         return {"pending": True}
-    return dict(**points, source=source)
+    return dict(**points, source=source, catalog_updated=True)
 
 
 def forecast(session, driver, lap):
@@ -291,6 +291,7 @@ def warm(limit=6):
     from fastf1.exceptions import DataNotLoadedError
 
     results = []
+    updated = set()
     todo = query(
         """SELECT session_id,driver,lap FROM lap_evidence WHERE retry_at<=now()
                  AND (timing->>'duration')::float>0 AND timing->>'start' IS NOT NULL
@@ -335,10 +336,12 @@ def warm(limit=6):
         if result.get("pending"):
             deferred.append(dict(row))
             continue
+        if result.get("catalog_updated"):
+            updated.add(row["session_id"])
         results.append(
             [row["driver"], row["lap"], bool(result.get("car")), bool(result.get("xy"))]
         )
-    return {"checked": results, "deferred": deferred}
+    return {"checked": results, "deferred": deferred, "updated_sessions": sorted(updated)}
 
 
 def publication_health():

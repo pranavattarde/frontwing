@@ -288,6 +288,7 @@ async function dna(db, rows) {
 // driver reports, never caching raw trace JSON or failed reads.
 function createInsights(db, calendar = async () => null) {
   const cache = new Map();
+  let generation;
   function cached(key, load) {
     const hit = cache.get(key);
     if (hit?.until > Date.now()) return hit.value;
@@ -299,7 +300,11 @@ function createInsights(db, calendar = async () => null) {
     cache.set(key, { value, until: Date.now() + 120000 });
     return value;
   }
-  return async (report, params) => {
+  return async (report, params, version) => {
+    if (version !== generation) {
+      generation = version;
+      cache.clear();
+    }
     const field = await cached('field', async () =>
       (await db.query(FIELD)).rows.sort(
         (a, b) => b.year - a.year || a.round - b.round || a.code.localeCompare(b.code)

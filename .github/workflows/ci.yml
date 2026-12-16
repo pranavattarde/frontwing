@@ -95,6 +95,7 @@ jobs:
         run: >-
           node --test src/components/race-clock/clock.test.js
           src/lib/publication.test.mjs
+          src/lib/publicArchive.test.mjs
           src/components/ghost-battle/replayAnalysis.test.mjs
           src/components/ghost-battle/clipRecorder.test.mjs
           src/components/replay-engineer/evidence.test.mjs
@@ -207,6 +208,7 @@ jobs:
           node tests/circuit_geometry.test.js
           node tests/hero_cadence.test.js
           node --test tests/replay-cache.test.js tests/insights.test.js tests/answer-cache.test.js
+          node --test tests/publications.test.js tests/investigation-worker.test.js tests/ghost-rate-store.test.js
 
       - name: Exercise archive edits through a browser and the real gateway
         env:

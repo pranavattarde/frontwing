@@ -1,11 +1,11 @@
 """Durable, session-scoped FastF1 jobs. Each API worker can reclaim an expired lease."""
-import threading
+import os
 import uuid
-from app.core.db import execute_query, transaction
+from app.core.db import after_commit, execute_query, transaction
 from app.core.logger import logger
+from app.ingestion.worker import TelemetryWorker
 
-_stop = threading.Event()
-_thread = None
+_worker = None
 
 
 def get_backfill_job(session_id):
@@ -28,7 +28,10 @@ def start_async_backfill(session_id, drivers=None, laps=None):
             AND NOT required_drivers @> %s::text[]""", (requested, session_id, requested))
         execute_query("""UPDATE telemetry_jobs SET required_samples=ARRAY(SELECT DISTINCT unnest(required_samples || %s::text[]))
             WHERE session_id=%s AND NOT required_samples @> %s::text[]""", (samples, session_id, samples))
-    return get_backfill_job(session_id)
+        job = get_backfill_job(session_id)
+        if _worker and job and job["status"] == "in_progress":
+            after_commit(_worker.notify)
+    return job
 
 
 def run_one():
@@ -86,17 +89,17 @@ def run_one():
     return True
 
 
+def next_delay():
+    rows = execute_query("""SELECT extract(epoch FROM min(
+        CASE WHEN state='running' THEN lease_until ELSE now() END)-now()) AS delay
+        FROM telemetry_jobs WHERE state IN ('running','queued')""", fetch=True)
+    delay = rows[0]["delay"]
+    return max(.1, float(delay)) if delay is not None else None
+
+
 def start_worker():
-    global _thread
-    if _thread and _thread.is_alive():
+    global _worker
+    if _worker and _worker.thread.is_alive():
         return
-    def loop():
-        while not _stop.is_set():
-            try:
-                if run_one():
-                    continue
-            except Exception as exc:
-                logger.warning("[Backfill] Worker unavailable (%s)", type(exc).__name__)
-            _stop.wait(4)
-    _thread = threading.Thread(target=loop, name="telemetry-worker", daemon=True)
-    _thread.start()
+    _worker = TelemetryWorker(run_one, next_delay, os.getenv("REDIS_URL"))
+    _worker.start()

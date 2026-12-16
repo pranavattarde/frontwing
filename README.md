@@ -2,7 +2,7 @@
 
 FrontWing lets you replay Formula 1 sessions, compare measured telemetry, simulate pit-stop decisions, and investigate race strategy with an AI race engineer.
 
-**[Open FrontWing](https://frontwing.pranavattarde.in/)** · [Release notes](RELEASE_NOTES.md)
+**[Open FrontWing](https://frontwing.pranavattarde.in/)** · [Release notes](RELEASE_NOTES.md) · [Data freshness and hosting](docs/hosting.md)
 
 ---
 

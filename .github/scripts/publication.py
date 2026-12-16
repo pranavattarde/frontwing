@@ -1,5 +1,4 @@
 """Publish verified race data using short-lived GitHub Actions identity tokens."""
-from datetime import datetime, timezone
 from http.client import HTTPException
 import json
 import os
@@ -15,7 +14,16 @@ API = "https://frontwing-backend.onrender.com/api/"
 
 def decode(req, timeout):
     with urlopen(req, timeout=timeout) as reply:
+        if reply.headers.get("X-FrontWing-Cache", "").strip().lower() == "stale":
+            raise ValueError("Stale gateway response")
         return json.load(reply)
+
+
+def stale(body):
+    return isinstance(body, dict) and (
+        body.get("stale") or body.get("freshness") == "stale" or
+        body.get("refresh_status") == "stale" or body.get("status") in ("stale", "cached_fallback")
+    )
 
 
 def identity():
@@ -34,6 +42,10 @@ def call(path, post=False, attempts=4, *, check=None):
             if post:
                 req.add_header("Authorization", "Bearer " + identity())
             result = decode(req, 158)
+            # Stale-on-error documents are usable by readers, but must never
+            # acknowledge a successful publication, even when HTTP is 200.
+            if stale(result) or (isinstance(result, dict) and stale(result.get("data"))):
+                raise ValueError("Stale publication response")
             if check is not None and not check(result):
                 raise ValueError("Unexpected response")
             print(f"{path} verified on attempt {attempt + 1}", flush=True)
@@ -72,7 +84,8 @@ def timing(session, refresh):
     # A prior attempt may have saved results but failed to create the timing
     # index. Reading the catalogue builds it if missing, even on "current".
     call("sessions/" + session + "/evidence",
-         check=lambda r: len({lap["driver"] for lap in r["laps"] if (lap.get("duration") or 0) > 0}) >= 2)
+         check=lambda r: not r.get("timing_only") and not r.get("incomplete")
+         and len({lap["driver"] for lap in r["laps"] if (lap.get("duration") or 0) > 0}) >= 2)
 
 
 def recent(offset):
@@ -108,16 +121,21 @@ def health_check():
 
 
 def publish():
+    expected = os.getenv("PUBLISHED_ROUND")
     hero = call("hero/refresh", True, check=lambda r: r.get("status") == "refreshed"
                 and r["data"].get("freshness") == "fresh" and r["data"].get("source") == "fastf1_classification_v2")
     latest = call("sessions/sync-latest", True)
     if latest.get("status") == "awaiting_classification":
-        if hero["data"].get("last_race_results"):
+        if expected or hero["data"].get("last_race_results"):
             raise RuntimeError("Schedule and classified race disagree")
         return
     key = session_id(latest)
     last = hero["data"]["last_race_results"]
     race = call("sessions/latest/briefing")
+    if expected and f"{race['year']}/{race['round']}" != expected:
+        # Even if hero and briefing agree, both may still serve a prior race.
+        # Fail before saving the public-feed receipt so the next tick retries.
+        raise RuntimeError("Latest briefing differs from published round " + expected)
     if (not last or quote(race["id"], safe="") != key or
             (race["year"], race["round"]) != (last["season"], last["round_number"])):
         raise RuntimeError("Schedule and latest briefing refer to different rounds")
@@ -133,11 +151,11 @@ def publish():
 
 
 def editorial():
-    now = datetime.now(timezone.utc)
-    if os.getenv("GITHUB_EVENT_NAME") == "workflow_dispatch" or (now.hour in (0, 12) and now.minute < 22):
-        call("editorial/refresh", True, check=lambda r: r.get("status") == "refreshed"
-             and bool(items := r["data"]["featured_stories"] + r["data"]["trending_insights"])
-             and all(i.get("source_url") and i.get("source_outlet") for i in items))
+    # The runner schedules this from the previous successful refresh time.
+    # Delayed GitHub jobs need not land inside a narrow wall-clock window.
+    call("editorial/refresh", True, check=lambda r: r.get("status") == "refreshed"
+         and bool(items := r["data"]["featured_stories"] + r["data"]["trending_insights"])
+         and all(i.get("source_url") and i.get("source_outlet") for i in items))
 
 
 if __name__ == "__main__":

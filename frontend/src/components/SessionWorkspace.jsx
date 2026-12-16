@@ -59,9 +59,11 @@ export function SessionWorkspace({ title, children }) {
           </div>
         )}
       </header>
-      {session && current.error && (
+      {session && (current.error || session.stale) && (
         <p className="desk-notice" role="status">
-          Showing the last available classification.{" "}
+          {session.archiveThrough
+            ? "Saved race archive through " + session.archiveThrough + ". Live timing services are unavailable."
+            : "Showing the last available classification."}{" "}
           <button className="desk-secondary" onClick={current.retry}>Retry</button>
         </p>
       )}

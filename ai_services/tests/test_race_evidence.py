@@ -144,6 +144,7 @@ def test_warm_batch_preserves_progress_when_supplier_throttles(monkeypatch):
     monkeypatch.setattr(race_evidence, "trace", read)
     assert race_evidence.warm(limit=3) == {
         "checked": [["AAA", 2, True, False]],
+        "updated_sessions": [],
         "deferred": [queued[1]],
     }
     assert attempted == ["AAA", "BBB"]
@@ -166,12 +167,13 @@ def test_warm_defers_missing_telemetry_but_checks_next_driver(monkeypatch):
             raise ReplayUnavailable("no channels for this lap")
         if driver == "BBB":
             return {"pending": True}
-        return {"car": [[1]], "xy": [[1]]}
+        return {"car": [[1]], "xy": [[1]], "catalog_updated": True}
 
     monkeypatch.setattr(race_evidence, "query", query)
     monkeypatch.setattr(race_evidence, "trace", read)
     assert race_evidence.warm(limit=3) == {
         "checked": [["CCC", 3, True, True]],
+        "updated_sessions": ["race"],
         "deferred": queued[:2],
     }
     assert leases == [("race", "AAA", 3)]

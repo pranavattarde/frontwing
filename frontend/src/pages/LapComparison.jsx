@@ -408,7 +408,9 @@ function Builder({ session, all, revision }) {
             {a === b && la === lb
               ? "Choose two different laps."
               : left.timing_only || right.timing_only
-                ? "Lap timing only. Choose a lap with recorded car channels for distance replay."
+                ? all.every(row => row.timing_only)
+                  ? "Recorded times are available. Distance replay needs car telemetry."
+                  : "Lap timing only. Choose a lap with recorded car channels for distance replay."
               : first.error || second.error
                 ? "Retry the unavailable trace or choose a different lap."
                 : !first.value || !second.value
@@ -446,6 +448,9 @@ function Comparison({ session }) {
         <Link to={"/race/" + session.id}>Race briefing</Link>
       </nav>
       {record.value && record.error && <LoadStatus record={record} />}
+      {record.value?.stale && !session.stale && (
+        <p className="desk-notice" role="status">Using saved lap times. <button onClick={record.retry}>Retry</button></p>
+      )}
       {record.value?.laps?.length ? (
         <Builder session={session} all={record.value.laps} revision={record.value.revision} />
       ) : record.value ? (
