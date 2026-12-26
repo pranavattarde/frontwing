@@ -1,3 +1,4 @@
+import { Lettering } from "@/components/studio/Lettering";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { FrontWingLogo } from "./FrontWingLogo";
@@ -155,7 +156,7 @@ export function RaceNavigation() {
         <div className="desk-mast-inner">
           <Link className="desk-brand" to="/" aria-label="FrontWing home">
             <FrontWingLogo variant="mark" size={32} />
-            <span>FrontWing</span>
+            <span><Lettering>FrontWing</Lettering></span>
           </Link>
           <nav className="desk-nav" aria-label="Main navigation">
             {links.map(([to, label]) => {
@@ -179,7 +180,7 @@ export function RaceNavigation() {
                       document.querySelector("#race-engineer input")?.focus();
                   }}
                 >
-                  {label}
+                  <Lettering>{label}</Lettering>
                 </Link>
               );
             })}

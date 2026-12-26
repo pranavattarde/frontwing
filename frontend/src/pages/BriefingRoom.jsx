@@ -1,8 +1,9 @@
+import { Lettering } from "@/components/studio/Lettering";
 import { beginTurn } from "@/lib/pendingInvestigations";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { FeaturedRace } from "@/components/FeaturedRace";
-import { getCircuitByTrackName } from "@/lib/circuitTracks";
+import { raceOutline } from "@/components/track-relief/outline";
 import { QuestionBar } from "@/components/QuestionBar";
 import {
   fetchHistory,
@@ -19,7 +20,9 @@ async function readWeekend(_key, signal) {
 }
 async function readNews(_key, signal) {
   const data = await fetchEditorialCurrent(signal);
-  return data?.featured_stories?.length || data?.trending_insights?.length ? data : null;
+  return data?.featured_stories?.length || data?.trending_insights?.length
+    ? data
+    : null;
 }
 
 const QUESTIONS = [
@@ -125,41 +128,76 @@ function Dialog({ title, onClose, children, kind = "schedule" }) {
 }
 
 function RaceContext({ race, loading, now, onSchedule, onRetry }) {
-  if (!race) return (
-    <aside className="weekend-bar" aria-label="Race weekend">
-      <span className="desk-kicker" role="status">{loading ? "Loading the race calendar…" : "Race calendar unavailable"}</span>
-      {!loading && <button className="desk-link" onClick={onRetry}>Retry</button>}
-    </aside>
-  );
-  const circuit = getCircuitByTrackName(race.event_name, race.location);
-  // Timing samples from Yas Marina, simplified to a small circuit outline.
-  const yasMarina = race.location?.toLowerCase().includes("yas marina");
-  const sessions = (race.sessions || []).filter(item => Number.isFinite(Date.parse(item.utc)))
-    .sort((a,b) => Date.parse(a.utc) - Date.parse(b.utc));
-  const first = sessions[0], last = sessions.at(-1);
-  const date = first && new Intl.DateTimeFormat("en-GB", {day:"2-digit", month:"short", year:"numeric", timeZone:"UTC"})
-    .formatRange(new Date(first.utc), new Date(last.utc));
-  const label = race.freshness === "stale" ? "Last known weekend"
-    : last && Date.parse(last.utc) + 4 * 3600000 < now ? "Last race weekend"
-    : first && Date.parse(first.utc) > now ? "Next race weekend" : "Race weekend";
+  if (!race)
+    return (
+      <aside className="weekend-bar" aria-label="Race weekend">
+        <span className="desk-kicker" role="status">
+          {loading ? "Loading the race calendar…" : "Race calendar unavailable"}
+        </span>
+        {!loading && (
+          <button className="desk-link" onClick={onRetry}>
+            Retry
+          </button>
+        )}
+      </aside>
+    );
+  const circuit = raceOutline(race.location, race.event_name, race.season);
+  const sessions = (race.sessions || [])
+    .filter((item) => Number.isFinite(Date.parse(item.utc)))
+    .sort((a, b) => Date.parse(a.utc) - Date.parse(b.utc));
+  const first = sessions[0],
+    last = sessions.at(-1);
+  const date =
+    first &&
+    new Intl.DateTimeFormat("en-GB", {
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      timeZone: "UTC",
+    }).formatRange(new Date(first.utc), new Date(last.utc));
+  const label =
+    race.freshness === "stale"
+      ? "Last known weekend"
+      : last && Date.parse(last.utc) + 4 * 3600000 < now
+        ? "Last race weekend"
+        : first && Date.parse(first.utc) > now
+          ? "Next race weekend"
+          : "Race weekend";
   return (
     <aside className="weekend-bar" aria-label="Current race weekend">
       <div className="weekend-race">
-        <span className="desk-meta">{label}</span>
+        <span className="desk-meta">
+          {label}
+          {race.round_number
+            ? " / R" + String(race.round_number).padStart(2, "0")
+            : ""}
+        </span>
         <strong>{race.event_name}</strong>
       </div>
       <div className="weekend-venue">
-        {circuit?.trackPath && <svg viewBox={circuit.viewBox} aria-hidden="true"><path d={circuit.trackPath}/></svg>}
-        {yasMarina && (
-          <svg viewBox="0 0 120 58" aria-hidden="true">
-            <path style={{strokeWidth: 2.65}} d="M54.3 24.4 54.9 46.3 55.7 47.8 57.6 48.7 63.4 48.6 70.8 47.1 72.8 45.5 76.4 38.4 79.8 36.3 84.1 36.3 95 38.9 104.9 39.5 113.9 39.3 116.1 38.3 117 36.8 116.1 34.9 114 33.5 52.8 6.1 47 4.4 45.9 5 45.4 8.4 36 10.8 30 14.4 14.2 30 9.7 35.7 6.1 42 3.4 47.6 3.4 51.2 4.8 52.9 7.1 53.6 10.5 52.6 12.2 51.3 15.8 35.8 18.8 31.1 21.9 28.4 26.8 27.5 29.8 28 30.7 29.4 30.7 33.6 31.6 35 36.2 36.1 38.3 35.1 39.7 31.9 39.3 18.5 41.7 15.1 48.4 12.1 53.5 12.4 54.2 13.8Z"/>
+        {circuit && (
+          <svg viewBox={circuit.viewBox} aria-hidden="true">
+            <path d={circuit.path} />
           </svg>
         )}
-        <span>{circuit?.trackPath ? circuit.name : race.location}</span>
+        <div>
+          <span>{circuit?.name || race.circuit_name || race.location}</span>
+          {race.track_length_km > 0 && race.turns > 0 && (
+            <span className="venue-spec">
+              {race.track_length_km} km · {race.turns} turns
+            </span>
+          )}
+        </div>
       </div>
-      <button className="weekend-date" onClick={onSchedule} aria-label={`View weekend schedule for ${race.event_name}`}>
+      <button
+        className="weekend-date"
+        onClick={onSchedule}
+        aria-label={`View weekend schedule for ${race.event_name}`}
+      >
         <span className="desk-meta">{date || race.season}</span>
-        <strong>Weekend schedule <b aria-hidden="true">+</b></strong>
+        <strong>
+          <Lettering>Weekend schedule</Lettering> <b aria-hidden="true">+</b>
+        </strong>
       </button>
     </aside>
   );
@@ -171,20 +209,33 @@ function Countdown({ race }) {
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, []);
-  const next = race?.sessions?.filter(s => Date.parse(s.utc) > now)
+  const next = race?.sessions
+    ?.filter((s) => Date.parse(s.utc) > now)
     .sort((a, b) => Date.parse(a.utc) - Date.parse(b.utc))[0];
   if (!next) return null;
   const diff = Math.floor((Date.parse(next.utc) - now) / 1000);
-  const time = [Math.floor(diff / 3600) % 24, Math.floor(diff / 60) % 60, diff % 60]
-    .map(n => String(n).padStart(2,"0")).join(":");
-  return <p className="home-countdown">{next.name} in {Math.floor(diff / 86400)}d {time}</p>;
+  const time = [
+    Math.floor(diff / 3600) % 24,
+    Math.floor(diff / 60) % 60,
+    diff % 60,
+  ]
+    .map((n) => String(n).padStart(2, "0"))
+    .join(":");
+  return (
+    <p className="home-countdown">
+      {next.name} in {Math.floor(diff / 86400)}d {time}
+    </p>
+  );
 }
 
 export function BriefingRoom() {
   const navigate = useNavigate();
   const location = useLocation();
   useEffect(() => {
-    if (location.hash === "#race-engineer" || new URLSearchParams(location.search).get("q")) {
+    if (
+      location.hash === "#race-engineer" ||
+      new URLSearchParams(location.search).get("q")
+    ) {
       window.dispatchEvent(new CustomEvent("frontwing-focus-input"));
     }
   }, [location.hash, location.search, location.key]);
@@ -193,9 +244,13 @@ export function BriefingRoom() {
   const editorial = stories.value;
   const [dialog, setDialog] = useState(null);
   const closeDialog = useCallback(() => setDialog(null), []);
-  const [prefill, setPrefill] = useState(
-    new URLSearchParams(window.location.search).get("q") || "",
-  );
+  const [prefill, setPrefill] = useState(() => ({
+    question: new URLSearchParams(window.location.search).get("q") || "",
+    revision: 0,
+  }));
+  const suggest = useCallback((question) => {
+    setPrefill((previous) => ({ question, revision: previous.revision + 1 }));
+  }, []);
   const [authenticated, setAuthenticated] = useState(
     !!localStorage.getItem("frontwing_token"),
   );
@@ -210,11 +265,21 @@ export function BriefingRoom() {
     }
     try {
       const [history, job] = await Promise.all([
-        fetchHistory({ limit: 1, sort: "recent", preview: true }), fetchCurrentJob()
+        fetchHistory({ limit: 1, sort: "recent", preview: true }),
+        fetchCurrentJob(),
       ]);
       const recent = history?.investigations?.[0];
-      setLatest(job && (!recent || Date.parse(job.created_at) >= Date.parse(recent.timestamp))
-        ? { id: job.conversation_id || job.thread_key, question: job.question, type: job.workspace } : recent || null);
+      setLatest(
+        job &&
+          (!recent ||
+            Date.parse(job.created_at) >= Date.parse(recent.timestamp))
+          ? {
+              id: job.conversation_id || job.thread_key,
+              question: job.question,
+              type: job.workspace,
+            }
+          : recent || null,
+      );
     } catch {
       setLatest(null);
     }
@@ -222,7 +287,7 @@ export function BriefingRoom() {
   useEffect(() => {
     loadHistory();
     const prefillQuery = (event) => {
-      if (event.detail?.query) setPrefill(event.detail.query);
+      if (event.detail?.query) suggest(event.detail.query);
     };
     window.addEventListener("frontwing-auth-changed", loadHistory);
     window.addEventListener("frontwing-auth-unauthorized", loadHistory);
@@ -236,7 +301,7 @@ export function BriefingRoom() {
       window.removeEventListener("frontwing-history-updated", loadHistory);
       window.removeEventListener("frontwing-prefill-query", prefillQuery);
     };
-  }, [loadHistory]);
+  }, [loadHistory, suggest]);
   const submit = (question) => {
     if (!question.trim()) return;
     if (!localStorage.getItem("frontwing_token")) {
@@ -262,9 +327,10 @@ export function BriefingRoom() {
   };
   const openArchive = () =>
     window.dispatchEvent(new CustomEvent("frontwing-toggle-sidebar"));
-  const race = weekend.value && (weekend.error || staleFeed(weekend.value, now))
-    ? { ...weekend.value, freshness: "stale" }
-    : weekend.value;
+  const race =
+    weekend.value && (weekend.error || staleFeed(weekend.value, now))
+      ? { ...weekend.value, freshness: "stale" }
+      : weekend.value;
   const news = [
     ...(editorial?.featured_stories || []),
     ...(editorial?.trending_insights || []),
@@ -272,76 +338,98 @@ export function BriefingRoom() {
 
   return (
     <main className="race-home">
-      <RaceContext race={race} loading={!weekend.error} now={now}
-        onSchedule={() => setDialog("schedule")} onRetry={weekend.retry}/>
-      <FeaturedRace />
-      <section className="home-investigate" id="race-engineer" aria-labelledby="engineer-title">
+      <FeaturedRace>
+        <RaceContext
+          race={race}
+          loading={!weekend.error}
+          now={now}
+          onSchedule={() => setDialog("schedule")}
+          onRetry={weekend.retry}
+        />
+      </FeaturedRace>
+      <section
+        className="home-investigate"
+        id="race-engineer"
+        aria-labelledby="engineer-title"
+      >
         <header>
-          <p className="desk-kicker"><i aria-hidden="true" />Race Engineer</p>
-          <h2 id="engineer-title">Ask the engineer<b>.</b></h2>
+          <p className="desk-kicker">
+            <i aria-hidden="true" />
+            Race Engineer
+          </p>
+          <h2 id="engineer-title">
+            <Lettering>Ask the engineer</Lettering>
+            <b>.</b>
+          </h2>
         </header>
-          <div className="home-query">
-            <label htmlFor="home-question">Ask the race engineer</label>
-            <QuestionBar
-              variant="hero"
-              inputId="home-question"
-              placeholder="A driver, a race, or a lap…"
-              submitLabel="Investigate"
-              prefillValue={prefill}
-              onSubmit={submit}
-            />
-            <div className="home-question-starts">
-              <span>Try a question</span>
-              <div>
-                {QUESTIONS.map(([label, question]) => (
-                  <button
-                    key={label}
-                    onClick={() => {
-                      setPrefill(question);
-                      window.dispatchEvent(
-                        new CustomEvent("frontwing-focus-input"),
-                      );
-                    }}
-                  >
-                    {label} <span aria-hidden="true">+</span>
-                  </button>
-                ))}
-              </div>
+        <div className="home-query">
+          <label htmlFor="home-question">Ask the race engineer</label>
+          <QuestionBar
+            variant="hero"
+            inputId="home-question"
+            placeholder="A driver, a race, or a lap…"
+            submitLabel="Investigate"
+            prefillValue={prefill.question}
+            prefillRevision={prefill.revision}
+            onSubmit={submit}
+          />
+          <div className="home-question-starts">
+            <span>Try a question</span>
+            <div>
+              {QUESTIONS.map(([label, question]) => (
+                <button
+                  key={label}
+                  onClick={() => {
+                    suggest(question);
+                    window.dispatchEvent(
+                      new CustomEvent("frontwing-focus-input"),
+                    );
+                  }}
+                >
+                  {label} <span aria-hidden="true">+</span>
+                </button>
+              ))}
             </div>
           </div>
-          <div className="home-returning">
-            {latest ? (
-              <button
-                onClick={() =>
-                  navigate(
-                    isStrategy(latest)
-                      ? `/strategy?id=${latest.id}`
-                      : `/investigate/${latest.id}`,
-                  )
-                }
-              >
-                <span>Continue your last investigation</span>
-                <strong>{latest.display_title || latest.question}</strong>
-              </button>
-            ) : null}
+        </div>
+        <div className="home-returning">
+          {latest ? (
             <button
-              className="home-text-link"
-              onClick={
-                authenticated
-                  ? openArchive
-                  : () =>
-                      window.dispatchEvent(
-                        new CustomEvent("frontwing-open-auth-modal"),
-                      )
+              onClick={() =>
+                navigate(
+                  isStrategy(latest)
+                    ? `/strategy?id=${latest.id}`
+                    : `/investigate/${latest.id}`,
+                )
               }
             >
-              {authenticated
-                ? "Open your archive"
-                : "Sign in to save investigations"}{" "}
-              <span aria-hidden="true">↗</span>
+              <span>Continue your last investigation</span>
+              <strong>{latest.display_title || latest.question}</strong>
             </button>
-          </div>
-        <button className="desk-link home-news" onClick={() => setDialog("news")}>News &amp; race debriefs <span aria-hidden="true">+</span></button>
+          ) : null}
+          <button
+            className="home-text-link"
+            onClick={
+              authenticated
+                ? openArchive
+                : () =>
+                    window.dispatchEvent(
+                      new CustomEvent("frontwing-open-auth-modal"),
+                    )
+            }
+          >
+            {authenticated
+              ? "Open your archive"
+              : "Sign in to save investigations"}{" "}
+            <span aria-hidden="true">↗</span>
+          </button>
+        </div>
+        <button
+          className="desk-link home-news"
+          onClick={() => setDialog("news")}
+        >
+          News &amp; race debriefs <span aria-hidden="true">+</span>
+        </button>
       </section>
 
       {dialog === "schedule" && (
@@ -352,11 +440,18 @@ export function BriefingRoom() {
               {race?.location} {race?.season && ` / ${race.season}`}
             </p>
           </div>
-          <Countdown race={race}/>
+          <Countdown race={race} />
           {race?.freshness === "stale" && (
             <p role="status">
-              Last verified {race.last_updated ? new Date(race.last_updated).toLocaleString() : "at an earlier refresh"}{" "}
-              <button className="desk-link" disabled={weekend.loading} onClick={weekend.retry}>
+              Last verified{" "}
+              {race.last_updated
+                ? new Date(race.last_updated).toLocaleString()
+                : "at an earlier refresh"}{" "}
+              <button
+                className="desk-link"
+                disabled={weekend.loading}
+                onClick={weekend.retry}
+              >
                 {weekend.loading ? "Refreshing…" : "Refresh schedule"}
               </button>
             </p>
@@ -390,9 +485,15 @@ export function BriefingRoom() {
               ? "Showing the last saved news."
               : "Race reporting and debriefs from the original sources."}{" "}
             {editorial?.last_updated && (
-              <time dateTime={editorial.last_updated}>Updated {new Date(editorial.last_updated).toLocaleString()}</time>
+              <time dateTime={editorial.last_updated}>
+                Updated {new Date(editorial.last_updated).toLocaleString()}
+              </time>
             )}{" "}
-            <button className="desk-link" disabled={stories.loading} onClick={stories.retry}>
+            <button
+              className="desk-link"
+              disabled={stories.loading}
+              onClick={stories.retry}
+            >
               {stories.loading ? "Refreshing…" : "Refresh news"}
             </button>
           </p>

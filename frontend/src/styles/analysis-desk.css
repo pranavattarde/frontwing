@@ -283,6 +283,7 @@
 }
 .session-mast h1 em {
   font-size: 0.56em;
+  letter-spacing: 0;
   color: var(--muted);
   margin-inline-start: 0.25em;
   white-space: nowrap;

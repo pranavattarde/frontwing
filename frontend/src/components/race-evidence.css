@@ -307,6 +307,8 @@
 }
 .ev-gap span {
   font: 800 clamp(2.1rem, 4vw, 3.6rem)/1 var(--font-display);
+  letter-spacing: 0.005em;
+  font-variant-numeric: tabular-nums;
   margin-top: .4rem;
 }
 .ev-gap small { color: var(--muted); margin-bottom: .3rem; }

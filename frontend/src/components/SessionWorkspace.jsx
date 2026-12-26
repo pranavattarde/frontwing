@@ -1,11 +1,15 @@
+import { Lettering } from "@/components/studio/Lettering";
 import { useRaceData } from "@/lib/raceEvidence";
 import { Link, useParams } from "react-router-dom";
 import "@/styles/analysis-desk.css";
+import { raceOutline } from "./track-relief/outline";
+import { TrackRelief } from "./track-relief/TrackRelief";
 
 export function SessionWorkspace({ title, children }) {
   const { raceId } = useParams();
   const current = useRaceData(encodeURIComponent(raceId) + "/briefing", true);
   const session = current.value;
+  const circuit = session && raceOutline(session.circuit, session.name, session.year);
   const parentRace = "/race/" + encodeURIComponent(raceId);
   const titleId = "session-workspace-title";
   const checkedDate = session?.timing_checked_at
@@ -24,24 +28,25 @@ export function SessionWorkspace({ title, children }) {
         )}
         <span aria-current="page">{title}</span>
       </nav>
-      <header className="session-mast">
+      <header className={circuit ? "session-mast has-track-relief" : "session-mast"}>
         <div>
           <p className="desk-rubric">
             {title}
             {session?.round ? " / Round " + session.round : ""}
           </p>
           <h1 id={titleId}>
-            {session ? session.name : title}
+            <Lettering>{session ? session.name : title}</Lettering>{" "}
             <em>{session?.year}</em>
           </h1>
           {session && (
             <p className="desk-dek">
-              {[session.circuit, session.type, session.date]
+              {[circuit?.name || session.circuit, session.type, session.date]
                 .filter(Boolean)
                 .join(" · ")}
             </p>
           )}
         </div>
+        {circuit && <TrackRelief circuit={circuit} />}
         {session?.timing_source && (
           <div className="source-note">
             <span>Timing source</span>

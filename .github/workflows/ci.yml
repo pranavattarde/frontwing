@@ -102,6 +102,8 @@ jobs:
           src/components/strategy-scenarios/model.test.mjs
           src/components/paddock/preferences.test.mjs
           src/components/history/historyModel.test.js
+          src/components/studio/camera.test.mjs
+          src/components/track-relief/geometry.test.mjs
 
   # =========================================================================
   # 2. FRONTEND PRODUCTION BUILD GATE

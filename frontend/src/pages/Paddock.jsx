@@ -1,3 +1,4 @@
+import { Lettering } from "@/components/studio/Lettering";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useRaceData } from "@/lib/raceEvidence";
@@ -157,7 +158,7 @@ export default function Paddock() {
     <main className="fw-pad">
       <header>
         <p className="desk-rubric">FrontWing / Personal dashboard</p>
-        <h1>My paddock</h1>
+        <h1><Lettering>My paddock</Lettering></h1>
         <p>
           Favourites and the last 25 saved moments stay in this browser on this
           site.
@@ -177,7 +178,7 @@ export default function Paddock() {
         </LoadStatus>
       )}
       <section className="pad-saved">
-        <h2>Saved moments</h2>
+        <h2><Lettering>Saved moments</Lettering></h2>
         {prefs.saved.length ? (
           <ul>
             {prefs.saved.map((x) => (

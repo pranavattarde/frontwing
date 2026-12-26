@@ -1,3 +1,4 @@
+import { Lettering } from "@/components/studio/Lettering";
 import { Link, useSearchParams } from "react-router-dom";
 import { ShareLink, LoadStatus } from "@/components/RaceEvidence";
 import { useRaceData } from "@/lib/raceEvidence";
@@ -573,7 +574,7 @@ export default function History() {
       <header className="hist-header">
         <div>
           <div className="desk-rubric">Performance archive</div>
-          <h1>{teams ? "Team development" : "Driver DNA"}</h1>
+          <h1><Lettering key={String(teams)}>{teams ? "Team development" : "Driver DNA"}</Lettering></h1>
         </div>
         <nav aria-label="Archive views">
           <Link to={tabLink("dna")} aria-current={!teams ? "page" : undefined}>

@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState } from "react";
+import { GarageShowcar } from "../GarageRoster";
+import "./grid-preview.css";
+
+const angles = [
+  { label: "Studio", yaw: 54, pitch: 13 },
+  { label: "Side", yaw: 90, pitch: 3 },
+  { label: "Front", yaw: 0, pitch: 6 },
+  { label: "Top", yaw: 90, pitch: 90 },
+];
+
+function useStudio(canvas, name, paint, view) {
+  const [studio, setStudio] = useState(null);
+  const [ready, setReady] = useState(false);
+  const hasTeam = Boolean(name);
+  useEffect(() => {
+    const node = canvas.current;
+    if (
+      !hasTeam ||
+      navigator.connection?.saveData ||
+      !window.WebGL2RenderingContext ||
+      !window.ResizeObserver ||
+      !window.IntersectionObserver
+    )
+      return;
+    const life = new AbortController();
+    let disposed = false;
+    let instance;
+    const fallback = () => {
+      if (!disposed) setReady(false);
+    };
+    async function load() {
+      try {
+        const { createStudio } = await import("./studio");
+        if (disposed) return;
+        instance = await createStudio(node, fallback, life.signal);
+        if (disposed) return instance.dispose();
+        setStudio(instance);
+      } catch {
+        fallback();
+      }
+    }
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry.isIntersecting) return;
+      observer.disconnect();
+      load();
+    });
+    observer.observe(node);
+    return () => {
+      disposed = true;
+      life.abort();
+      observer.disconnect();
+      instance?.dispose();
+      setStudio(null);
+      setReady(false);
+    };
+  }, [canvas, hasTeam]);
+
+  useEffect(() => {
+    if (studio && name) setReady(studio.setTeam(name, paint));
+  }, [studio, name, paint]);
+
+  useEffect(() => {
+    if (studio && ready) studio.aim(view.yaw, view.pitch, Boolean(view.label));
+  }, [studio, ready, view]);
+  return ready;
+}
+
+export default function GridPreview({ team, race, round }) {
+  const name = team?.name || team?.team_name;
+  const paint = team?.color || team?.team_color || "#bd3337";
+  const [view, setView] = useState(angles[0]);
+  const canvas = useRef(null);
+  const drag = useRef(null);
+  const ready = useStudio(canvas, name, paint, view);
+
+  function rotate(yaw) {
+    setView({ yaw: ((Math.round(yaw) % 360) + 360) % 360, pitch: 13 });
+  }
+  function startDrag(event) {
+    if (!ready || !event.isPrimary || event.button !== 0) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    drag.current = { id: event.pointerId, x: event.clientX, yaw: view.yaw };
+  }
+  function orbit(event) {
+    const start = drag.current;
+    if (!start || start.id !== event.pointerId) return;
+    const dx = event.clientX - start.x;
+    rotate(start.yaw + (dx / event.currentTarget.clientWidth) * 320);
+  }
+  function steer(event) {
+    const step = event.shiftKey ? 1 : 10;
+    const keys = {
+      ArrowLeft: view.yaw - step,
+      ArrowDown: view.yaw - step,
+      ArrowRight: view.yaw + step,
+      ArrowUp: view.yaw + step,
+      Home: 0,
+      End: 359,
+    };
+    if (!Object.hasOwn(keys, event.key)) return;
+    event.preventDefault();
+    rotate(keys[event.key]);
+  }
+
+  return (
+    <figure className="grid-preview" data-ready={ready}>
+      <figcaption>
+        <strong>{name || "Constructor study"}</strong>
+        <span>
+          {round ? "R" + String(round).padStart(2, "0") + " / " : ""}
+          {race || "Garage"}
+        </span>
+      </figcaption>
+      <div className="grid-preview-stage">
+        {!ready && <GarageShowcar team={team} />}
+        <canvas
+          key={name ? "model" : "empty"}
+          ref={canvas}
+          aria-hidden={!ready}
+          role="slider"
+          aria-label="Rotate car"
+          aria-valuemin={0}
+          aria-valuemax={359}
+          aria-valuenow={view.yaw}
+          aria-valuetext={
+            (view.label ? view.label + ", " : "") + view.yaw + " degrees"
+          }
+          tabIndex={ready ? 0 : -1}
+          onPointerDown={startDrag}
+          onPointerMove={orbit}
+          onLostPointerCapture={() => {
+            drag.current = null;
+          }}
+          onKeyDown={steer}
+        />
+      </div>
+      <div className="grid-preview-controls">
+        {ready ? (
+          <>
+            <span aria-hidden="true">
+              <span>{String(view.yaw).padStart(3, "0")}° / </span>Drag
+              <span> to orbit</span>
+            </span>
+            <div role="group" aria-label="Car camera angles">
+              {angles.map((angle, index) => (
+                <button
+                  key={angle.label}
+                  type="button"
+                  aria-pressed={angle === view}
+                  onClick={() => setView(angle)}
+                >
+                  <span aria-hidden="true">0{index + 1}</span>
+                  {angle.label}
+                </button>
+              ))}
+            </div>
+          </>
+        ) : (
+          <span>Garage / Static view</span>
+        )}
+      </div>
+    </figure>
+  );
+}

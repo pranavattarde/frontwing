@@ -15,6 +15,7 @@
     "react-hooks"
   ],
   "rules": {
+    "react/jsx-uses-vars": "error",
     "no-undef": "error",
     "no-unreachable": "error",
     "no-unused-vars": [

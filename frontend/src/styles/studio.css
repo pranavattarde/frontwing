@@ -1,0 +1,494 @@
+/* The studio and timing desk share the same paper, ink and metal. */
+:root {
+  --paper: #f2f1ed;
+  --ink: #101113;
+  --panel: #e8e7e3;
+  --rule: #cccac5;
+  --button-red: #cf1009;
+  --signal: #e10600;
+  --gutter: max(4vw, (100vw - 1600px) / 2);
+}
+:root[data-theme="dark"] {
+  --paper: #101113;
+  --panel: #191b1e;
+  --rule: #383a3c;
+  --ink: #f2f1ed;
+  --signal: #fc3425;
+}
+.desk-mast {
+  border-top: 0;
+  border-bottom-color: var(--rule);
+}
+.desk-mast-inner {
+  min-height: 69px;
+}
+.desk-brand > span {
+  font: italic 800 29px/0.9 var(--font-display);
+  letter-spacing: -0.025em;
+  text-transform: uppercase;
+}
+.desk-brand svg {
+  width: 40px;
+}
+.desk-nav {
+  margin-inline: auto;
+}
+.desk-nav a {
+  font-size: 13px;
+}
+.desk-utilities {
+  margin-left: 0;
+}
+.desk-mast fw-appearance,
+.desk-tools-trigger {
+  border: 0;
+}
+.desk-mast fw-appearance button {
+  padding-inline: 10px;
+}
+.desk-tools-trigger {
+  border-left: 1px solid var(--rule);
+}
+.desk-tools-trigger svg {
+  stroke-width: 2;
+}
+.desk-mast .desk-nav a[aria-current]::after {
+  height: 4px;
+  transform: skewX(-32deg);
+}
+.race-home .desk-kicker i {
+  width: 22px;
+  height: 10px;
+  transform: skew(-32deg);
+  background: repeating-linear-gradient(
+    to right,
+    var(--brand-red) 0 5px,
+    transparent 5px 8px
+  );
+}
+.starting-grid {
+  position: relative;
+  display: grid;
+  isolation: isolate;
+  grid-template-columns: 38% 62%;
+  align-items: center;
+  min-height: clamp(495px, 39.5vw, 690px);
+  padding-block: clamp(30px, 3.4vw, 66px);
+}
+.grid-art {
+  z-index: -1;
+  position: absolute;
+  inset: 0 calc(0px - var(--gutter)) 0 30%;
+  overflow: clip;
+  pointer-events: none;
+  color: var(--brand-red);
+}
+.grid-art svg {
+  width: min(100%, 1350px);
+  height: 100%;
+}
+.grid-art::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 1349px;
+  background: currentColor;
+}
+.flow-lines {
+  stroke: #fff8ee;
+  stroke-width: 0.9;
+  opacity: 0.33;
+  mask-image: linear-gradient(90deg, transparent 1%, black 26%);
+}
+.race-home .grid-copy h1 {
+  font: italic 800 clamp(90px, 9.7vw, 172px)/0.804 var(--font-display);
+  text-transform: uppercase;
+  letter-spacing: -0.026em;
+  margin: 0.16em 0 0.19em -0.028em;
+}
+.grid-copy h1 em {
+  display: block;
+}
+.grid-copy h1 b {
+  color: var(--signal);
+  font-weight: inherit;
+}
+.race-home .grid-copy .desk-dek {
+  max-width: min(37ch, 94%);
+  line-height: 1.46;
+  text-wrap: pretty;
+}
+.feature-button,
+.home-query [type="submit"],
+.strategy-desk .desk-primary {
+  font-weight: 700;
+  min-height: 49px;
+  padding-inline: 21px;
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0 100%
+  );
+}
+.feature-button > span[aria-hidden] {
+  font-size: 1.1rem;
+}
+.showcar {
+  display: grid;
+  align-self: stretch;
+  position: relative;
+  margin: 0 calc(-1 * min(2vw, 30px)) 0 -7%;
+  min-width: 0;
+}
+.showcar-image {
+  align-self: center;
+  width: 100%;
+  aspect-ratio: 2.07;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.showcar[data-mode="interactive"] .showcar-image {
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+}
+.showcar-image:focus-visible {
+  outline: 2px dashed var(--ink);
+  outline-offset: -3px;
+}
+.showcar[data-mode="interactive"] .showcar-image:active {
+  cursor: grabbing;
+}
+.showcar-image :is(img, canvas) {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+.showcar:not([data-mode="interactive"]) canvas {
+  visibility: hidden;
+}
+.orbit-hint,
+.showcar figcaption {
+  position: absolute;
+  right: min(2vw, 30px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: #fffaf3;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font: 600 0.68rem/1.15 var(--font-mono);
+}
+.orbit-hint {
+  top: -2%;
+  pointer-events: none;
+}
+.showcar figcaption {
+  bottom: -3%;
+  gap: 18px;
+}
+.showcar figcaption button {
+  min-width: 34px;
+  min-height: 42px;
+  text-transform: uppercase;
+  position: relative;
+}
+.view-selector,
+.paint-selector {
+  display: flex;
+  align-items: center;
+}
+.view-selector button {
+  padding: 0 10px;
+  letter-spacing: 0.06em;
+}
+.view-selector button[aria-pressed="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 10px 4px;
+  height: 2px;
+  background: currentColor;
+}
+.showcar button:focus-visible {
+  outline-color: currentColor;
+}
+.paint-selector {
+  border-left: 1px solid #fff8;
+  padding-left: 13px;
+}
+.paint-selector button::before {
+  position: absolute;
+  content: "";
+  inset: 13px 9px;
+  background: var(--paint);
+  transform: skewX(-16deg);
+  border: 1px solid #fff8;
+}
+.paint-selector button[aria-pressed="true"]::before {
+  outline: 1px solid #fffaf3;
+  outline-offset: 3px;
+}
+.race-home .weekend-bar {
+  position: relative;
+  background: var(--ink);
+  color: var(--paper);
+  margin-inline: calc(0px - var(--gutter));
+  padding-inline: var(--gutter);
+  gap: clamp(2rem, 6vw, 7rem);
+  border-bottom: 0;
+  min-height: 94px;
+}
+.race-home .weekend-bar :is(.desk-meta, .weekend-venue, .desk-link) {
+  color: color-mix(in srgb, var(--paper) 81%, var(--ink));
+}
+.race-home .weekend-bar .desk-meta {
+  font-size: 11px;
+}
+.weekend-race strong {
+  display: block;
+  font-size: clamp(23px, 2vw, 34px);
+  font-style: italic;
+  text-transform: uppercase;
+}
+.weekend-venue svg {
+  stroke: currentColor;
+  stroke-width: 9;
+  width: 81px;
+}
+.venue-spec {
+  display: block;
+  margin-top: 4px;
+  font: 600 0.73rem/1.2 var(--font-mono);
+}
+.weekend-date strong {
+  justify-content: end;
+}
+.weekend-date strong b {
+  color: var(--signal);
+}
+.race-home .desk-query,
+.race-home .home-investigate,
+.race-home .desk-analysis {
+  padding-block: clamp(24px, 3vw, 55px);
+}
+.race-home :is(.desk-analysis, .home-investigate) h2 {
+  text-transform: uppercase;
+  font-style: italic;
+  line-height: 0.92;
+}
+.race-home .desk-reading strong {
+  letter-spacing: -0.04em;
+}
+.strategy-desk .desk-hero:not(.is-thread) {
+  grid-template-columns: 2fr 3fr;
+  gap: 4vw;
+}
+.strategy-desk .desk-hero h1,
+.analysis-desk .session-mast h1,
+.hist .hist-header h1,
+.fw-pad > header h1 {
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: -0.035em;
+}
+.strategy-desk .desk-hero h1 em {
+  color: var(--signal);
+}
+.desk-footer strong {
+  font-family: var(--font-display);
+  text-transform: uppercase;
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="paused"]) .grid-art .flow-lines {
+    stroke-dasharray: 1500;
+    animation: flow-in 1.35s cubic-bezier(0.16, 0.7, 0.32, 1) both;
+  }
+}
+@keyframes flow-in {
+  from {
+    stroke-dashoffset: 1500;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (max-width: 1100px) {
+  .starting-grid {
+    min-height: 450px;
+  }
+  .showcar figcaption {
+    gap: 8px;
+  }
+  .view-selector button {
+    padding: 0 7px;
+  }
+  .grid-copy .desk-story-actions {
+    gap: 3px 13px;
+  }
+  .grid-copy .feature-button {
+    padding-inline: 14px;
+    gap: 10px;
+  }
+}
+@media (max-width: 930px) {
+  .desk-utilities {
+    margin-left: auto;
+  }
+  .desk-mast-inner {
+    min-height: 0;
+  }
+  .desk-nav {
+    margin-inline: 0;
+  }
+  .race-home .grid-copy h1 {
+    font-size: 10.4vw;
+  }
+  .starting-grid {
+    grid-template-columns: 41% 59%;
+    min-height: 415px;
+  }
+  .grid-copy .desk-story-actions {
+    margin-top: 15px;
+  }
+  .grid-copy .desk-story-actions :is(a, .desk-link) {
+    font-size: 13px;
+  }
+  .strategy-desk .desk-hero:not(.is-thread) {
+    grid-template-columns: 1fr;
+  }
+  .strategy-desk .desk-hero:not(.is-thread) h1 em {
+    display: inline;
+  }
+}
+@media (max-width: 725px) {
+  .starting-grid {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 25px 0 0;
+  }
+  .grid-art {
+    inset: auto calc(0px - var(--gutter)) 0 calc(0px - var(--gutter));
+    height: 64vw;
+  }
+  .grid-art svg {
+    width: 130%;
+    margin-left: -30%;
+  }
+  .grid-copy {
+    z-index: 1;
+  }
+  .race-home .grid-copy h1 {
+    font-size: 14.1vw;
+    line-height: 0.94;
+    margin: 9px 0 12px -0.03em;
+  }
+  .grid-copy h1 em {
+    display: inline;
+  }
+  .race-home .grid-copy .desk-dek {
+    font-size: 0.975rem;
+    line-height: 1.38;
+    max-width: 45ch;
+  }
+  .grid-copy .desk-story-actions {
+    margin-top: 14px;
+    margin-bottom: 9px;
+    gap: 6px 17px;
+  }
+  .grid-copy .desk-story-actions :is(a, .desk-link) {
+    font-size: 0.86rem;
+    min-height: 44px;
+  }
+  .showcar {
+    display: flex;
+    flex-direction: column;
+    margin: 0 -3vw;
+    padding: 4vw 0 0;
+  }
+  .orbit-hint {
+    top: 5%;
+    right: 3vw;
+    font-size: 9px;
+    gap: 7px;
+  }
+  .orbit-hint svg {
+    width: 26px;
+  }
+  .showcar figcaption {
+    position: static;
+    width: 100%;
+    justify-content: end;
+    gap: 6px;
+    padding: 0 3vw 6px;
+    font-size: 0.61rem;
+  }
+  .paint-selector {
+    padding-left: 5px;
+  }
+  .paint-selector button {
+    min-width: 30px;
+  }
+  .paint-selector button::before {
+    inset: 14px 8px;
+  }
+  .race-home .weekend-bar {
+    gap: 10px;
+    min-height: 78px;
+  }
+  .weekend-race strong {
+    font-size: 1.32rem;
+  }
+  .race-home .weekend-bar .desk-meta {
+    font-size: 9px;
+  }
+}
+@media (max-width: 465px) {
+  .desk-brand svg {
+    width: 34px;
+  }
+  .desk-brand > span {
+    font-size: 24px;
+  }
+  .desk-mast fw-appearance button {
+    padding-inline: 6px;
+  }
+  .desk-nav a {
+    font-size: 12px;
+  }
+  .view-selector button {
+    padding-inline: 5px;
+    letter-spacing: 0.01em;
+  }
+  .view-selector button[aria-pressed="true"]::after {
+    inset-inline: 5px;
+  }
+}
+@media (max-width: 364px) {
+  .desk-brand > span {
+    font-size: 21px;
+  }
+  .desk-brand svg {
+    width: 28px;
+  }
+  .desk-mast fw-appearance button {
+    padding-inline: 4px;
+  }
+  .grid-copy .desk-story-actions {
+    gap: 4px 11px;
+  }
+  .grid-copy .desk-story-actions :is(a, .desk-link) {
+    font-size: 0.8rem;
+  }
+  .showcar figcaption {
+    gap: 2px;
+    font-size: 9px;
+  }
+  .paint-selector button {
+    min-width: 26px;
+  }
+}

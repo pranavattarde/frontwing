@@ -1,10 +1,12 @@
+import { Lettering } from "@/components/studio/Lettering";
 import { recoverTurn } from "@/lib/api";
-import React, { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import "@/styles/analysis-desk.css";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { StrategyReportCard } from "@/components/StrategyReportCard";
 import { WhatIfSimulationCard } from "@/components/WhatIfSimulationCard";
+import { TyreStudio } from "@/components/tyre-studio/TyreStudio";
 import { submitStrategyQuery, fetchInvestigationById } from "@/lib/api";
 import { generateId } from "@/lib/utils";
 
@@ -246,10 +248,10 @@ export function StrategyEngineer() {
       <header className={hasTurns ? "desk-hero is-thread" : "desk-hero"}>
         <div>
           <p className="desk-rubric">Pit wall / Race modelling</p>
-          <h1>Strategy <em>Engineer.</em></h1>
+          <h1><Lettering>Strategy</Lettering> <em><Lettering delay={80}>Engineer.</Lettering></em></h1>
           <p className="desk-dek">Review a driver’s race or change a pit call to see how the projected result moves.</p>
         </div>
-        {!hasTurns && <figure className="desk-image"><img src="/pit-stop-illustration.webp" alt="A pit crew changing a slick front tyre." /><figcaption>Pit lane illustration</figcaption></figure>}
+        {!hasTurns && <TyreStudio />}
         {hasTurns && <button className="desk-secondary" onClick={handleNewChat} disabled={isLoading}>New strategy</button>}
       </header>
       {hasTurns && (
@@ -276,7 +278,7 @@ export function StrategyEngineer() {
       <div className="strategy-station">
         <form onSubmit={handleSubmitForm} className="desk-form">
           <p className="desk-rubric">{hasTurns ? "Continue the analysis" : "Scenario input"}</p>
-          <h2><label htmlFor="strategy-question">{hasTurns ? "Follow up." : "Your pit call."}</label></h2>
+          <h2><label htmlFor="strategy-question"><Lettering>{hasTurns ? "Follow up." : "Your pit call."}</Lettering></label></h2>
           <textarea ref={inputRef} aria-label="Strategy question" id="strategy-question" rows="3" value={question} onChange={event=>setQuestion(event.target.value)} disabled={isLoading}
             placeholder={hasTurns ? "What if he boxed two laps earlier?" : "Which driver, race and strategy would you like to investigate?"}
             onKeyDown={event=>{if (event.key==="Enter" && (event.ctrlKey || event.metaKey)) {event.preventDefault();handleExecuteQuery(question);}}}/>

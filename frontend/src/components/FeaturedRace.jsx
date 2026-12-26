@@ -1,3 +1,5 @@
+import { Lettering } from "@/components/studio/Lettering";
+import { ShowCar } from "./studio/ShowCar";
 import { useState } from "react";
 import { usePublication } from "@/lib/publication";
 import { Link } from "react-router-dom";
@@ -5,11 +7,16 @@ import { cachedFeature, fetchFeaturedRace } from "@/lib/featuredRace";
 import { comparisonPath } from "@/lib/raceEvidence";
 
 function readFeature(_key, signal) {
-  return fetchFeaturedRace(AbortSignal.any([signal, AbortSignal.timeout(45_000)]));
+  return fetchFeaturedRace(
+    AbortSignal.any([signal, AbortSignal.timeout(45_000)]),
+  );
 }
 
 function useFeature() {
-  const { value, error, retry, loading } = usePublication("feature", readFeature);
+  const { value, error, retry, loading } = usePublication(
+    "feature",
+    readFeature,
+  );
   // Previously stored classifications are a fallback, never the initial
   // answer to a fresh "latest" request.
   return { data: value || (error && cachedFeature()), error, retry, loading };
@@ -18,6 +25,8 @@ function useFeature() {
 function GapChart({ feature }) {
   const { moment, crossings, surnames } = feature;
   const [selectedLap, setSelectedLap] = useState(moment.last);
+  const [hoverLap, preview] = useState(null);
+  const hover = crossings.find((row) => row.lap === hoverLap);
   const selected =
     crossings.find((p) => p.lap === selectedLap) || crossings.at(-1);
   const a = surnames?.[moment.a] || moment.a;
@@ -44,6 +53,13 @@ function GapChart({ feature }) {
     .join(" ");
   const lapOptions = Array.from({ length: total }, (_, i) => first + i);
   const currentIndex = crossings.indexOf(selected);
+  function lapAt(event) {
+    const box = event.currentTarget.getBoundingClientRect();
+    const ratio = (event.clientX - box.left) / box.width;
+    const lap =
+      first + Math.min(total - 1, Math.max(0, Math.floor(ratio * total)));
+    return crossings.some((row) => row.lap === lap) ? lap : null;
+  }
   function step(event) {
     const movement = {
       ArrowRight: currentIndex + 1,
@@ -74,7 +90,9 @@ function GapChart({ feature }) {
           Timing analysis
         </p>
         <h2 id="timing-title">
-          {moment.kind === "pit" ? "Inside the pit cycle" : "The lead change"}
+          <Lettering>
+            {moment.kind === "pit" ? "Inside the pit cycle" : "The lead change"}
+          </Lettering>
           <b>.</b>
         </h2>
         <p className="desk-duel">
@@ -93,18 +111,14 @@ function GapChart({ feature }) {
         </div>
         <div
           className="desk-plot"
-          onClick={(e) => {
-            const box = e.currentTarget.getBoundingClientRect();
-            const lap =
-              first +
-              Math.min(
-                total - 1,
-                Math.max(
-                  0,
-                  Math.floor(((e.clientX - box.left) * total) / box.width),
-                ),
-              );
-            if (crossings.some((row) => row.lap === lap)) setSelectedLap(lap);
+          onPointerMove={(event) => {
+            if (event.pointerType === "mouse") preview(lapAt(event));
+          }}
+          onPointerLeave={() => preview(null)}
+          onClick={(event) => {
+            const lap = lapAt(event);
+            if (lap !== null) setSelectedLap(lap);
+            preview(null);
           }}
         >
           <svg
@@ -139,7 +153,42 @@ function GapChart({ feature }) {
                 r={p.lap === selected.lap ? 4.5 : 3}
               />
             ))}
+            {hover && hover !== selected && (
+              <g>
+                <line
+                  className="preview-rule"
+                  x1={x(hover.lap)}
+                  x2={x(hover.lap)}
+                  y1={0}
+                  y2={chartHeight}
+                />
+                <circle
+                  className="preview"
+                  cx={x(hover.lap)}
+                  cy={y(hover.lead)}
+                  r={4.5}
+                />
+              </g>
+            )}
           </svg>
+          {hover && hover !== selected && (
+            <span
+              aria-hidden="true"
+              className="preview-readout"
+              style={{
+                left: `clamp(6rem, ${x(hover.lap) / 6}%, 100% - 6rem)`,
+                top: y(hover.lead) < 50 ? "68%" : "3%",
+              }}
+            >
+              L{hover.lap} ·{" "}
+              {hover.lead === 0
+                ? "Level"
+                : (hover.lead > 0 ? moment.a : moment.b) +
+                  " ahead " +
+                  Math.abs(hover.lead).toFixed(3) +
+                  "s"}
+            </span>
+          )}
           <span
             className="desk-zero"
             style={{ top: `calc(${(y(0) / chartHeight) * 100}% - 1.25em)` }}
@@ -177,6 +226,13 @@ function GapChart({ feature }) {
                 key={lap}
                 type="button"
                 data-lap={lap}
+                data-preview={lap === hoverLap && selected.lap !== lap}
+                onPointerEnter={(event) => {
+                  if (event.pointerType === "mouse" && measured) preview(lap);
+                }}
+                onPointerLeave={() => preview(null)}
+                onFocus={() => preview(lap)}
+                onBlur={() => preview(null)}
                 disabled={!measured}
                 aria-pressed={lap === selected.lap}
                 aria-label={
@@ -194,7 +250,7 @@ function GapChart({ feature }) {
       <div className="desk-reading">
         <p className="desk-meta">At the line / Lap {selected.lap}</p>
         <div aria-live="polite" aria-atomic="true">
-          <strong>
+          <strong key={selected.lap}>
             {Math.abs(selected.lead).toFixed(3)}
             <small>s</small>
           </strong>
@@ -221,10 +277,9 @@ function GapChart({ feature }) {
   );
 }
 
-export function FeaturedRace() {
+export function FeaturedRace({ children }) {
   const { data, error, retry, loading } = useFeature();
   const m = data?.moment;
-  const lusail = data?.id?.includes("qatar");
   const hasCrossings = m && data.crossings?.length > 0;
   const a = data?.surnames?.[m?.a] || m?.a;
   const b = data?.surnames?.[m?.b] || m?.b;
@@ -234,59 +289,64 @@ export function FeaturedRace() {
     (m ? "?moment=" + encodeURIComponent(m.id) : "");
   return (
     <>
-      <section className="desk-story" aria-labelledby="home-heading">
-        <div className="desk-story-copy">
+      <section className="starting-grid" aria-labelledby="home-heading">
+        <div className="grid-art" aria-hidden="true">
+          <svg viewBox="0 0 1000 600" preserveAspectRatio="none" fill="none">
+            <path fill="currentColor" d="M180 600 640 0H1000V600Z" />
+            <path stroke="currentColor" strokeWidth="10" d="M152 600 612 0" />
+            <path stroke="currentColor" strokeWidth="2" d="M134 600 594 0" />
+            <g className="flow-lines">
+              {Array.from({ length: 46 }, (_, i) => (
+                <path
+                  key={i}
+                  d={`M0 ${368 + i * 4} C 387 ${350 + i * 5} 440 ${38 + i * 7} 1020 ${89 + i * 5}`}
+                />
+              ))}
+            </g>
+          </svg>
+        </div>
+        <div className="grid-copy">
           <p className="desk-kicker">
             <i aria-hidden="true" />
-            {data?.name || "Latest classified race"} <b>/</b> Race briefing
+            {data
+              ? [data.year, data.name].filter(Boolean).join(" / ")
+              : "Formula 1 / Race analysis"}
           </p>
-          <h1
-            id="home-heading"
-            className={a && a.length > 8 ? "wide-name" : ""}
-          >
-            {a ? "How " + a : "Inside the race"}{" "}
-            <em>{a ? "got ahead." : "weekend."}</em>
+          <h1 id="home-heading">
+            <Lettering>Race</Lettering>{" "}
+            <em>
+              <Lettering delay={74}>Briefing</Lettering>
+              <b>.</b>
+            </em>
           </h1>
           <p className="desk-dek">
             {m
               ? m.kind === "pit"
-                ? `${b} led into the pit cycle. By the end of lap ${m.last}, ${a} was ahead. Follow the gap across both stops.`
-                : `${b} led at the end of lap ${m.first}. On lap ${m.last}, ${a} crossed the line first. Compare the two laps.`
+                ? `${b} led into the pit cycle. By lap ${m.last}, ${a} was ahead. See how the gap changed across both stops.`
+                : `${b} led on lap ${m.first}. On lap ${m.last}, ${a} crossed the line first. See where the lead changed hands.`
               : data?.stale
                 ? "Explore the saved classification and compare recorded lap times."
-                : "Explore the latest classification, trace where drivers gained time and replay their recorded laps."}
+                : "See where the race changed. Compare lap telemetry, replay the field in 3D and test a different pit call."}
           </p>
           <div className="desk-story-actions">
             <Link className="feature-button" to={briefing}>
-              Open race briefing <span aria-hidden="true">↗</span>
+              <Lettering>Open race briefing</Lettering>{" "}
+              <span aria-hidden="true">↗</span>
             </Link>
             {hasCrossings ? (
               <a className="desk-link" href="#timing-line">
-                Inspect the timing
+                Inspect timing
               </a>
             ) : (
               <Link className="desk-link" to="/ghost-battle">
-                Open Ghost Battle
+                Ghost Battle
               </Link>
             )}
           </div>
         </div>
-        <figure className="desk-photo">
-          <img
-            src={lusail ? "/lusail-race-illustration.webp" : "/race-duel.webp"}
-            width={lusail ? 1536 : 1672}
-            height={lusail ? 1024 : 941}
-            fetchpriority="high"
-            alt="Illustration of two open-wheel cars racing through a corner."
-          />
-          <figcaption>
-            <span>
-              {lusail ? "Lusail International Circuit" : "Grand Prix racing"}
-            </span>
-            <span>Race illustration</span>
-          </figcaption>
-        </figure>
+        <ShowCar />
       </section>
+      {children}
       {hasCrossings && <GapChart key={data.id + "/" + m.id} feature={data} />}
       {(error || data?.stale) && (
         <p className="desk-status" role="status">

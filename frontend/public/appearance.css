@@ -138,7 +138,7 @@ fw-appearance button:focus-visible {
   white-space: nowrap;
   flex: none;
 }
-.desk-brand span {
+.desk-brand > span {
   font: italic 700 29px/1 var(--font-body);
   letter-spacing: -0.075em;
 }
@@ -272,7 +272,7 @@ fw-appearance button:focus-visible {
     gap: 0 12px;
     padding-top: 7px;
   }
-  .desk-brand span {
+  .desk-brand > span {
     font-size: 24px;
   }
   .desk-brand svg {
@@ -361,7 +361,7 @@ html[data-motion="paused"] *::after {
     width: calc(100% - 24px);
     gap: 0 5px;
   }
-  .desk-brand span {
+  .desk-brand > span {
     font-size: 21px;
   }
   .desk-brand svg {
@@ -393,7 +393,7 @@ html[data-motion="paused"] *::after {
   }
 }
 @media (min-width: 360px) and (max-width: 385px) {
-  .desk-brand span {
+  .desk-brand > span {
     font-size: 22px;
   }
   fw-appearance button {

@@ -10,6 +10,7 @@ export function QuestionBar({
   onSubmit,
   onSuggestionClick,
   prefillValue = "",
+  prefillRevision = 0,
   submitLabel = null,
   inputId,
 }) {
@@ -20,7 +21,7 @@ export function QuestionBar({
       setValue(prefillValue);
       input.current?.focus();
     }
-  }, [prefillValue]);
+  }, [prefillValue, prefillRevision]);
   useEffect(() => {
     const focus = () => {
       input.current?.focus();

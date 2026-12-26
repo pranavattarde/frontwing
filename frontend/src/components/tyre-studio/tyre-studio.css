@@ -1,0 +1,135 @@
+.tyre-studio {
+  container-type: inline-size;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max(41%, 150px);
+  align-items: center;
+  min-width: 0;
+  min-height: clamp(300px, 23vw, 350px);
+  margin: 0;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background: #101113;
+  color: #f3f1ea;
+}
+.tyre-studio::before,
+.tyre-studio::after {
+  content: "";
+  position: absolute;
+  inset: -1px 0 -1px 0;
+  z-index: -1;
+  pointer-events: none;
+}
+.tyre-studio::before {
+  background: var(--brand-red, #e10600);
+  clip-path: polygon(22% 0, 45% 0, 22% 100%, 0 100%, 0 94%);
+}
+.tyre-studio::after {
+  background: #4e5056;
+  clip-path: polygon(47% 0, 47.2% 0, 24.2% 100%, 24% 100%);
+}
+.tyre-studio .ts-wheel {
+  position: relative;
+  align-self: stretch;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  cursor: grab;
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+  min-width: 0;
+}
+.tyre-studio .ts-wheel:active {
+  cursor: grabbing;
+}
+.tyre-studio .ts-wheel canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.tyre-studio .ts-wheel canvas[hidden] {
+  display: none;
+}
+.tyre-studio .ts-wheel span,
+.tyre-studio .ts-label {
+  font: 700 0.69rem/1.15 var(--font-mono, monospace);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+.tyre-studio .ts-wheel span {
+  position: absolute;
+  bottom: 3%;
+  left: 3%;
+  padding: 0.31rem 0.48rem;
+  background-color: #101113;
+}
+.tyre-studio figcaption {
+  padding: 22px 5cqw 22px 0;
+  overflow-wrap: normal;
+}
+.tyre-studio .ts-label {
+  color: #bfc0c4;
+}
+.tyre-studio strong {
+  display: block;
+  margin: 0.45rem 0 0.7rem;
+  font: italic 800 clamp(1.5rem, 6cqw, 3.75rem)/1 var(--font-display);
+  letter-spacing: -0.025em;
+}
+.tyre-studio figcaption p {
+  max-width: 26ch;
+  font-size: clamp(0.86rem, 2.24cqw, 1rem);
+  line-height: 1.4;
+  min-height: 4.2em;
+  color: #d4d4d6;
+  margin: 0 0 0.85rem;
+}
+.tyre-studio .ts-options {
+  display: flex;
+  gap: clamp(6px, 1.2cqw, 12px);
+}
+.tyre-studio .ts-options button {
+  display: grid;
+  place-items: center;
+  width: clamp(40px, 7cqw, 54px);
+  aspect-ratio: 1;
+  color: var(--compound);
+  background: none;
+  border: 1px solid #58585c;
+  font: italic 800 1.2rem/1 var(--font-display);
+  padding: 0;
+  cursor: pointer;
+}
+.tyre-studio .ts-options button[aria-pressed="true"] {
+  background: var(--compound);
+  border-color: var(--compound);
+  color: #101113;
+}
+.tyre-studio .ts-options button:focus-visible,
+.tyre-studio button.ts-wheel:focus-visible {
+  outline-color: #f3f1ea;
+}
+.tyre-studio button.ts-wheel:focus-visible {
+  outline-offset: -5px;
+}
+@media (max-width: 760px) {
+  .tyre-studio {
+    min-height: clamp(220px, 56vw, 260px);
+    grid-template-columns: minmax(0, 1fr) max(45%, 146px);
+  }
+}
+@container (max-width: 490px) {
+  .tyre-studio figcaption {
+    padding: 16px 10px 16px 0;
+  }
+  .tyre-studio figcaption p {
+    font-size: 0.81rem;
+  }
+  .tyre-studio .ts-wheel span,
+  .tyre-studio .ts-label {
+    font-size: 0.61rem;
+  }
+}

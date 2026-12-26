@@ -1,11 +1,10 @@
+import { Lettering } from "@/components/studio/Lettering";
 import { useState, useEffect, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { RaceReplayDesk } from "@/components/ghost-battle/RaceReplayDesk";
 import F1Dropdown from "@/components/ghost-battle/F1Dropdown";
-import {
-  GarageRoster,
-  GarageShowcar,
-} from "@/components/ghost-battle/GarageRoster";
+import { GarageRoster } from "@/components/ghost-battle/GarageRoster";
+import GridPreview from "@/components/ghost-battle/grid-preview/GridPreview";
 import {
   fetchGhostBattleYears,
   fetchGhostBattleGPs,
@@ -164,7 +163,7 @@ export function GhostBattle3D() {
   const entryCount = roster?.drivers.length || 0;
   const chosenTeam =
     roster?.teams.find((team) =>
-      team.drivers.some((driver) => selectedDriverCodes.includes(driver.code)),
+      team.drivers.some((driver) => selectedDriverCodes.at(-1) === driver.code),
     ) || roster?.teams[0];
   const canGenerate =
     selectedSessionId &&
@@ -261,27 +260,17 @@ export function GhostBattle3D() {
       <header className="battle-intro">
         <div className="battle-intro-copy">
           <p className="battle-rubric">
-            Race analysis <span>/</span> Telemetry
+            Race analysis <span>/</span> Lap telemetry
           </p>
           <h1>
-            Ghost <em>Battle.</em>
+            <Lettering>Ghost</Lettering> <em><Lettering delay={65}>Battle</Lettering></em>
           </h1>
           <p>
-            Run recorded fastest laps on the same clock. Follow the cars through
-            each corner and compare braking, speed and sector times.
+            Replay each driver’s fastest lap on the same clock. Compare braking,
+            speed and sector times to see where the gap opens.
           </p>
         </div>
-        <figure className="battle-feature">
-          <div className="battle-feature-image">
-            <GarageShowcar team={chosenTeam} />
-          </div>
-          <figcaption>
-            <span>
-              {chosenTeam?.name || chosenTeam?.team_name || "Constructor study"}
-            </span>
-            <b>{selectedGpName || "Race garage"}</b>
-          </figcaption>
-        </figure>
+        <GridPreview team={chosenTeam} race={selectedGpName} round={gp?.round} />
       </header>
       <nav className="battle-modes" aria-label="Ghost Battle views">
         <span aria-current="page">3D replay</span>
@@ -305,7 +294,7 @@ export function GhostBattle3D() {
           <div>
             <p className="battle-rubric">Session archive</p>
             <h2 id="setup-title" ref={setupRef} tabIndex={-1}>
-              Set up the replay
+              <Lettering>Set up the replay</Lettering>
             </h2>
           </div>
           {battleData && (
@@ -342,7 +331,7 @@ export function GhostBattle3D() {
               }
               options={gps.map((r) => ({
                 value: r.session_id,
-                label: "Round " + r.round + " · " + r.name,
+                label: "R" + String(r.round).padStart(2, "0") + " · " + r.name.replace(/ Grand Prix$/i, " GP"),
               }))}
             />
           </div>

@@ -1,0 +1,27 @@
+FrontWing • car study
+
+The 3D model and its rendered views are based on the unofficial RB22
+by LonlySteve, https://github.com/LonlySteve/RB22-blender
+Licensed under Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+
+Web geometry adapted for Rexci and Divebomb with mesh reduction, baked
+ambient occlusion, remeshed wheel details and meshopt compression.
+FrontWing adds independent paint, artwork, lighting and cameras at runtime.
+The show car is illustrative. It does not represent a recorded driver or team.
+No approval or affiliation with any manufacturer, team or rights holder is implied.
+
+Historical layout illustrations
+
+Selected circuit paths adapted from the F1 Circuits SVG collection by julesr0y
+https://github.com/julesr0y/f1-circuits-svg
+Licensed under Creative Commons Attribution 4.0 International
+https://creativecommons.org/licenses/by/4.0/
+Sources listed by the author include OpenStreetMap contributors
+https://www.openstreetmap.org/copyright, Wikipedia and Motorsport Magazine.
+FrontWing samples, simplifies, rotates and projects these paths as reliefs.
+The source filename for each entry in historical.json is its key plus .svg
+under circuits/minimal/black. No replay telemetry comes from these drawings.
+
+Other circuit outlines are simplified from recorded lap coordinates and the
+existing FrontWing track library. Timing and position data remain separate.

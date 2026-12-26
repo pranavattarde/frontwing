@@ -21,7 +21,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { DesignSystemShowcase } from "./pages/DesignSystemShowcase";
 import { PageMetadata } from "./components/PageMetadata";
 
-// The 3D engine is fetched only when the user opens Ghost Battle.
+// Each workspace loads its interactive renderer separately.
 const GhostBattle3D = lazy(() => import("./pages/GhostBattle3D"));
 const Paddock = lazy(() => import("./pages/Paddock"));
 const History = lazy(() => import("./components/history/History"));
