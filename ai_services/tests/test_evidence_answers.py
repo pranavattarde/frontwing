@@ -252,3 +252,42 @@ def test_relative_strategy_request_does_not_guess_a_lap():
     from app.agents.strategy_planner import parse_scenario_pit_lap
     assert parse_scenario_pit_lap("What if he boxed two laps earlier?", 32) == 30
     assert parse_scenario_pit_lap("What if he used softs at 2032 Monza?", 32) == 32
+
+
+def test_sector_comparison_uses_recorded_laps_without_trace_download(monkeypatch, archive):
+    from app.core import db, entity_resolver
+    from app.tools import adapters
+    from app.agents.planner import plan_node
+    monkeypatch.setattr(db, "execute_query", lambda *args, **kw: [])
+    monkeypatch.setattr(entity_resolver, "execute_query", lambda *args, **kw: [])
+    monkeypatch.setattr(query_context, "timing_driver_ids", lambda session, driver: [driver.upper()])
+
+    def read(sql, params, fetch):
+        if "SELECT 1 FROM sessions" in sql:
+            return [{}]
+        if "SELECT r.name, r.year" in sql:
+            return [{"year": 2032, "name": "Abu Dhabi Grand Prix"}]
+        if "FROM race_results" in sql:
+            return [dict(row, first_name=row["driver"].rsplit(" ", 1)[0], last_name=row["driver"].split()[-1],
+                         constructor_name=row["team"], driver_id=row["code"]) for row in archive]
+        if "FROM laps" in sql:
+            drv = params[1][0]
+            return [dict(driver_id=drv, lap_number=11 if drv == "VER" else 15,
+                         lap_time_ms=90555 if drv == "VER" else 90340,
+                         sector_1_ms=30200, sector_2_ms=30000,
+                         sector_3_ms=30355 if drv == "VER" else None)]
+        if "FROM drivers" in sql:
+            return [{"first_name": "Max", "last_name": "Verstappen"} if params[0] == "VER"
+                    else {"first_name": "Andrea Kimi", "last_name": "Antonelli"}]
+        raise AssertionError(sql)
+
+    monkeypatch.setattr(adapters, "execute_query", read)
+    question = "Compare Max and Kimi's fastest laps, including sector times"
+    result = run_ai_race_engineer(question)
+    assert "Antonelli was 0.215s quicker" in result["final_answer"]
+    assert "Verstappen 30.355s" in result["investigation_report"]["Telemetry Findings"]
+    assert "Antonelli unavailable" in result["investigation_report"]["Telemetry Findings"]
+    for query in ["Compare Max and Kimi telemetry", "Max speed on lap 8", "Show Kimi braking on lap 9"]:
+        plan = plan_node({"question": query})["plan"]
+        assert any("telemetry_tool" in step for step in plan)
+        assert all("timing_only" not in step for step in plan)

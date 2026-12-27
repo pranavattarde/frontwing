@@ -584,6 +584,7 @@ class TelemetryTool(BaseF1Tool):
                 "session_id": {"type": "string"},
                 "driver_id": {"type": "string"},
                 "lap_number": {"type": "integer"},
+                "timing_only": {"type": "boolean"},
                 "comparative_driver_id": {"type": "string"}
             },
             "required": ["session_id", "driver_id"]
@@ -652,6 +653,35 @@ class TelemetryTool(BaseF1Tool):
             "sector_breakdown": sectors,
         }
 
+    def _recorded_timing(self, session_id, rows):
+        """Lap timing is independent of the car sample and position feeds."""
+        laps = []
+        for row in rows:
+            laps.append({
+                "driver": self._resolve_driver_display_name(row["driver_id"]),
+                "driver_id": row["driver_id"], "lap_number": row["lap_number"],
+                "lap_time_ms": row["lap_time_ms"],
+                "sectors_ms": [row.get(f"sector_{n}_ms") for n in range(1, 4)],
+            })
+        result = {"status": "success", "session_id": session_id, "timing_only": True,
+                  "recorded_laps": laps, "driver": laps[0]["driver"], "driver_id": laps[0]["driver_id"]}
+        timings = [f"{lap['driver']} recorded {lap['lap_time_ms'] / 1000:.3f}s on lap {lap['lap_number']}."
+                   for lap in laps]
+        if len(laps) == 2:
+            delta = laps[0]["lap_time_ms"] - laps[1]["lap_time_ms"]
+            result["delta_lap_time_s"] = delta / 1000
+            faster = laps[0 if delta < 0 else 1]["driver"]
+            timings.append(f"{faster} was {abs(delta) / 1000:.3f}s quicker." if delta else "Their times were equal.")
+        sectors = []
+        for n in range(3):
+            values = [lap["sectors_ms"][n] for lap in laps]
+            parts = [f"{lap['driver']} {ms / 1000:.3f}s" if ms and ms > 0 else f"{lap['driver']} unavailable"
+                     for lap, ms in zip(laps, values)]
+            sectors.append(f"Sector {n + 1}: " + ", ".join(parts) + ".")
+        result["timing_summary"] = " ".join(timings)
+        result["textual_analysis"] = "\n".join(sectors)
+        return result
+
     def execute(self, inputs: Dict[str, Any]) -> Any:
         session_id = inputs.get("session_id")
         driver_id = inputs.get("driver_id") or inputs.get("driver") or inputs.get("driver_a") or inputs.get("driver1")
@@ -705,6 +735,9 @@ class TelemetryTool(BaseF1Tool):
                 target = f"lap {number}" if number is not None else "a timed lap"
                 return {"status": "missing_data", "session_id": session_id,
                         "timing_summary": f"No recording of {target} was found for {name} in this session."}
+
+        if inputs.get("timing_only"):
+            return self._recorded_timing(session_id, fastest_a_row + fastest_b_row)
 
         # Queue exactly the database identity that the collection worker writes.
         driver_id = fastest_a_row[0]["driver_id"]

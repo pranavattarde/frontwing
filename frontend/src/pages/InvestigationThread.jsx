@@ -288,6 +288,7 @@ function Thread({ id }) {
   const [prefillQuery, setPrefillQuery] = useState("");
   const [currentResponse, setCurrentResponse] = useState(null);
   const lastResponseRef = useRef(null);
+  const [openingResponse, setOpeningResponse] = useState(null);
   const [expandedTelemetry, setExpandedTelemetry] = useState(null);
   const overlayRef = useRef(null);
   useEffect(() => {
@@ -304,24 +305,25 @@ function Thread({ id }) {
     };
   }, [expandedTelemetry]);
 
-  const lastResponse = currentResponse || lastResponseRef.current;
-  const sessionId = lastResponse?.evidence?.simulation_tool?.session_id ||
-                    lastResponse?.evidence?.telemetry_tool?.session_id ||
-                    lastResponse?.evidence?.race_results_tool?.session_id ||
-                    lastResponse?.session_id ||
-                    lastResponse?.session ||
-                    lastResponse?.intelligence_trace?.resolved_session_id;
+  // Link the thread title to the opening question when a follow-up changes race.
+  const first = openingResponse || currentResponse;
+  const openingSessionId = first?.evidence?.simulation_tool?.session_id ||
+                    first?.evidence?.telemetry_tool?.session_id ||
+                    first?.evidence?.race_results_tool?.session_id ||
+                    first?.session_id ||
+                    first?.session ||
+                    first?.intelligence_trace?.resolved_session_id;
 
-  const resolvedGrandPrix = lastResponse?.grand_prix ||
-                            lastResponse?.evidence?.telemetry_tool?.grand_prix ||
-                            lastResponse?.evidence?.race_results_tool?.grand_prix ||
-                            lastResponse?.evidence?.simulation_tool?.grand_prix ||
-                            lastResponse?.intelligence_trace?.entities?.grand_prix ||
-                            (sessionId ? sessionId.replace(/^\d{4}_/, "").replace(/_gp.*$/, " GP").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : null);
+  const resolvedGrandPrix = first?.grand_prix ||
+                            first?.evidence?.telemetry_tool?.grand_prix ||
+                            first?.evidence?.race_results_tool?.grand_prix ||
+                            first?.evidence?.simulation_tool?.grand_prix ||
+                            first?.intelligence_trace?.entities?.grand_prix ||
+                            (openingSessionId ? openingSessionId.replace(/^\d{4}_/, "").replace(/_gp.*$/, " GP").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : null);
 
   const breadcrumbs = [
     { label: "Race briefing", href: "/briefing" },
-    ...(resolvedGrandPrix ? [{ label: resolvedGrandPrix, href: sessionId ? `/race/${sessionId}` : "#" }] : []),
+    ...(resolvedGrandPrix ? [{ label: resolvedGrandPrix, href: openingSessionId ? `/race/${openingSessionId}` : "#" }] : []),
     ...(questionTitle ? [{ label: questionTitle, href: "#" }] : [{ label: "Investigation", href: "#" }])
   ];
 
@@ -365,7 +367,7 @@ function Thread({ id }) {
               allMsgs.push({
                 id: `user-turn-${turn.id || idx}-${turnTime}`,
                 type: "narrative",
-                content: `**Follow-up question:** *${turn.question}*`,
+                content: `**Follow-up question** ${turn.question}`,
                 timestamp: turnTime
               });
             }
@@ -374,6 +376,7 @@ function Thread({ id }) {
             allMsgs = allMsgs.concat(turnMsgs);
           });
 
+          setOpeningResponse(remoteItem.turns[0].response || null);
           const latestTurn = remoteItem.turns[remoteItem.turns.length - 1];
           const latestResp = latestTurn.response || remoteItem.ai_response;
           lastResponseRef.current = latestResp;
@@ -384,6 +387,7 @@ function Thread({ id }) {
           setErrorMsg(null);
           return;
         } else if (remoteItem.ai_response) {
+          setOpeningResponse(remoteItem.ai_response);
           lastResponseRef.current = remoteItem.ai_response;
           setCurrentResponse(remoteItem.ai_response);
           const msgs = mapResponseToMessages(targetId, remoteItem.ai_response, new Date(remoteItem.timestamp).getTime(), true);
@@ -499,6 +503,7 @@ function Thread({ id }) {
       const targetId = backendUuid || activeId;
 
       const threadTitle = questionTitle || queryText;
+      if (!isFollowUp) setOpeningResponse(apiResponse);
       lastResponseRef.current = apiResponse;
       setCurrentResponse(apiResponse);
       setIsLoading(false);
@@ -576,7 +581,7 @@ function Thread({ id }) {
     }
 
     const driverId = drivers.length > 0 ? drivers[0] : (ev.scoring_tool?.driver_id || ev.simulation_tool?.driver_id || ev.telemetry_tool?.driver_id || trace.entities?.driver);
-    const resolvedSessionId = resp.session_id || sessionId || ev.race_results_tool?.session_id || ev.telemetry_tool?.session_id || ev.simulation_tool?.session_id || ev.scoring_tool?.session_id || trace.resolved_session_id;
+    const resolvedSessionId = resp.session_id || ev.race_results_tool?.session_id || ev.telemetry_tool?.session_id || ev.simulation_tool?.session_id || ev.scoring_tool?.session_id || trace.resolved_session_id;
     const grandPrix = resp.grand_prix || ev.race_results_tool?.grand_prix || ev.telemetry_tool?.grand_prix || ev.simulation_tool?.grand_prix || trace.entities?.grand_prix || (resolvedSessionId ? resolvedSessionId.replace(/^\d{4}_/, "").replace(/_gp.*$/, " GP").replace(/_/g, " ").replace(/\b\w/g, c => c.toUpperCase()) : undefined);
     return {
       session_id: resolvedSessionId || undefined,
@@ -600,7 +605,7 @@ function Thread({ id }) {
       {
         id: `user-${Date.now()}`,
         type: "narrative",
-        content: `**Follow-up question:** *${query}*`,
+        content: `**Follow-up question** ${query}`,
         timestamp: Date.now()
       }
     ]);

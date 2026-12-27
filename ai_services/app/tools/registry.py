@@ -81,6 +81,14 @@ class BaseF1Tool(ABC):
         elif name == "telemetry_tool":
             if not isinstance(output, dict):
                 raise ToolValidationError("telemetry_tool output must be a dictionary")
+            if output.get("timing_only"):
+                laps = output.get("recorded_laps")
+                if not laps or not output.get("timing_summary") or not all(
+                    row.get("driver") and row.get("lap_number") and row.get("lap_time_ms", 0) > 0
+                    and len(row.get("sectors_ms", [])) == 3 for row in laps
+                ):
+                    raise ToolValidationError("Missing recorded lap timing")
+                return
             required = ["driver", "sector1_delta", "sector2_delta", "sector3_delta", "top_speed", "average_speed", "brake_events"]
             for r in required:
                 if r not in output:

@@ -748,6 +748,9 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
         if "driver_ids_by_name" not in entities and "driver_id" not in args and driver_id:
             args["driver_id"] = driver_id
 
+        if (t == "telemetry_tool" and re.search(r"\b(?:sectors?|s[123]|lap times?|fastest laps?|best laps?|lap timing|lap \d+)\b", question, re.I)
+                and not re.search(r"\b(?:telemetry|traces?|speeds?|throttle|brak\w*|gears?|rpm|acceleration|drs|corners?|turns?|pressure|pace)\b", question, re.I)):
+            args["timing_only"] = True
         if t == "race_results_tool" and req_metric == "fastest_lap":
             args["metric"] = "fastest_lap"
         if t in ("knowledge_tool", "web_search_tool") and ("query" not in args or not args["query"]):
@@ -2174,7 +2177,9 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                 elif season_val:
                     loc_prefix = f"In {season_val}, "
 
-                if status == "success" and re.search(r"\b(?:speeds?|throttle|brakes?|braking|gears?|rpm)\b", q_lower):
+                if status == "success" and telem_data.get("timing_only"):
+                    exec_summary = loc_prefix + telem_data["timing_summary"]
+                elif status == "success" and re.search(r"\b(?:speeds?|throttle|brakes?|braking|gears?|rpm)\b", q_lower):
                     from app.services.channel_summary import channel_summary
                     exec_summary, complete = channel_summary(q_lower, telem_data, loc_prefix)
                     if not complete:
@@ -2340,7 +2345,10 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
     # must NEVER be attached to a response unless the query genuinely requires them.
     for k in ["Telemetry Findings", "telemetry_findings", "Simulation Findings", "simulations", "simulation_findings", "Historical Findings", "Regulations Findings", "Alternative Scenarios", "Final Recommendation"]:
         val = investigation_report.get(k)
-        if not val or val in ("No data available.", "Unavailable", "None") or (isinstance(val, str) and ("insufficient" in val.lower() or "unavailable" in val.lower())):
+        # One missing sector must not suppress the rest of a measured comparison.
+        if not val or (isinstance(val, str) and val.strip().lower().rstrip(".") in {
+            "no data available", "unavailable", "none", "insufficient data"
+        }):
             investigation_report.pop(k, None)
 
     ws_data = evidence.get("web_search_tool")

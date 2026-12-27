@@ -459,7 +459,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
     is_scoring_query = (re.search(r"\b(?:perform(?:ed|ance)?|score(?:d| ?card)?|rate|rating)\b", q_lower) or (driver and "how did" in q_lower and not any(k in q_lower for k in ["finish", "win", "qualify", "p1", "p2", "p3", "result", "position", "pit", "pitted"]))) and not is_investigation_query
 
     # Check Telemetry & Driver Comparison
-    is_telemetry_query = bool(re.search(r"\b(?:telemetry|lap times?|lap timing|sectors?|speeds?|delta|gain time|faster|pace|throttle|braking|brakes?|gears?|rpm)\b", q_lower))
+    is_telemetry_query = bool(re.search(r"\b(?:telemetry|lap times?|lap timing|lap \d+|sectors?|s[123]|speeds?|delta|gain time|faster|pace|throttle|braking|brakes?|gears?|rpm)\b", q_lower))
     has_comparison_keywords = any(k in q_lower for k in ["compare", "vs", "versus", "against", "faster than", "gap to", "delta between", "both", "their"])
     is_true_comparison = len(comparison_drivers) >= 2 or (len(comparison_drivers) == 1 and has_comparison_keywords)
 
