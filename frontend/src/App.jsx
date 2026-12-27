@@ -2,11 +2,13 @@ import { useCallback, useEffect, useState, lazy, Suspense } from "react";
 import {
   BrowserRouter,
   Link,
+  Navigate,
   Routes,
   Route,
   useLocation,
 } from "react-router-dom";
 import { BriefingRoom } from "./pages/BriefingRoom";
+import { Landing } from "./pages/Landing";
 import { InvestigationThread } from "./pages/InvestigationThread";
 import { LapComparison } from "./pages/LapComparison";
 import { RaceBriefing } from "./pages/RaceBriefing";
@@ -32,9 +34,42 @@ const loadingBattle = (
   </div>
 );
 
+function Home() {
+  const { hash, search, key } = useLocation();
+  // Existing links to the question input and the timing chart predate the tour.
+  if (
+    hash === "#race-engineer" ||
+    hash === "#timing-line" ||
+    new URLSearchParams(search).has("q")
+  ) {
+    return <Navigate replace to={{ pathname: "/briefing", search, hash }} />;
+  }
+  return <Landing key={key} />;
+}
+
 function RoutePosition() {
   const { pathname, hash } = useLocation();
   useEffect(() => {
+    if (!/^\/briefing\/?$/.test(pathname) || hash !== "#timing-line") return;
+    const content = document.getElementById("main-content");
+    if (!content) return;
+    // The timing chart is mounted only after the timing request succeeds.
+    const observer = new MutationObserver(reveal);
+    function reveal() {
+      const chart = document.getElementById("timing-line");
+      if (chart) {
+        observer.disconnect();
+        chart.scrollIntoView({ block: "start", behavior: "instant" });
+      }
+    }
+    observer.observe(content, { childList: true, subtree: true });
+    reveal();
+    return () => observer.disconnect();
+  }, [pathname, hash]);
+
+  useEffect(() => {
+    // The landing camera restores the previous chapter on Back.
+    if (pathname === "/") return;
     if (!window.location.hash) window.scrollTo({ top: 0, behavior: "instant" });
     const content = document.getElementById("main-content");
     if (
@@ -96,7 +131,8 @@ export default function App() {
           <div id="main-content" tabIndex={-1} className="race-content">
             <ErrorBoundary>
               <Routes key={account || "guest"}>
-                <Route path="/" element={<BriefingRoom />} />
+                <Route path="/" element={<Home />} />
+                <Route path="/briefing" element={<BriefingRoom />} />
                 <Route
                   path="/paddock"
                   element={
@@ -177,7 +213,7 @@ export default function App() {
                           investigation.
                         </p>
                       </header>
-                      <Link className="reference-action" to="/">
+                      <Link className="reference-action" to="/briefing">
                         Open race briefing
                       </Link>
                     </main>

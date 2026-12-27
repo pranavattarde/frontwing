@@ -19,6 +19,9 @@ export function stencil(text = "FRONTWING") {
 
 const vertexShader = `
   ${articulation}
+  #ifdef TOUR
+    uniform vec3 separation;
+  #endif
   varying vec3 world, surfaceNormal, baked, localPoint;
   varying float steering;
   void main() {
@@ -27,6 +30,15 @@ const vertexShader = `
     steering = joint == 3. ? 1. : 0.;
     surfaceNormal = mat3(modelMatrix) * normal;
     articulate(point.xyz, surfaceNormal);
+    #ifdef TOUR
+      if (joint == 1. || joint == 2.) {
+        point.z += sign(localPoint.z) * separation.x;
+        point.y += .08 * separation.x;
+      }
+      if (joint == 3.) point.y += separation.y;
+      if (joint == 4.) point.xy += vec2(-.36,.27)*separation.z;
+      if (joint == 5.) point.xy += vec2(.33,.39)*separation.z;
+    #endif
     world = point.xyz;
     baked = color.rgb;
     gl_Position = projectionMatrix * viewMatrix * point;
@@ -38,6 +50,9 @@ const fragmentShader = `
   varying float highlight, steering;
   uniform sampler2D lettering;
   uniform sampler2D instruments;
+  #ifdef TOUR
+    uniform vec3 compound;
+  #endif
   uniform vec3 paint;
   uniform float dark;
   uniform vec3 red;
@@ -83,6 +98,9 @@ const fragmentShader = `
       blur = .42;
     #elif defined(LETTER)
       base = vec3(.84,.017,.008);
+      #ifdef TOUR
+        base = compound;
+      #endif
       gloss = .06;
     #elif defined(STEEL)
       base = vec3(.32,.32,.31);
@@ -154,7 +172,7 @@ export function dress(model, uniforms) {
         new ShaderMaterial({
           side: DoubleSide,
           vertexColors: true,
-          defines: { [type]: 1 },
+          defines: { [type]: 1, ...(uniforms.separation ? { TOUR: 1 } : {}) },
           uniforms,
           vertexShader,
           fragmentShader,

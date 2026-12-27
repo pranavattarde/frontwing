@@ -604,7 +604,7 @@ export function InvestigationThread() {
       abortController.abort();
     }
     finishTurn("engineer", id);
-    navigate("/");
+    navigate("/briefing");
   };
   const getParentContext = () => {
     const resp = lastResponseRef.current || {};
@@ -689,12 +689,7 @@ export function InvestigationThread() {
     if (id) {
       finishTurn("engineer", id);
     }
-    navigate("/", { replace: true });
-    setTimeout(() => {
-      if (window.location.pathname !== "/") {
-        window.location.href = "/";
-      }
-    }, 50);
+    navigate("/briefing", { replace: true });
   };
 
   useEffect(() => {

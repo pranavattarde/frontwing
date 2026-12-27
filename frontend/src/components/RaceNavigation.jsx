@@ -13,10 +13,10 @@ import { getCurrentUser } from "@/lib/api";
 import "./race-navigation.css";
 
 const links = [
-  ["/", "Race briefing"],
+  ["/briefing", "Race briefing"],
   ["/ghost-battle", "Ghost Battle"],
   ["/strategy", "Strategy Engineer"],
-  ["/#race-engineer", "Race Engineer"],
+  ["/briefing#race-engineer", "Race Engineer"],
 ];
 
 const paddockLinks = [
@@ -49,8 +49,11 @@ function lean(event) {
 function NavigationRail() {
   const location = useLocation();
   const nav = useRef(null);
+  const inBriefing = /^\/briefing\/?$/.test(location.pathname);
   const engineer =
-    location.hash === "#race-engineer" ||
+    (inBriefing &&
+      (location.hash === "#race-engineer" ||
+        new URLSearchParams(location.search).has("q"))) ||
     location.pathname.startsWith("/investigate/");
 
   // Measure the actual label widths, including after the display font loads.
@@ -76,9 +79,8 @@ function NavigationRail() {
     <nav ref={nav} className="desk-nav" aria-label="Main navigation">
       {links.map(([to, label]) => {
         const active =
-          to === "/"
-            ? (location.pathname === "/" && !engineer) ||
-              location.pathname.startsWith("/race/")
+          to === "/briefing"
+            ? (inBriefing && !engineer) || location.pathname.startsWith("/race/")
             : to.includes("#")
               ? engineer
               : location.pathname.startsWith(to);

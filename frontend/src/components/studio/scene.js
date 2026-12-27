@@ -19,7 +19,7 @@ import { bindPointer, inspectionCamera, makePicker } from "./inspection";
 import { wheelDisplay } from "./wheelDisplay";
 
 // Baked contact patches sit on the ground plane and rotate with the model.
-function footprint() {
+export function footprint() {
   const surface = document.createElement("canvas");
   surface.width = 768;
   surface.height = 384;

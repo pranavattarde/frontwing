@@ -231,7 +231,7 @@ export function Sidebar({ className, onNavigate }) {
       if (["INPUT", "TEXTAREA"].includes(event.target?.tagName)) return;
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "n") {
         event.preventDefault();
-        navigate("/#race-engineer");
+        navigate("/briefing#race-engineer");
       }
     };
     window.addEventListener("keydown", handleKeyDown);
@@ -346,7 +346,7 @@ export function Sidebar({ className, onNavigate }) {
       await deleteHistory(id);
       localStorage.removeItem(`frontwing_investigation_${id}`);
       if (location.pathname === `/investigate/${id}`) {
-        navigate("/");
+        navigate("/briefing");
       }
       loadGroups();
     } catch (err) {
@@ -738,7 +738,7 @@ export function Sidebar({ className, onNavigate }) {
       <aside className={cn("flex flex-col bg-surface-base", className)}>
           <div className="flex flex-col h-full">
             <div className="archive-actions">
-              <button onClick={() => navigate("/#race-engineer")}>
+              <button onClick={() => navigate("/briefing#race-engineer")}>
                 New investigation <kbd>Ctrl N</kbd>
               </button>
               <button onClick={() => window.dispatchEvent(new CustomEvent("toggle-search-overlay"))}>

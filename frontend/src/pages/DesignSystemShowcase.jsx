@@ -101,7 +101,7 @@ export function DesignSystemShowcase() {
         {question.trim() ? (
           <Link
             className="reference-action"
-            to={`/?q=${encodeURIComponent(question.trim())}#race-engineer`}
+            to={`/briefing?q=${encodeURIComponent(question.trim())}#race-engineer`}
           >
             Open in Race Engineer
           </Link>

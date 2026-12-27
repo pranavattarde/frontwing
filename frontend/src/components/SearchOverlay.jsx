@@ -6,7 +6,7 @@ const navigation = [
   {
     label: "Race briefing",
     detail: "Race engineer & investigations",
-    path: "/",
+    path: "/briefing",
   },
   {
     label: "Strategy Engineer",
@@ -78,7 +78,7 @@ export function SearchOverlay({ isOpen, onClose }) {
   ];
   const ask = (question) => {
     onClose();
-    navigate(`/?q=${encodeURIComponent(question)}#race-engineer`);
+    navigate(`/briefing?q=${encodeURIComponent(question)}#race-engineer`);
     window.dispatchEvent(
       new CustomEvent("frontwing-prefill-query", {
         detail: { query: question },

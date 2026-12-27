@@ -1,0 +1,194 @@
+.fw-start {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  color: #f2f1ed;
+  overflow: hidden;
+  isolation: isolate;
+  --launch: 1740ms;
+  --release: cubic-bezier(0.45, 0.01, 0.85, 0.45);
+}
+.fw-start__scene {
+  position: absolute;
+  inset: 0;
+  perspective: 102svh;
+  perspective-origin: 50% 54%;
+  pointer-events: none;
+}
+.fw-start__sky {
+  position: absolute;
+  inset: 0 0 45.8%;
+  background: #101113;
+  transform-origin: 50% 100%;
+  animation: fw-rise 570ms var(--release) var(--launch) both;
+}
+.fw-start__truss {
+  position: absolute;
+  top: 79%;
+  width: 100%;
+  height: min(11vw, 14svh);
+  transform: translateY(-50%);
+  border-block: 4px solid #35383b;
+  background:
+    repeating-linear-gradient(
+      52deg,
+      transparent 0 calc(6svh - 4px),
+      #282b2f calc(6svh - 4px) 6svh
+    ),
+    repeating-linear-gradient(
+      -52deg,
+      transparent 0 calc(6svh - 4px),
+      #282b2f calc(6svh - 4px) 6svh
+    );
+}
+.fw-start__truss::before,
+.fw-start__truss::after {
+  content: "";
+  position: absolute;
+  inset: 2px 0 auto;
+  height: clamp(3px, 1svh, 12px);
+  background: #26282a;
+  border-top: 1px solid #444649;
+}
+.fw-start__truss::after {
+  inset: auto 0 1px;
+}
+.fw-start__gantry {
+  position: absolute;
+  top: 43%;
+  left: 50%;
+  width: min(90vw, 79svh, 940px);
+  animation: fw-flyunder 2330ms linear both;
+}
+.fw-start__gantry > svg {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+.fw-start__plate {
+  position: absolute;
+  bottom: calc(100% + 1.2rem);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3em;
+  width: 100%;
+  font: italic 800 clamp(1.55rem, 4svh, 3.2rem)/1 var(--font-display);
+  letter-spacing: -0.025em;
+  text-transform: uppercase;
+}
+.fw-start__plate svg {
+  width: 1.16em;
+  height: 1em;
+}
+.fw-start__lamps {
+  animation: fw-ignite 80ms ease-out var(--arm) both;
+}
+.fw-start__cut {
+  animation: fw-cut 1ms step-end 1630ms both;
+}
+.fw-start__asphalt {
+  position: absolute;
+  inset: 54% 0 0;
+  overflow: hidden;
+  background: #1a1c1e;
+  transform-origin: 50% 0;
+  animation: fw-grid-launch 600ms var(--release) var(--launch) both;
+}
+.fw-start__asphalt svg {
+  transform-origin: 50% 0;
+  animation: fw-approach 2240ms linear both;
+}
+.fw-start__skip {
+  position: absolute;
+  bottom: max(1rem, env(safe-area-inset-bottom));
+  right: max(3vw, env(safe-area-inset-right));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.8rem;
+  min-height: 44px;
+  padding: 0 0.95rem;
+  background: #101113;
+  color: #f2f1ed;
+  font: 600 0.76rem/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  animation: fw-skip-exit 160ms ease-in var(--launch) forwards;
+}
+.fw-start__skip:is(:hover, :focus-visible) {
+  color: #101113;
+  background: #f2f1ed;
+}
+@keyframes fw-ignite {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fw-cut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+@keyframes fw-flyunder {
+  0% {
+    transform: translate3d(-50%, -50%, -9svh) rotateX(-7deg);
+  }
+  74% {
+    transform: translate3d(-50%, -50%, 0) rotateX(0);
+    animation-timing-function: var(--release);
+  }
+  100% {
+    transform: translate3d(-50%, -240%, 74svh) rotateX(-40deg);
+  }
+}
+@keyframes fw-rise {
+  to {
+    transform: translate3d(0, -108%, 46svh) rotateX(-38deg);
+  }
+}
+@keyframes fw-approach {
+  from {
+    transform: scale(0.99);
+  }
+  76% {
+    transform: scale(1);
+    animation-timing-function: ease-in;
+  }
+  to {
+    transform: scale(4);
+  }
+}
+@keyframes fw-grid-launch {
+  to {
+    transform: translate3d(0, 115%, 46svh) rotateX(38deg);
+  }
+}
+@keyframes fw-skip-exit {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@media (max-aspect-ratio: 4/5) {
+  .fw-start__asphalt svg {
+    width: 176%;
+    max-width: none;
+    margin-left: -38%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fw-start {
+    display: none;
+  }
+}
+html[data-motion="paused"] .fw-start {
+  display: none;
+}

@@ -1,0 +1,309 @@
+import {
+  chapterAt,
+  clamp,
+  finish,
+  ramp,
+  restingPoint,
+  shotAt,
+  storyPoint,
+} from "./sequence.js";
+
+// Use the document's scroll position as the playhead. No wheel interception,
+// snapping or frame loop when the user stops interacting.
+export function directTour(root, publish, initialChapter) {
+  const element = root.querySelector(".tour-stage");
+  const canvas = root.querySelector("canvas");
+  const header = document.querySelector(".desk-mast");
+  const handle = root.querySelector(".tour-control");
+  const motion = matchMedia("(prefers-reduced-motion: reduce)");
+  const life = new AbortController(),
+    { signal } = life;
+  const quiet = () =>
+    motion.matches || document.documentElement.dataset.motion === "paused";
+  let renderer,
+    raf = 0,
+    time = 0,
+    visible = true,
+    down,
+    dragged = false,
+    chapter = -1,
+    loading = false;
+  let top = 0,
+    extent = 0,
+    target = 0,
+    lastTarget = 0,
+    position = 0,
+    start = 1,
+    dx = 0,
+    dy = 0,
+    hover = 0;
+  let x = 0,
+    y = 0,
+    hot = 0,
+    rotation = 0,
+    twist = 0,
+    throttle = 0,
+    impulse = 0,
+    option = 0;
+  let lastLayout = "",
+    width = 0,
+    height = 0,
+    settle = 0,
+    selection = 0;
+  const posters = [0, 2, 0, 3, 2, 1];
+  function poster() {
+    root.querySelector(".tour-still").src =
+      "/studio/view-" + posters[Math.max(0, chapter)] + ".webp";
+  }
+  function stop() {
+    cancelAnimationFrame(raf);
+    raf = time = 0;
+  }
+  function wake() {
+    if (!signal.aborted && visible && !document.hidden && !raf)
+      raf = requestAnimationFrame(tick);
+  }
+  function fallback() {
+    if (signal.aborted) return;
+    renderer?.dispose();
+    renderer = null;
+    root.dataset.graphics = "still";
+    poster();
+  }
+  async function load() {
+    if (loading || signal.aborted) return;
+    loading = true;
+    if (!window.WebGL2RenderingContext || navigator.connection?.saveData)
+      return fallback();
+    try {
+      const { stageRenderer } = await import("./stage");
+      if (signal.aborted) return;
+      const scene = await stageRenderer(canvas, signal);
+      if (signal.aborted) return scene.dispose();
+      renderer = scene;
+      wake();
+    } catch {
+      fallback();
+    }
+  }
+  function resize() {
+    const nav = header?.offsetHeight || 0;
+    root.style.setProperty("--mast", nav + "px");
+    width = canvas.clientWidth;
+    height = canvas.clientHeight;
+    top = root.getBoundingClientRect().top + window.scrollY - nav;
+    extent = root.offsetHeight - element.offsetHeight;
+    lastLayout = "";
+    scroll();
+  }
+  function scroll() {
+    const next = storyPoint(window.scrollY, top, extent);
+    if (next !== lastTarget) {
+      rotation = 0;
+      target = lastTarget = next;
+      clearTimeout(settle);
+      if (!quiet() && Math.abs(next - chapterAt(next)) > 0.18) {
+        settle = setTimeout(() => {
+          target = restingPoint(next);
+          wake();
+        }, 175);
+      }
+    }
+    wake();
+  }
+  function go(index) {
+    const value = clamp(index, 0, finish);
+    window.scrollTo({
+      top: top + (extent * value) / finish,
+      behavior: quiet() ? "instant" : "smooth",
+    });
+  }
+  function tick(now) {
+    raf = 0;
+    const ms = time ? clamp(now - time, 1, 160) : 16;
+    time = now;
+    const still = quiet();
+    const previous = position;
+    const ease = (a, b, response) =>
+      still || Math.abs(a - b) < 0.0006
+        ? b
+        : a + (b - a) * (1 - Math.exp(-ms / response));
+    position = ease(position, target, 62);
+    start = still ? 1 : clamp(start + ms / 820);
+    dx = ease(dx, still ? 0 : x, 100);
+    dy = ease(dy, still ? 0 : y, 100);
+    hover = ease(hover, still ? 0 : hot, 95);
+    twist = ease(twist, rotation, 66);
+    selection = ease(selection, option, 108);
+    impulse = ease(impulse, 0, 290);
+    throttle += impulse * ms * 0.016;
+    const i = chapterAt(position);
+    if (i !== chapter) {
+      chapter = i;
+      root.dataset.chapter = String(i);
+      publish(i);
+      if (!renderer) poster();
+    }
+    const p = still ? i : position;
+    const departure = p - i;
+    const fade = 1 - ramp(Math.abs(departure), 0.24, 0.53) * 0.94;
+    const velocity = still ? 0 : clamp((position - previous) * 32, -1, 1);
+    const mobile = width <= 720 && height > 355;
+    const shot = shotAt(p, mobile, ramp(start));
+    shot.yaw += twist;
+    const moving =
+      position !== target ||
+      selection !== option ||
+      dx !== (still ? 0 : x) ||
+      dy !== (still ? 0 : y) ||
+      hover !== (still ? 0 : hot) ||
+      twist !== rotation ||
+      impulse !== 0 ||
+      start < 1;
+    const layout = [p, dx, dy, shot.yaw, velocity, fade].join(",");
+    if (lastLayout !== layout) {
+      lastLayout = layout;
+      const style = root.style;
+      style.setProperty("--travel", String(p));
+      style.setProperty("--percent", String(p / finish));
+      style.setProperty("--depart", String(departure));
+      style.setProperty("--visibility", String(fade));
+      style.setProperty("--pan-x", String(dx));
+      style.setProperty("--pan-y", String(dy));
+      style.setProperty("--drift", String(velocity));
+      style.setProperty("--car-x", shot.x * 100 + "%");
+      style.setProperty("--car-y", shot.y * 100 + "%");
+      style.setProperty("--car-w", shot.w * 100 + "%");
+      style.setProperty("--car-h", shot.h * 100 + "%");
+      style.setProperty("--bank", shot.bank + "rad");
+      style.setProperty("--gear", String(i));
+    }
+    if (renderer) {
+      try {
+        renderer.draw({
+          shot,
+          ms,
+          progress: p,
+          dx,
+          dy,
+          velocity,
+          moving,
+          dark: document.documentElement.dataset.theme === "dark",
+          option,
+          selection,
+          hover,
+          throttle,
+        });
+        if (root.dataset.graphics !== "model") root.dataset.graphics = "model";
+      } catch {
+        fallback();
+      }
+    }
+    if (moving) wake();
+    else time = 0;
+  }
+  function on(source, name, func) {
+    source.addEventListener(name, func, { signal, passive: true });
+  }
+  on(window, "scroll", scroll);
+  on(window, "resize", resize);
+  on(document, "visibilitychange", () => (document.hidden ? stop() : wake()));
+  on(motion, "change", wake);
+  on(canvas, "webglcontextlost", fallback);
+  on(element, "pointermove", (e) => {
+    if (e.pointerType !== "mouse" || down || quiet()) return;
+    const r = canvas.getBoundingClientRect();
+    x = clamp((e.clientX - r.left) / r.width) * 2 - 1;
+    y = 1 - clamp((e.clientY - r.top) / r.height) * 2;
+    wake();
+  });
+  on(element, "pointerleave", () => {
+    x = y = 0;
+    wake();
+  });
+  on(handle, "pointerenter", () => {
+    hot = 1;
+    wake();
+  });
+  on(handle, "pointerleave", () => {
+    hot = 0;
+    wake();
+  });
+  on(handle, "pointerdown", (e) => {
+    if (e.button !== 0 || !e.isPrimary) return;
+    dragged = false;
+    down = { id: e.pointerId, x: e.clientX, rotation };
+    handle.setPointerCapture(e.pointerId);
+  });
+  on(handle, "pointermove", (e) => {
+    if (e.pointerId !== down?.id || chapter === 4 || !renderer) return;
+    const diff = e.clientX - down.x;
+    if (Math.abs(diff) < 5 && !dragged) return;
+    dragged = true;
+    rotation = down.rotation - (5 * diff) / Math.max(260, handle.clientWidth);
+    wake();
+  });
+  for (const type of ["pointercancel", "lostpointercapture", "pointerup"])
+    on(handle, type, () => {
+      down = null;
+    });
+  const theme = new MutationObserver(wake);
+  theme.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme", "data-motion"],
+  });
+  const sizes = window.ResizeObserver ? new ResizeObserver(resize) : null;
+  sizes?.observe(header);
+  sizes?.observe(canvas);
+  const observer = window.IntersectionObserver
+    ? new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting;
+        if (visible) {
+          load();
+          wake();
+        } else stop();
+      })
+    : null;
+  observer?.observe(element);
+  if (!observer) load();
+  resize();
+  window.scrollTo({
+    top: top + (extent * initialChapter) / finish,
+    behavior: "instant",
+  });
+  scroll();
+  position = target;
+  return {
+    currentChapter() {
+      return chapterAt(position);
+    },
+    go,
+    launch() {
+      start = 0;
+      wake();
+    },
+    choose(value) {
+      option = value;
+      wake();
+    },
+    activate(event) {
+      if (dragged && event.detail) {
+        dragged = false;
+        return false;
+      }
+      if (!quiet()) impulse = 1;
+      else if (chapter === 0 || chapter === finish) rotation += Math.PI / 6;
+      wake();
+      return true;
+    },
+    destroy() {
+      clearTimeout(settle);
+      life.abort();
+      stop();
+      theme.disconnect();
+      observer?.disconnect();
+      sizes?.disconnect();
+      renderer?.dispose();
+    },
+  };
+}

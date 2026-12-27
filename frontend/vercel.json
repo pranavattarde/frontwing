@@ -11,6 +11,7 @@
     { "source": "/ghost-battle/:path+", "headers": [{ "key": "X-Robots-Tag", "value": "noindex, follow" }] }
   ],
   "rewrites": [
+    { "source": "/briefing", "destination": "/briefing/index.html" },
     { "source": "/paddock", "destination": "/index.html" },
     { "source": "/history", "destination": "/index.html" },
     { "source": "/ghost-battle/:raceId/race", "destination": "/index.html" },

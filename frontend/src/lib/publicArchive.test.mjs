@@ -60,6 +60,7 @@ test("analytics counts only sanitized production page views", () => {
     assert.equal(sanitize(root + "/investigate/private?prompt=hello#token").url, root + "/investigate");
     assert.equal(sanitize(root + "/ghost-battle/latest/laps?a=HAM&la=1").url, root + "/ghost-battle/laps");
     assert.equal(sanitize(root + "/?question=secret").url, root + "/");
+    assert.equal(sanitize(root + "/briefing?q=secret#race-engineer").url, root + "/briefing");
     assert.equal(sanitize(root + "/unknown/123"), null);
   }
   assert.equal(sanitize("http://localhost:5173/"), null);

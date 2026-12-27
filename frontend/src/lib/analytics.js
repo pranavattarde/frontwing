@@ -13,7 +13,7 @@ export function analyticsPage(event) {
   if (!productionHost(url.hostname) || url.protocol !== "https:") return null;
   const path = url.pathname.replace(/\/+$/, "") || "/";
   let page;
-  if (/^\/(?:paddock|history|strategy|strategy-engineer|ghost-battle)?$/.test(path)) {
+  if (/^\/(?:briefing|paddock|history|strategy|strategy-engineer|ghost-battle)?$/.test(path)) {
     page = path;
   } else {
     const route = /^\/(race|strategy|ghost-battle|investigate)\/[^/]+(\/laps|\/race)?$/.exec(path);
