@@ -256,12 +256,12 @@ def parse_semantic_query(raw_query: str, history: Optional[List[Dict[str, Any]]]
     4. Merges semantic extraction into the downstream Planning execution.
     """
     preprocessed = preprocess_text(raw_query)
-    contract = _fallback_semantic_parser(preprocessed, context=context)
+    contract = _fallback_semantic_parser(preprocessed, context=context, history=history)
     logger.info(f"[NLP Parser] Semantic intent '{contract['intent']}' / metric '{contract['requested_metric']}' for query: '{preprocessed['normalized']}'")
     return contract
 
 
-def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Dict[str, Any]] = None) -> SemanticQueryContract:
+def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Dict[str, Any]] = None, history=None) -> SemanticQueryContract:
     """Deterministic Rule-Based Semantic Parser Fallback.
     
     Guarantees 100% reliable semantic query contracts during offline dev,
@@ -311,7 +311,8 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
                 break
                 
     from app.services.query_context import match_drivers, requested_place, resolve_event, session_roster
-    context = context or {}
+    previous = (history[-1].get("context") or {}) if history else {}
+    context = {**previous, **(context or {})}
     event = resolve_event(q_norm, gp, season, context)
     session_id = event.get("session_id")
     gp = event.get("grand_prix") or gp
@@ -319,19 +320,32 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
     entrants = session_roster(session_id) if session_id else []
     matched_drivers, driver_ids, clarification = match_drivers(q_norm, entrants, F1_DRIVER_ALIAS_MAP)
     followup = re.search(r"\b(he|him|his|she|her|they|them|their|both|same|again)\b|^(what about|how about|and |show (?:the )?telemetry|compare[?.!]*$)", q_lower)
-    if not matched_drivers and not clarification and followup:
+    compare_previous = len(matched_drivers) == 1 and re.search(
+        r"\b(?:him|her|his|against him|compare (?:with|to))\b", q_lower)
+    if not clarification and ((not matched_drivers and followup) or compare_previous):
         hints = context.get("drivers") or ([context["driver_id"]] if context.get("driver_id") else [])
+        if compare_previous and len(hints) > 1:
+            clarification = "Which driver from the previous comparison do you mean?"
+            hints = []
         for hint in hints:
             row = next((r for r in entrants if normalized_name(hint) in
                         {normalized_name(r["id"]), normalized_name(r["code"]), normalized_name(r["last_name"]),
                          normalized_name(f"{r['first_name']} {r['last_name']}")}), None)
             if row:
                 name = f"{row['first_name']} {row['last_name']}"
-                matched_drivers.append(name)
-                driver_ids[name] = row["id"]
+                if name not in matched_drivers:
+                    if compare_previous:
+                        matched_drivers.insert(0, name)
+                    else:
+                        matched_drivers.append(name)
+                    driver_ids[name] = row["id"]
             elif not entrants:
                 matched_drivers.append(hint)
     driver = matched_drivers[0] if matched_drivers else None
+    if event.get("session_type", "Race") != "Race" and not session_id:
+        clarification = f"No verified {event['session_type']} session is available for that request."
+    elif event.get("unresolved_latest"):
+        clarification = "I couldn't verify the latest completed race. Please try again when the results are available."
 
     # 4. Team Extraction
     team = None
@@ -430,11 +444,19 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
     ]) or "explain" in q_lower or "difference between" in q_lower
 
     # Check Strategy, Pit Timing & Simulation
-    is_simulation_query = any(k in q_lower for k in ["what if", "simulate", "pitted 5 laps", "pitted earlier", "pitted later", "pitted on lap", "pitted lap", "pit on lap", "pit lap", "pitted on"])
-    is_pit_timing_query = (any(k in q_lower for k in ["when did", "what lap did", "which lap did", "pit stop", "pitted", "pit in", "pit out", "pit lap", "pit stops", "pit timing", "pit window"]) and any(k in q_lower for k in ["pit", "pitted", "stop", "box", "stint"])) and not is_simulation_query
+    is_simulation_query = bool(re.search(
+        r"\b(?:what if|simulate|what happens? if|could .+ have (?:pitted|boxed)|"
+        r"(?:pitted|boxed)(?: \d+ laps?)? (?:earlier|later)|(?:pit|box) on lap \d+)\b", q_lower))
+    if re.search(r"^(?:did|when|which|what lap|how many)\b", q_lower):
+        is_simulation_query = False
+    is_pit_timing_query = bool(re.search(
+        r"\b(?:pit(?:ted|ting)?|pitstops?|stops?|box(?:ed)?|stints?|tyres?|tires?|compounds?)\b", q_lower)
+        and re.search(r"\b(?:when|how many|what|which|did|show|list|pit stops?|pit laps?|pit timing|stints?)\b", q_lower)
+        and not re.search(r"\b(?:why|wrong|explain|wear|degradation|cost|loss|time lost|should)\b", q_lower)
+        and driver and not is_simulation_query)
     is_investigation_query = any(k in q_lower for k in ["what went wrong", "went wrong", "what happened to", "why did", "loss of pace", "lost position", "lost pace", "root cause", "investigate", "struggled", "struggle"]) and not is_simulation_query
     is_strategy_query = (any(k in q_lower for k in ["strategy", "stint", "why did he pit", "pit strategy"]) or (not is_explanation_prefix and any(k in q_lower for k in ["wear", "degradation"]))) and not is_pit_timing_query and not is_simulation_query and not is_investigation_query
-    is_scoring_query = (any(k in q_lower for k in ["perform", "performance", "score", "scorecard", "rate", "rating", "score card"]) or (driver and "how did" in q_lower and not any(k in q_lower for k in ["finish", "win", "qualify", "p1", "p2", "p3", "result", "position", "pit", "pitted"]))) and not is_investigation_query
+    is_scoring_query = (re.search(r"\b(?:perform(?:ed|ance)?|score(?:d| ?card)?|rate|rating)\b", q_lower) or (driver and "how did" in q_lower and not any(k in q_lower for k in ["finish", "win", "qualify", "p1", "p2", "p3", "result", "position", "pit", "pitted"]))) and not is_investigation_query
 
     # Check Telemetry & Driver Comparison
     is_telemetry_query = bool(re.search(r"\b(?:telemetry|lap times?|lap timing|sectors?|speeds?|delta|gain time|faster|pace|throttle|braking|brakes?|gears?|rpm)\b", q_lower))
@@ -467,15 +489,19 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
         intent = "pit_stop_timing"
         requested_metric = "pit_stops"
         aggregation = "single"
-    elif is_scoring_query and requested_metric != "points":
+    elif is_scoring_query and requested_metric == "unknown" and not (is_strategy_query or is_true_comparison or is_telemetry_query):
         intent = "scoring"
         requested_metric = "scoring"
+        aggregation = "single"
+    elif is_strategy_query and driver and re.search(r"\b(?:strategy|stints?)\b", q_lower):
+        intent = "pit_stop_timing"
+        requested_metric = "pit_stops"
         aggregation = "single"
     elif is_strategy_query:
         intent = "strategy"
         requested_metric = "strategy"
         aggregation = "single"
-    elif is_true_comparison and is_telemetry_query:
+    elif is_true_comparison and (is_telemetry_query or requested_metric == "fastest_lap"):
         intent = "telemetry_comparison"
         requested_metric = "telemetry_comparison"
         aggregation = "comparison"
@@ -493,6 +519,24 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
         # Default for factual or unspecified race queries
         intent = "historical_fact"
         requested_metric = requested_metric or "historical_fact"
+
+    # A short follow-up can change the subject without restating the metric.
+    # Reuse only the metric, never a prior race ID, year or result.
+    if (history and followup and driver and requested_metric == "unknown"
+            and re.match(r"^(?:and |how about|what about|same )", q_lower)):
+        for turn in reversed(history):
+            earlier = (turn.get("question") or "").lower()
+            if re.search(r"\bpoints?\b", earlier):
+                requested_metric = "points"
+            elif re.search(r"\b(?:fastest|best) lap\b", earlier):
+                requested_metric = "fastest_lap"
+            elif re.search(r"\b(?:pit|pitted|box|stints?|tyres?|tires?)\b", earlier):
+                intent, requested_metric = "pit_stop_timing", "pit_stops"
+            elif re.search(r"\b(?:finish(?:ed)?|position|place|result|where)\b", earlier):
+                requested_metric = "finishing_position"
+            elif re.match(r"^(?:and |how about|what about|same )", earlier):
+                continue
+            break
 
     confidence_score = 0.15 if is_unsupported_query else 0.95
 
@@ -529,6 +573,7 @@ def _fallback_semantic_parser(preprocessed: Dict[str, str], context: Optional[Di
             "drivers": matched_drivers,
             "driver_ids_by_name": driver_ids,
             "session_status": event.get("status"),
+            "saved_fallback": bool(event.get("saved_fallback")),
             "team": team
         },
         filters={},

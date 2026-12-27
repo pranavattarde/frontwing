@@ -95,6 +95,7 @@ jobs:
         run: >-
           node --test src/components/race-clock/clock.test.js
           src/lib/publication.test.mjs
+          src/lib/pendingInvestigations.test.mjs
           src/lib/publicArchive.test.mjs
           src/components/ghost-battle/replayAnalysis.test.mjs
           src/components/ghost-battle/clipRecorder.test.mjs

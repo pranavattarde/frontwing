@@ -54,6 +54,11 @@ def parse_scenario_pit_lap(question: str, actual_pit_lap: int = 20) -> int:
     """
     q_lower = question.lower().strip()
 
+    # Resolve common spoken offsets before looking for an absolute lap.
+    words = ("one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten")
+    for value, word in enumerate(words, 1):
+        q_lower = re.sub(rf"\b{word}(?=\s+laps?\b)", str(value), q_lower)
+
     # 1. Strict relative check: 'N laps earlier/before/sooner' or 'N laps later/after'
     rel_earlier = re.search(r'(\d+)\s+laps?\s+(?:earlier|before|sooner)', q_lower) or re.search(r'(?:earlier|sooner)\s+by\s+(\d+)\s+laps?', q_lower)
     rel_later = re.search(r'(\d+)\s+laps?\s+(?:later|after)', q_lower) or re.search(r'(?:later)\s+by\s+(\d+)\s+laps?', q_lower)
@@ -82,7 +87,7 @@ def parse_scenario_pit_lap(question: str, actual_pit_lap: int = 20) -> int:
         return int(abs_match.group(1))
 
     # 5. 'on 18', 'at 25'
-    prep_match = re.search(r'\b(?:on|at)\s+(\d+)\b', q_lower)
+    prep_match = re.search(r'\b(?:on|at)\s+(\d{1,2})\b', q_lower)
     if prep_match:
         return int(prep_match.group(1))
 
@@ -91,13 +96,16 @@ def parse_scenario_pit_lap(question: str, actual_pit_lap: int = 20) -> int:
     if num_match:
         return int(num_match.group(1))
 
-    return max(1, actual_pit_lap - 4)
+    return actual_pit_lap
 
 
 def classify_strategy_query(question: str) -> str:
     """Classifies incoming strategy query into exactly 'strategy_whatif' or 'strategy_analysis'."""
     q_lower = question.lower().strip()
     
+    if re.match(r"^(?:when |did |how many |which lap |what lap )", q_lower):
+        return "strategy_analysis"
+
     # What-if indicators
     whatif_patterns = [
         r"\bwhat\s+if\b",
@@ -364,8 +372,8 @@ def run_strategy_analysis(
     
     exec_summary_lines = [
         f"• Classification Outcome: {driver_name} started {grid_str} and finished {finish_str} ({delta_str}) at the {season} {grand_prix}.",
-        f"• Key Cost Factor: Strategy score of {strat_score:.1f}/100 and Pace score of {pace_score:.1f}/100 explain the gap between grid and finish.",
-        f"• Counterfactual Optimization: Pitting on Lap {suggested_alternative['simulated_pit_lap']} ({suggested_alternative['target_compound']}) projects a finish of P{suggested_alternative['simulated_finish_position']} ({'+' if suggested_alternative['net_time_delta_s'] >= 0 else ''}{suggested_alternative['net_time_delta_s']}s net delta)."
+        f"The model rates strategy at {strat_score:.1f}/100 and pace at {pace_score:.1f}/100.",
+        f"In a simulation, pitting on lap {suggested_alternative['simulated_pit_lap']} ({suggested_alternative['target_compound']}) projects a finish of P{suggested_alternative['simulated_finish_position']} ({'+' if suggested_alternative['net_time_delta_s'] >= 0 else ''}{suggested_alternative['net_time_delta_s']}s net delta)."
     ]
     executive_summary = "\n".join(exec_summary_lines)
 
@@ -379,7 +387,7 @@ def run_strategy_analysis(
         pit_descriptions.append(f"Stop {p['pit_stop_number']}: Lap {p['lap']} ({p['compound_in']} ➔ {p['compound_out']}){flag_str}")
 
     what_happened_text = (
-        f"{driver_name} qualified {grid_str} and took the chequered flag in {finish_str} ({finish_status}), "
+        f"{driver_name} started from {grid_str} and was classified in {finish_str} ({finish_status}), "
         f"scoring {points:.0f} points{distance} for {constructor}. "
         f"The race strategy consisted of {len(actual_stints)} stint(s) with {len(actual_pit_stops)} pit stop(s): "
         f"{'; '.join(stint_descriptions) if stint_descriptions else 'Single stint'}. "
@@ -556,8 +564,8 @@ def run_strategy_whatif(
         "target_compound": target_compound
     })
 
-    sim_pos = sim_res.get("projected_finishing_position") or sim_res.get("simulated_finish_position")
-    if not isinstance(sim_res, dict) or sim_pos is None:
+    sim_pos = (sim_res.get("projected_finishing_position") or sim_res.get("simulated_finish_position")) if isinstance(sim_res, dict) else None
+    if sim_pos is None:
         return {
             "query_type": "strategy_whatif",
             "is_modeled": True,
@@ -567,7 +575,8 @@ def run_strategy_whatif(
             "session_id": session_id,
             "grand_prix": grand_prix,
             "season": season,
-            "error": "Simulation could not be computed for this driver and session.",
+            "status": "data_unavailable",
+            "message": "Simulation could not be computed for this driver and session.",
             "whatif_simulation": None,
             "evidence": {}
         }
@@ -773,7 +782,7 @@ def run_strategy_planner(
         hints["session_id"] = session_id
     if driver_id:
         hints["driver_id"] = driver_id
-    contract = parse_semantic_query(question, context=hints)
+    contract = parse_semantic_query(question, history=history, context=hints)
     entities = contract["entities"]
     res_session_id, grand_prix, season = (entities.get(k) for k in ("session_id", "grand_prix", "season"))
     drv_name = contract.get("requested_driver")
@@ -795,6 +804,26 @@ def run_strategy_planner(
     # 3. Classify Intent: strategy_whatif vs strategy_analysis
     query_type = classify_strategy_query(question)
     logger.info(f"[StrategyPlanner] Classified query type: '{query_type}' for {drv_name} at {res_session_id}")
+
+    # A timing question needs recorded stints, even on a weekend without
+    # enough clean laps for scoring or a counterfactual simulation.
+    if (query_type == "strategy_analysis" and contract.get("intent") == "pit_stop_timing"
+            and not re.search(r"\b(?:analy[sz]e|analysis|evaluate|review|explain)\b", question, re.I)):
+        from app.services.pit_record import describe_stops
+        recorded = tool_registry.get_tool("strategy_tool").execute({
+            "session_id": res_session_id, "driver_id": resolved_drv_id
+        }) or {}
+        summary = describe_stops(drv_name, season, grand_prix, recorded)
+        if entities.get("saved_fallback"):
+            summary += " This is the latest saved classification. The live results calendar was unavailable."
+        return {"status": "success" if recorded.get("actual_stints") else "data_unavailable",
+                "query_type": "pit_stop_timing", "driver_id": resolved_drv_id, "driver_name": drv_name,
+                "session_id": res_session_id, "grand_prix": grand_prix, "season": season,
+                "final_answer": summary, "executive_summary": summary, "question": question,
+                "evidence": {"stints": recorded.get("actual_stints", []),
+                             "pit_stops": recorded.get("actual_pit_stops", []),
+                             "openf1_cross_check": recorded.get("openf1_cross_check")},
+                "conversation_id": conversation_id, "latency_ms": int((time.time() - start_time) * 1000)}
 
     # 4. Dispatch to dedicated handler
     if query_type == "strategy_whatif":

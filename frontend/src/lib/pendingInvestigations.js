@@ -23,10 +23,19 @@ export function beginTurn(workspace, thread, question, context = {}) {
   const name = key(workspace, thread);
   if (!name) throw new Error("Sign in to start an investigation.");
   const existing = pendingTurn(workspace, thread);
-  if (existing) return existing;
+  // A retry keeps the original request ID. An edit, including the same
+  // question about a different race, must never pick up an older answer.
+  if (existing?.question === question &&
+      JSON.stringify(existing.context) === JSON.stringify(context)) return existing;
   const entry = { id: crypto.randomUUID(), created: Date.now(), thread, question, context };
   sessionStorage.setItem(name, JSON.stringify(entry));
   return entry;
+}
+
+export function acceptTurn(workspace, thread, id) {
+  const entry = pendingTurn(workspace, thread);
+  if (entry?.id !== id || entry.accepted) return;
+  sessionStorage.setItem(key(workspace, thread), JSON.stringify({ ...entry, accepted: true }));
 }
 
 export function restoreTurn(workspace, thread, job) {

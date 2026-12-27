@@ -37,9 +37,47 @@ def session_metadata(session_id):
     return dict(rows[0]) if rows else None
 
 
+def latest_weekend_session(year, session_type):
+    """A completed Sunday race is not proof that the weekend had a sprint."""
+    import fastf1
+    import pandas as pd
+
+    now = pd.Timestamp.now(tz="UTC")
+    labels = {session_type}
+    if session_type.startswith("FP"):
+        labels.add("Practice " + session_type[-1])
+    if session_type == "Sprint Qualifying":
+        labels.add("Sprint Shootout")
+    schedule = fastf1.get_event_schedule(year, include_testing=False)
+    slots = []
+    for _, row in schedule.iterrows():
+        for i in range(1, 6):
+            if row.get(f"Session{i}") not in labels:
+                continue
+            start = pd.to_datetime(row.get(f"Session{i}DateUtc"), utc=True, errors="coerce")
+            if pd.notna(start) and start <= now:
+                slots.append((start, row["EventName"]))
+    return max(slots)[1] if slots else None
+
+
+def latest_saved_race(season, current):
+    """When the public calendar is offline, only use a recorded classification."""
+    rows = execute_query(
+        """SELECT s.id AS session_id, r.year AS season, r.name AS grand_prix, s.type AS session_type
+           FROM races r JOIN sessions s ON s.race_id=r.id
+           WHERE r.year BETWEEN %s AND %s AND r.date <= CURRENT_DATE AND lower(s.type)='race'
+             AND EXISTS(SELECT 1 FROM race_results rr WHERE rr.session_id=s.id AND rr.position=1)
+           ORDER BY r.year DESC, r.round DESC LIMIT 1""",
+        (season or current - 1, season or current), fetch=True)
+    return dict(rows[0], status="success") if rows else {}
+
+
 def resolve_event(question, gp, season, context):
     current = get_current_f1_season()
-    latest = re.search(r"\b(?:latest|most recent|last|previous) (?:completed |published )?(?:race|grand prix|gp)\b", question, re.I)
+    latest = re.search(
+        r"\b(?:latest|most recent|last|previous) (?:(?:completed|published|classified|f1|formula (?:1|one)) )*"
+        r"(?:race|grand prix|gp|results?|classification|podium|sprint|quali(?:fying)?|fp[123]|practice [123])\b",
+        question, re.I)
     session_type = "Race"
     for pattern, label in ((r"\b(sprint qualifying|sprint shootout|sq)\b", "Sprint Qualifying"),
                            (r"\b(qualifying|quali|qualy)\b", "Qualifying"),
@@ -50,13 +88,16 @@ def resolve_event(question, gp, season, context):
             session_type = f"FP{mentioned[1]}" if label == "practice" else label
             break
     asks_for_result = re.search(
-        r"\b(vs|versus|compare|finish(?:ed)?|won|winner|podium|pitted|points|fastest lap|best lap|"
+        r"\b(vs|versus|compare|finish(?:ed|ing)?|won|winner|podium|pit(?:ted|ting)?|points?|fastest lap|best lap|"
+        r"tyres?|tires?|pitstops?|stops?|positions?|place(?:d)?|perform(?:ance|ed)?|how did|rating|score(?:d|card)?|strategy|box(?:ed)?|"
         r"lap times?|telemetry|race pace|pit strategy|stints?|qualifying|sprint|throttle|braking|speeds?|"
         r"top (?:\d+|three|five|ten)|classification|results?|sectors?|lap \d+|race)\b", question, re.I
     ) or requested_place(question) is not None
-    names_place = re.search(r"\b(at|in|grand prix|gp)\s+(?!(?:19\d{2}|20\d{2}|the (?:latest|last|previous|race)|p\d+)\b)[^?]+", question, re.I)
-    implicit_latest = asks_for_result and not names_place and not (context.get("session_id") or context.get("grand_prix"))
-    if gp or latest or asks_for_result or names_place:
+    names_place = re.search(
+        r"\b(?:at|in)\s+(?!(?:19\d{2}|20\d{2}|(?:the )?(?:latest|most recent|last|previous|race|"
+        r"first|second|third|p\d+|lap|position|what lap|which lap))\b)[^?]+", question, re.I)
+    implicit_latest = (asks_for_result or session_type != "Race") and not names_place and not (context.get("session_id") or context.get("grand_prix"))
+    if gp or latest or asks_for_result or names_place or session_type != "Race":
         # A venue newly added to the calendar need not be in the nickname dictionary.
         try:
             calendar = published_events(season or current)
@@ -64,20 +105,30 @@ def resolve_event(question, gp, season, context):
             if event:
                 gp = event["raceName"]
             elif not gp and (latest or implicit_latest):
-                if not calendar and not season:
+                if session_type != "Race":
+                    for year in ([season] if season else [current, current - 1]):
+                        gp = latest_weekend_session(year, session_type)
+                        if gp:
+                            season = year
+                            break
+                elif not calendar and not season:
                     calendar = published_events(current - 1)
-                if calendar:
+                if session_type == "Race" and calendar:
                     event = max(calendar, key=lambda row: int(row["round"]))
                     gp, season = event["raceName"], int(event["season"])
-        except (OSError, ValueError, KeyError) as exc:
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
             logger.warning(f"Calendar lookup unavailable: {exc}")
+            if session_type == "Race" and not gp and (latest or implicit_latest):
+                saved = latest_saved_race(season, current)
+                if saved:
+                    return {**saved, "saved_fallback": True}
     if not gp and not latest:
-        previous = session_metadata(context.get("session_id"))
-        gp = context.get("grand_prix") or (previous or {}).get("grand_prix")
+        gp = context.get("grand_prix") or (session_metadata(context.get("session_id")) or {}).get("grand_prix")
         # Conversation history supplies a venue, never a season. Only the question can pin an edition.
     if not gp:
-        return {}
-    return SessionResolver.resolve_session(grand_prix=gp, season=season, session_type=session_type)
+        return {"session_type": session_type, "unresolved_latest": bool(latest)}
+    event = SessionResolver.resolve_session(grand_prix=gp, season=season, session_type=session_type)
+    return {"session_type": session_type, **event}
 
 
 def session_roster(session_id):

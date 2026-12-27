@@ -1,5 +1,5 @@
-import { beginTurn, finishTurn, clearPendingTurns, pendingTurn, restoreTurn } from "./pendingInvestigations";
-import { withArchive } from "./publicArchive";
+import { acceptTurn, beginTurn, finishTurn, clearPendingTurns, pendingTurn, restoreTurn } from "./pendingInvestigations.js";
+import { withArchive } from "./publicArchive.js";
 
 async function sessionFetch(url, options = {}) {
   const authorization = options.headers?.Authorization;
@@ -21,7 +21,7 @@ async function sessionFetch(url, options = {}) {
   };
 }
 
-export const getBackendUrl = () => (import.meta.env.VITE_API_URL || "").replace(/\/+$/, "").replace(/\/api$/, "") + "/api";
+export const getBackendUrl = () => (import.meta.env?.VITE_API_URL || "").replace(/\/+$/, "").replace(/\/api$/, "") + "/api";
 
 function clearPrivateInvestigations() {
   clearPendingTurns();
@@ -52,21 +52,22 @@ const getAuthHeaders = () => {
   return headers;
 };
 
-export async function fetchCurrentJob(workspace, thread) {
+export async function fetchCurrentJob(workspace, thread, signal) {
   if (!getCurrentUser()?.id) return null;
   const query = new URLSearchParams();
   if (workspace) query.set("workspace", workspace);
   if (thread) query.set("thread", thread);
-  const response = await sessionFetch(getBackendUrl() + "/jobs/current?" + query, { headers: getAuthHeaders() });
+  const response = await sessionFetch(getBackendUrl() + "/jobs/current?" + query, { headers: getAuthHeaders(), signal });
   if (response.status === 401) handleAuthUnauthorized();
   if (!response.ok) return null;
   return (await response.json()).job;
 }
 
-export async function recoverTurn(workspace, thread) {
+export async function recoverTurn(workspace, thread, signal) {
   const local = pendingTurn(workspace, thread);
   if (local) return local;
-  const job = await fetchCurrentJob(workspace, thread);
+  const job = await fetchCurrentJob(workspace, thread, signal);
+  signal?.throwIfAborted();
   return job ? restoreTurn(workspace, thread, job) : null;
 }
 
@@ -86,7 +87,8 @@ async function submitTurn(workspace, question, thread, context, signal) {
       throw new Error("Authentication required. Please sign in.");
     }
     if (!response.ok) {
-      if (response.status === 404 || response.status === 409) finishTurn(workspace, thread, entry.id);
+      const rejected = options.method === "POST" && [400, 413, 422, 429].includes(response.status);
+      if (rejected || response.status === 404 || response.status === 409) finishTurn(workspace, thread, entry.id);
       throw new Error(response.status === 429 ? "Rate limit exceeded. Please try again later." : "The investigation service is unavailable.");
     }
     const data = await response.json();
@@ -97,6 +99,7 @@ async function submitTurn(workspace, question, thread, context, signal) {
     headers: { ...headers, Prefer: "respond-async" }, body: JSON.stringify(payload) });
   let result = accepted.data;
   if (accepted.status === 202) {
+    acceptTurn(workspace, thread, accepted.data.job_id);
     let interval = 1200;
     for (;;) {
       const job = (await read("/jobs/" + encodeURIComponent(accepted.data.job_id))).data;
@@ -148,9 +151,10 @@ export async function fetchHistory(params) {
   return await response.json();
 }
 
-export async function fetchInvestigationById(id) {
+export async function fetchInvestigationById(id, signal) {
   const backendUrl = getBackendUrl();
   const response = await sessionFetch(`${backendUrl}/history/${id}`, {
+    signal,
     method: "GET",
     headers: getAuthHeaders()
   });

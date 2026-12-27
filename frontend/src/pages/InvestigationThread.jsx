@@ -1,6 +1,6 @@
-import { pendingTurn, finishTurn } from "@/lib/pendingInvestigations";
+import { finishTurn } from "@/lib/pendingInvestigations";
 import { useState, useEffect, useRef } from "react";
-import { useParams, useNavigate } from "react-router-dom";
+import { useLocation, useParams, useNavigate } from "react-router-dom";
 import { BriefingHeader } from "@/components/BriefingHeader";
 import { Lettering } from "@/components/studio/Lettering";
 import { PitWheel } from "./PitWheel";
@@ -24,23 +24,6 @@ import { generateId } from "@/lib/utils";
 import "@/styles/analysis-desk.css";
 import "./pit-wall.css";
 import { recoverTurn, submitEngineerQuery, fetchInvestigationById, fetchBackfillStatus } from "@/lib/api";
-export function normalizeStints(stintsList, isActual) {
-  if (!stintsList || !Array.isArray(stintsList)) return [];
-  return stintsList.map((s) => ({
-    compound: (s.compound || s.compound_id || "medium").toLowerCase(),
-    startLap: s.start_lap || s.start || 1,
-    endLap: s.end_lap || s.end || 71,
-    wearSlope: s.wear_slope || s.wearSlope || 0.05,
-    isActual
-  }));
-}
-export function formatTimeSeconds(seconds) {
-  if (!seconds) return "1:26:42.880";
-  const hrs = Math.floor(seconds / 3600);
-  const mins = Math.floor(seconds % 3600 / 60);
-  const secs = seconds % 60;
-  return `${hrs}:${mins.toString().padStart(2, "0")}:${secs.toFixed(3).padStart(6, "0")}`;
-}
 function turnExplanation(response, evidence) {
   const planningSteps = Array.isArray(response.planning_steps)
     ? response.planning_steps.filter((step) => typeof step === "string")
@@ -80,13 +63,13 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
   const callouts = [];
   if (evidence && typeof evidence === "object" && evidence.simulation_tool) {
     const sim = evidence.simulation_tool;
-    const gainSec = (sim.simulated_net_time_gain_ms || 0) / 1e3;
+    const gainSec = sim.simulated_net_time_gain_ms / 1e3;
     const sign = gainSec >= 0 ? "+" : "";
-    callouts.push({
+    if (Number.isFinite(sim.simulated_net_time_gain_ms)) callouts.push({
       text: `Net time gain: ${sign}${gainSec.toFixed(3)}s`,
       type: gainSec >= 0 ? "gain" : "loss"
     });
-    if (sim.position_change !== void 0) {
+    if (Number.isFinite(sim.position_change)) {
       callouts.push({
         text: `Position change: ${sim.position_change >= 0 ? "+" : ""}${sim.position_change}`,
         type: sim.position_change >= 0 ? "gain" : "loss"
@@ -284,20 +267,26 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
 
 export function InvestigationThread() {
   const { id } = useParams();
+  // React Router reuses the route component when a different saved question
+  // is opened. Keep answers, follow-up context and requests local to one ID.
+  return <Thread key={id} id={id} />;
+}
+
+function Thread({ id }) {
   const navigate = useNavigate();
+  const location = useLocation();
   const [messages, setMessages] = useState([]);
   const [isStreaming] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState(null);
   const [loadingStage, setLoadingStage] = useState("parsing");
   const [loadingDetail, setLoadingDetail] = useState("Initializing race debrief analysis...");
-  const [latency, setLatency] = useState(null);
-  const [abortController, setAbortController] = useState(null);
+  const [latency, setLatency] = useState(location.state?.latency ?? null);
+  const requestRef = useRef(null);
+  const retryRef = useRef(null);
   const [questionTitle, setQuestionTitle] = useState("");
   const [prefillQuery, setPrefillQuery] = useState("");
   const [currentResponse, setCurrentResponse] = useState(null);
-  const executedQueriesRef = useRef(/* @__PURE__ */ new Set());
-  const inFlightRef = useRef(false);
   const lastResponseRef = useRef(null);
   const [expandedTelemetry, setExpandedTelemetry] = useState(null);
   const overlayRef = useRef(null);
@@ -338,23 +327,30 @@ export function InvestigationThread() {
 
   useEffect(() => {
     if (!id) return;
-    setExpandedTelemetry(null);
     initInvestigation(id);
+    // Leaving a thread stops its polling, but the job is still recoverable.
+    return () => requestRef.current?.abort();
   }, [id]);
+
+  const startRequest = () => {
+    requestRef.current?.abort();
+    requestRef.current = new AbortController();
+    return requestRef.current;
+  };
   const initInvestigation = async (targetId) => {
-    if (inFlightRef.current || executedQueriesRef.current.has(targetId)) {
-      return;
-    }
-    const pending = await recoverTurn("engineer", targetId).catch(() => null);
+    const controller = startRequest();
+    const { signal } = controller;
+    const pending = await recoverTurn("engineer", targetId, signal).catch(() => null);
+    if (signal.aborted) return;
     if (pending) {
-      const completed = await executeQuery(pending.question, targetId, pending.context);
-      if (!completed) return;
-      targetId = completed.id || targetId;
+      const completed = await executeQuery(pending.question, targetId, pending.context, false, controller);
+      // The canonical URL mounts its own thread and loads the saved history.
+      if (signal.aborted || !completed || (completed.id && completed.id !== targetId)) return;
     }
     try {
-      const remoteItem = await fetchInvestigationById(targetId);
+      const remoteItem = await fetchInvestigationById(targetId, signal);
+      if (signal.aborted) return;
       if (remoteItem) {
-        executedQueriesRef.current.add(targetId);
         setQuestionTitle(remoteItem.question);
 
         if (remoteItem.turns && Array.isArray(remoteItem.turns) && remoteItem.turns.length > 0) {
@@ -398,16 +394,16 @@ export function InvestigationThread() {
         }
       }
     } catch (err) {
+      if (signal.aborted) return;
       console.log("[InvestigationThread] Remote fetch skipped, item unavailable:", err);
     }
     setIsLoading(false);
     setErrorMsg("Investigation thread not found. Please submit a question from the home screen.");
   };
-  const executeQuery = async (queryText, currentId, contextData = {}, isFollowUp = false) => {
+  const executeQuery = async (queryText, currentId, contextData = {}, isFollowUp = false, controller = startRequest()) => {
     const startTime = Date.now();
     const activeId = currentId || id || generateId();
-    executedQueriesRef.current.add(activeId);
-    inFlightRef.current = true;
+    retryRef.current = null;
     setIsLoading(true);
     setErrorMsg(null);
     setLoadingStage("parsing");
@@ -415,52 +411,9 @@ export function InvestigationThread() {
     if (!isFollowUp) {
       setQuestionTitle(queryText);
     }
-    const controller = new AbortController();
-    setAbortController(controller);
-    // STAGE B: Strategy Isolation Boundary Check
-    // Strategy questions are out-of-scope for the General tab and must redirect to the Strategy Engineer tab
-    const isStrategyQuestion = (text) => {
-      const q = (text || "").toLowerCase().trim();
-      const patterns = [
-        /\bwhat\s+if\b/,
-        /\bsimulate\b/,
-        /\bwhat\s+happens?\s+if\b/,
-        /\bwhy\s+did\s+.*\s+finish\b/,
-        /\bwhat\s+went\s+wrong\s+with\s+.*\s+strategy\b/,
-        /\bcould\s+.*\s+(?:have\s+)?pitted\b/,
-        /\bif\s+.*\s+pitted\b/,
-        /\b(?:earlier|later)\s+(?:pit\s+stop|pit|stop)\b/,
-        /\b\d+\s+laps?\s+(?:earlier|later)\b/,
-        /\balternative\s+(?:strategy|pit|lap)\b/,
-        /\bpit\s+(?:on\s+)?lap\s+\d+\b/,
-        /\bbox\s+(?:on\s+)?lap\s+\d+\b/
-      ];
-      return patterns.some((p) => p.test(q));
-    };
-
-    if (isStrategyQuestion(queryText)) {
-      setIsLoading(false);
-      inFlightRef.current = false;
-      const redirectMsgs = [
-        {
-          id: `verdict-${activeId}-${Date.now()}`,
-          type: "verdict",
-          content: "! Strategy analysis and What-If simulations are out of scope for the General Investigation tab.",
-          timestamp: Date.now()
-        },
-        {
-          id: `narrative-${activeId}-${Date.now()}`,
-          type: "narrative",
-          content: `**Strategy Question Detected:** "${queryText}"\n\nThe General Investigation tab is reserved for telemetry channel analysis, fastest lap comparisons, and race classifications. Counterfactual simulations, stint degradation, and pit strategy cost analysis are exclusively handled in the **Strategy Engineer** workspace.\n\n [**Open Strategy Engineer Workspace →**](/strategy)`,
-          timestamp: Date.now() + 100
-        }
-      ];
-      setMessages((prev) => isFollowUp ? [...prev, ...redirectMsgs] : redirectMsgs);
-      return;
-    }
-
     try {
       let apiResponse = await submitEngineerQuery(queryText, activeId, controller.signal, contextData);
+      if (controller.signal.aborted) return;
 
       // FIX O: Dedicated lightweight status polling loop with hard cap & stagnant progress detection
       if (apiResponse && apiResponse.status === "backfilling") {
@@ -481,6 +434,7 @@ export function InvestigationThread() {
         while (!completed && attempts < maxAttempts) {
           if (controller.signal.aborted) break;
           await new Promise((r) => setTimeout(r, 2500));
+          if (controller.signal.aborted) return;
           attempts++;
 
           // Poll ONLY the dedicated lightweight status endpoint
@@ -537,22 +491,17 @@ export function InvestigationThread() {
         }
       }
 
-      lastResponseRef.current = apiResponse;
+      if (controller.signal.aborted) return;
       const endTime = Date.now();
       const elapsedSeconds = ((endTime - startTime) / 1e3).toFixed(1);
       setLatency(parseFloat(elapsedSeconds));
       const backendUuid = apiResponse.id;
       const targetId = backendUuid || activeId;
-      if (backendUuid) {
-        executedQueriesRef.current.add(backendUuid);
-      }
 
       const threadTitle = questionTitle || queryText;
       lastResponseRef.current = apiResponse;
       setCurrentResponse(apiResponse);
       setIsLoading(false);
-      inFlightRef.current = false;
-      setAbortController(null);
 
       const newTurnMsgs = mapResponseToMessages(targetId, apiResponse, Date.now(), true);
       if (isFollowUp) {
@@ -565,7 +514,7 @@ export function InvestigationThread() {
       }
 
       if (backendUuid && backendUuid !== id && !isFollowUp && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(backendUuid)) {
-        window.history.replaceState(null, "", `/investigate/${backendUuid}`);
+        navigate(`/investigate/${backendUuid}`, { replace: true, state: { latency: Number(elapsedSeconds) } });
       }
 
       // Real-time sidebar update: notify sidebar of synchronized real investigation item
@@ -578,7 +527,7 @@ export function InvestigationThread() {
               question: threadTitle,
               display_title: threadTitle,
               timestamp: new Date().toISOString(),
-              session: apiResponse.session || contextData.session || null,
+              session: apiResponse.session_id || apiResponse.session || contextData.session_id || null,
               pinned: false,
               group_id: null
             }
@@ -587,21 +536,15 @@ export function InvestigationThread() {
       );
       return apiResponse;
     } catch (error) {
-      inFlightRef.current = false;
-      if (error.name === "AbortError") {
-        console.log("[InvestigationThread] Fetch aborted by client.");
-        return;
-      }
+      if (controller.signal.aborted || error.name === "AbortError") return;
+      retryRef.current = { queryText, activeId, contextData, isFollowUp };
       console.error("[InvestigationThread] Fetch error:", error);
       setIsLoading(false);
-      setAbortController(null);
       setErrorMsg(error.message || "An error occurred while communicating with the AI Race Engineer.");
     }
   };
   const handleCancel = () => {
-    if (abortController) {
-      abortController.abort();
-    }
+    requestRef.current?.abort();
     finishTurn("engineer", id);
     navigate("/briefing");
   };
@@ -672,16 +615,13 @@ export function InvestigationThread() {
       return;
     }
 
-    const pending = pendingTurn("engineer", id);
-    const queryToRun = pending?.question || questionTitle;
-    if (!queryToRun) { initInvestigation(id); return; }
-
     setErrorMsg(null);
-    inFlightRef.current = false;
-    if (id) {
-      executedQueriesRef.current.delete(id);
+    const retry = retryRef.current;
+    if (retry) {
+      executeQuery(retry.queryText, retry.activeId, retry.contextData, retry.isFollowUp);
+    } else {
+      initInvestigation(id);
     }
-    executeQuery(queryToRun, id);
   };
 
   const handleGoHome = () => {

@@ -719,7 +719,7 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
         args = {}
         if entities.get("season") and entities.get("season") != "latest":
             args["year"] = entities["season"]
-        if entities.get("lap") is not None:
+        if entities.get("lap") is not None and intent_norm != "pit_stop_timing":
             args["lap_number"] = entities["lap"]
             args["simulated_pit_lap"] = entities["lap"]
         if entities.get("drivers"):
@@ -740,12 +740,14 @@ def plan_node(state: AgentState) -> Dict[str, Any]:
             args["grand_prix"] = gp_norm
 
                 
-        # Only inject state session_id / driver_id if they are NOT None and we didn't extract a conflicting one
-        if "session_id" not in args and session_id:
+        # The current question can supersede the session and drivers in the thread.
+        if entities.get("session_id"):
+            args["session_id"] = entities["session_id"]
+        elif not entities.get("grand_prix") and session_id:
             args["session_id"] = session_id
-        if "driver_id" not in args and driver_id:
+        if "driver_ids_by_name" not in entities and "driver_id" not in args and driver_id:
             args["driver_id"] = driver_id
-            
+
         if t == "race_results_tool" and req_metric == "fastest_lap":
             args["metric"] = "fastest_lap"
         if t in ("knowledge_tool", "web_search_tool") and ("query" not in args or not args["query"]):
@@ -1081,7 +1083,7 @@ def execute_node(state: AgentState) -> Dict[str, Any]:
                     if target_season and str(target_season) not in res_sid:
                         from app.core.session_resolver import SessionResolver
                         gp_target = entities.get("grand_prix") or (semantic_contract.get("entities") or {}).get("grand_prix")
-                        re_res = SessionResolver.resolve_session(grand_prix=gp_target, season=target_season)
+                        re_res = SessionResolver.resolve_session(grand_prix=gp_target, season=target_season, session_type=entities.get("session_type") or "Race")
                         if re_res.get("status") == "success" and re_res.get("session_id"):
                             args[k] = re_res["session_id"]
                         else:
@@ -1105,7 +1107,7 @@ def execute_node(state: AgentState) -> Dict[str, Any]:
                 from app.core.session_resolver import SessionResolver
                 gp_target = entities.get("grand_prix") or (semantic_contract.get("entities") or {}).get("grand_prix")
                 season_target = entities.get("season") or (semantic_contract.get("entities") or {}).get("season")
-                re_res = SessionResolver.resolve_session(grand_prix=gp_target, season=season_target)
+                re_res = SessionResolver.resolve_session(grand_prix=gp_target, season=season_target, session_type=entities.get("session_type") or "Race")
                 if re_res.get("status") == "success" and re_res.get("session_id"):
                     res_sid = re_res["session_id"]
             if res_sid:
@@ -1205,6 +1207,10 @@ def execute_node(state: AgentState) -> Dict[str, Any]:
             else:
                 args.pop("comparative_driver_id", None)
                 args.pop("compare_driver", None)
+        if intent_norm == "pit_stop_timing":
+            # A lap mentioned in a question is not a request to simulate that lap.
+            for key in ("simulated_pit_lap", "lap_number", "lap", "pit_lap", "pit_stop_lap"):
+                args.pop(key, None)
         params_sent[name] = args
         
         # Match to specialized Persona
@@ -1700,7 +1706,7 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
 
     # Invoke modular Explain Engineer to generate audience explanations from the same evidence
     explain_eng = engineer_registry.get_engineer("Explain Engineer")
-    explanations = {} if intent_name in ("comparison", "telemetry_comparison", "historical_fact", "unsupported_metric", "telemetry") else explain_eng.execute(state, {})
+    explanations = {} if intent_name in ("comparison", "telemetry_comparison", "historical_fact", "unsupported_metric", "telemetry", "pit_stop_timing") else explain_eng.execute(state, {})
     
     # =====================================================================
     # 2. Empty Evidence or Missing Data Handling — Human Readable
@@ -2278,25 +2284,9 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
 
             # 8. Pit Stop Timing & Stints Query (e.g. "When did Verstappen pit at Japan?", "What lap did Hamilton pit on?")
             elif intent_name in ("pit_stop_timing", "pit_stops") or requested_metric in ("pit_stops", "pit_stop_timing", "pit_timing") or ("strategy_tool" in evidence and ("pit" in q_lower or "stint" in q_lower)):
-                strat_data = evidence.get("strategy_tool") or evidence.get("simulation_tool") or {}
-                actual_pit_stops = strat_data.get("actual_pit_stops") or strat_data.get("pit_stops") or []
-                drv_disp = target_driver or entities.get("driver") or "The driver"
-                if actual_pit_stops:
-                    pit_details = []
-                    for ps in actual_pit_stops:
-                        lap_n = ps.get("lap") or ps.get("lap_number")
-                        c_out = ps.get("compound_out") or ps.get("target_compound") or ps.get("compound")
-                        c_in = ps.get("compound_in")
-                        if c_in and c_out:
-                            pit_details.append(f"Lap {lap_n} ({c_in} -> {c_out})")
-                        elif c_out:
-                            pit_details.append(f"Lap {lap_n} ({c_out})")
-                        else:
-                            pit_details.append(f"Lap {lap_n}")
-                    pits_str = ", ".join(pit_details)
-                    exec_summary = f"At the {season_val} {gp_name}, {drv_disp} pitted on {pits_str}."
-                else:
-                    exec_summary = f"No verified pit stop data is available for {drv_disp} in the {season_val} {gp_name}."
+                from app.services.pit_record import describe_stops
+                exec_summary = describe_stops(target_driver or "The driver", season_val, gp_name,
+                                              evidence.get("strategy_tool") or {})
 
             # 9. Unsupported Metric Query (e.g. brake PSI, tyre carcass temperature, steering wheel angle, pit crew headcounts)
             elif intent_name == "unsupported_metric" or requested_metric == "unsupported_metric":
@@ -2318,6 +2308,8 @@ def synthesize_node(state: AgentState) -> Dict[str, Any]:
                 confidence = 20.0
 
 
+        if entities.get("saved_fallback") and exec_summary:
+            exec_summary += " This is the latest saved classification. The live results calendar was unavailable."
         telem_data = evidence.get("telemetry_tool") or {}
         investigation_report = {
             "Executive Summary": exec_summary,
@@ -2584,20 +2576,8 @@ def run_ai_race_engineer(
             "evidence": final_state.get("evidence", {}),
             "confidence": final_state.get("confidence", 1.0),
             "final_answer": final_state.get("final_answer", ""),
-            "drivers": (
-                contract_info.get("comparison_drivers") or
-                st_entities.get("drivers") or
-                ([st_entities.get("driver")] if st_entities.get("driver") else []) or
-                final_state.get("drivers") or
-                (final_state.get("context") or {}).get("drivers") or
-                []
-            ),
-            "grand_prix": (
-                contract_entities.get("grand_prix") or
-                st_entities.get("grand_prix") or
-                final_state.get("grand_prix") or
-                (final_state.get("context") or {}).get("grand_prix")
-            ),
+            "drivers": contract_info.get("comparison_drivers", st_entities.get("drivers") or []),
+            "grand_prix": contract_entities.get("grand_prix") or st_entities.get("grand_prix"),
             "season": (
                 contract_entities.get("season") or
                 st_entities.get("season")

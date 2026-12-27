@@ -31,9 +31,15 @@ const PRESET_QUERIES = [
 ];
 
 export function StrategyEngineer() {
-  const [presetGroup, setPresetGroup] = useState(0);
   const [searchParams, setSearchParams] = useSearchParams();
   const paramId = searchParams.get("id");
+  return <StrategyThread key={paramId || "new"} paramId={paramId} setSearchParams={setSearchParams} />;
+}
+
+function StrategyThread({ paramId, setSearchParams }) {
+  const [presetGroup, setPresetGroup] = useState(0);
+  const active = useRef(null);
+  useEffect(() => () => active.current?.abort(), []);
 
   const [conversationId, setConversationId] = useState(() => `strat-conv-${generateId()}`);
   const [chatHistory, setChatHistory] = useState([]);
@@ -50,17 +56,18 @@ export function StrategyEngineer() {
   useEffect(() => {
     if (!paramId) return;
     let isMounted = true;
+    const controller = new AbortController();
     async function loadThread() {
       setIsLoading(true);
       setError(null);
       try {
-        const pending = await recoverTurn("strategy", paramId);
+        const pending = await recoverTurn("strategy", paramId, controller.signal);
         if (pending) {
-          const answer = await submitStrategyQuery(pending.question, paramId, pending.context);
+          const answer = await submitStrategyQuery(pending.question, paramId, pending.context, controller.signal);
           if (!isMounted) return;
           if (answer.id && answer.id !== paramId) { setSearchParams({ id: answer.id }, { replace: true }); return; }
         }
-        const remoteItem = await fetchInvestigationById(paramId);
+        const remoteItem = await fetchInvestigationById(paramId, controller.signal);
         if (remoteItem && isMounted) {
           setConversationId(remoteItem.conversation_id || remoteItem.id);
           if (remoteItem.turns && Array.isArray(remoteItem.turns) && remoteItem.turns.length > 0) {
@@ -102,14 +109,15 @@ export function StrategyEngineer() {
           }
         }
       } catch (err) {
-        if (isMounted) setError(err.message || "The saved strategy could not be opened.");
+        if (!isMounted) return;
+        setError(err.message || "The saved strategy could not be opened.");
         console.warn("[StrategyEngineer] Failed to load history thread:", err);
       } finally {
         if (isMounted) setIsLoading(false);
       }
     }
     loadThread();
-    return () => { isMounted = false; };
+    return () => { isMounted = false; controller.abort(); };
   }, [paramId, setSearchParams]);
 
   useEffect(() => {
@@ -117,6 +125,8 @@ export function StrategyEngineer() {
   }, [chatHistory, submittedQuery]);
 
   const handleNewChat = () => {
+    active.current?.abort();
+    setIsLoading(false);
     setSearchParams({}, { replace: true });
     setConversationId(`strat-conv-${generateId()}`);
     setChatHistory([]);
@@ -164,7 +174,10 @@ export function StrategyEngineer() {
     }
 
     try {
-      const data = await submitStrategyQuery(textToSubmit, currentConvId, currentContext);
+      const controller = new AbortController();
+      active.current = controller;
+      const data = await submitStrategyQuery(textToSubmit, currentConvId, currentContext, controller.signal);
+      if (controller.signal.aborted) return;
 
       // Real-time sidebar update: sync with real backend ID
       if (data && data.id) {
@@ -211,6 +224,7 @@ export function StrategyEngineer() {
         }));
       }
     } catch (err) {
+      if (err.name === "AbortError") return;
       console.error("[StrategyEngineer] Query error:", err);
       setQuestion(textToSubmit);
       setError(err.message || "This strategy could not be analysed. Your question is ready to retry.");

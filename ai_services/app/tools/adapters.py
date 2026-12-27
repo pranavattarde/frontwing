@@ -544,15 +544,10 @@ class StrategyTool(SimulationTool):
                 ]
             }
 
-        if not has_explicit_sim and session_id and driver_id:
-            if actual_stints:
-                actual_end = actual_stints[0]["end_lap"]
-                inputs_copy["simulated_pit_lap"] = max(1, actual_end - 2)
-            else:
-                inputs_copy["simulated_pit_lap"] = 20
-        elif not has_explicit_sim:
-            inputs_copy["simulated_pit_lap"] = 20
-            
+        if not has_explicit_sim:
+            return {"status": "missing_data", "session_id": session_id, "driver_id": driver_id,
+                    "actual_pit_stops": [], "actual_stints": []}
+
         res = super().execute(inputs_copy)
         if isinstance(res, dict):
             res["actual_stints"] = actual_stints

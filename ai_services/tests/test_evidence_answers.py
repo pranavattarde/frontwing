@@ -171,3 +171,84 @@ def test_event_specific_constructor_names(archive, monkeypatch):
     roster[0]["team"] = "Racing Bulls"
     monkeypatch.setattr(query_context, "session_roster", lambda sid: roster)
     assert "Racing Bulls scored 1 race point in" in answer("How many points did RB score at Abu Dhabi?", archive)
+
+
+@pytest.mark.parametrize("question", [
+    "Who won the latest F1 GP?", "Who won the most recent F1 race?",
+    "Who won the last Formula 1 Grand Prix?", "Who won the latest race?",
+])
+def test_explicit_latest_replaces_saved_venue_and_drivers(question):
+    from app.agents.planner import plan_node
+    old = {"grand_prix": "Las Vegas Grand Prix", "season": 2024, "session_id": "old",
+           "drivers": ["Max Verstappen", "Andrea Kimi Antonelli"]}
+    plan = plan_node({"question": question, "context": old, "session_id": "old", "driver_id": "VER"})
+    assert plan["session_id"] == "2032-Abu Dhabi Grand Prix"
+    assert plan["entities"]["drivers"] == []
+    assert "session_id=2032-Abu Dhabi Grand Prix" in plan["plan"][0]
+    assert "driver_id=" not in plan["plan"][0]
+
+
+@pytest.mark.parametrize(("question", "metric"), [
+    ("When did Max pit?", "pit_stops"),
+    ("What lap did Kimi box?", "pit_stops"),
+    ("What was Kimi’s tyre strategy?", "pit_stops"),
+    ("What position did Kimi get?", "finishing_position"),
+    ("Did Max pit on lap 10?", "pit_stops"),
+    ("What if Max pitted on lap 10?", "simulation"),
+])
+def test_driver_question_uses_latest_classification(question, metric):
+    contract = parse_semantic_query(question)
+    assert contract["entities"]["session_id"] == "2032-Abu Dhabi Grand Prix"
+    assert contract["requested_metric"] == metric
+
+
+def test_followup_preserves_requested_fact_but_uses_new_driver():
+    history = [{"question": "How many points did Kimi score at Las Vegas?",
+                "context": {"drivers": ["Andrea Kimi Antonelli"], "grand_prix": "Las Vegas Grand Prix"}}]
+    c = parse_semantic_query("What about Max?", history=history)
+    assert c["requested_metric"] == "points" and c["requested_driver"] == "Max Verstappen"
+    assert c["entities"]["session_id"] == "2032-Las Vegas Grand Prix"
+    c = parse_semantic_query("Compare him with Max", history=history)
+    assert c["comparison_drivers"] == ["Andrea Kimi Antonelli", "Max Verstappen"]
+
+
+def test_sprint_does_not_fall_back_to_a_race(monkeypatch):
+    monkeypatch.setattr(query_context, "latest_weekend_session", lambda year, kind: None)
+    result = parse_semantic_query("Who won the latest sprint?", context={"grand_prix": "Las Vegas"})
+    assert result["needs_clarification"] and not result["entities"]["session_id"]
+
+
+def test_calendar_outage_only_selects_saved_classification(monkeypatch):
+    def offline(_):
+        raise OSError("not available")
+    monkeypatch.setattr(query_context, "published_events", offline)
+    monkeypatch.setattr(query_context, "execute_query", lambda *args, **kwargs: [
+        {"session_id": "latest-saved", "season": 2032, "grand_prix": "Test GP", "session_type": "Race"}
+    ])
+    assert parse_semantic_query("Who won the last race?")["entities"]["session_id"] == "latest-saved"
+
+
+def test_strategy_stop_question_uses_evidence_without_simulating(monkeypatch):
+    from app.agents import strategy_planner as strategy
+    class Record:
+        def execute(self, args):
+            assert args["driver_id"] == "ANT"
+            return {"actual_stints": [{"compound": "SOFT"}, {"compound": "HARD"}],
+                    "actual_pit_stops": [{"lap": 9, "compound_in": "SOFT", "compound_out": "HARD"}]}
+    monkeypatch.setattr(strategy.tool_registry, "get_tool", lambda name: {"strategy_tool": Record()}[name])
+    result = strategy.run_strategy_planner("When did Kimi pit?")
+    assert "lap 9 (SOFT to HARD)" in result["final_answer"]
+    assert result["query_type"] == "pit_stop_timing"
+    assert "simulat" not in result["final_answer"]
+
+
+def test_unknown_stops_do_not_fabricate_a_stop():
+    from app.services.pit_record import describe_stops
+    missing = describe_stops("Max", 2032, "Test GP", {})
+    assert "No pit stop timing" in missing and "lap 20" not in missing
+
+
+def test_relative_strategy_request_does_not_guess_a_lap():
+    from app.agents.strategy_planner import parse_scenario_pit_lap
+    assert parse_scenario_pit_lap("What if he boxed two laps earlier?", 32) == 30
+    assert parse_scenario_pit_lap("What if he used softs at 2032 Monza?", 32) == 32
