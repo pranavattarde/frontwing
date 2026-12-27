@@ -1,4 +1,5 @@
 import { CanvasTexture, DoubleSide, ShaderMaterial } from "three";
+import { articulation, tagJoints } from "./articulation";
 
 // Project a bespoke two-sided stencil in chassis coordinates. Both mesh
 // resolutions use the same metre scale, including baked vertex occlusion.
@@ -17,19 +18,26 @@ export function stencil(text = "FRONTWING") {
 }
 
 const vertexShader = `
-  varying vec3 world, surfaceNormal, baked;
+  ${articulation}
+  varying vec3 world, surfaceNormal, baked, localPoint;
+  varying float steering;
   void main() {
     vec4 point = modelMatrix * vec4(position, 1.);
-    world = point.xyz;
+    localPoint = point.xyz;
+    steering = joint == 3. ? 1. : 0.;
     surfaceNormal = mat3(modelMatrix) * normal;
+    articulate(point.xyz, surfaceNormal);
+    world = point.xyz;
     baked = color.rgb;
     gl_Position = projectionMatrix * viewMatrix * point;
   }
 `;
 
 const fragmentShader = `
-  varying vec3 world, surfaceNormal, baked;
+  varying vec3 world, surfaceNormal, baked, localPoint;
+  varying float highlight, steering;
   uniform sampler2D lettering;
+  uniform sampler2D instruments;
   uniform vec3 paint;
   uniform float dark;
   uniform vec3 red;
@@ -51,7 +59,7 @@ const fragmentShader = `
     float ao = clamp(baked.r, .035, 1.);
     vec3 base = graphite;
     float gloss = .11, blur = .17;
-    float x = world.x, y = world.y, z = abs(world.z);
+    float x = localPoint.x, y = localPoint.y, z = abs(localPoint.z);
     #if defined(PAINTED)
       float slash = x - y * (.62 + sweep) - z * (.36 - sweep);
       base = paint;
@@ -88,6 +96,20 @@ const fragmentShader = `
       if (x < -2.38 && y>.238 && z>.16) base = red;
       if (x > 1.8 && y>1.09) base = red;
     #endif
+    float displayLight = 0.;
+    if (steering > .5) {
+      base = graphite;
+      gloss = .09;
+      if (x > -.982 && z < .096) {
+        vec2 uv = vec2(.5 - localPoint.z/.19, .5 + (y-.627)/.11);
+        base = texture2D(instruments,uv).rgb;
+        displayLight = .84;
+        if (x > -.976 && z > .043) {
+          base = y < .636 ? vec3(.015,.19,.65) : vec3(.91,.44,.01);
+          displayLight = .15;
+        }
+      }
+    }
     vec3 key = normalize(vec3(-.45, .88, .56));
     vec3 side = normalize(vec3(.45,.58,-.68));
     float light = .18 + .81*max(dot(n,key),0.) + .67*max(dot(n,side),0.) + .13*n.y;
@@ -99,7 +121,9 @@ const fragmentShader = `
     reflection += vec3(1.,.048,.026)*strip(r.y+.05,.09,.24)*smoothstep(.15,.85,r.x);
     color += reflection * (gloss + .39*fresnel);
     color += vec3(.43,.49,.57)*fresnel*(.32+dark*.3)*max(0.,n.y+.36);
-    color *= ao * (.66+.34*smoothstep(0.,.35,y));
+    color *= ao * (.66+.34*smoothstep(0.,.35,world.y));
+    color = mix(color,base,displayLight);
+    color += highlight * vec3(.12,.088,.058) * (.3+fresnel);
     gl_FragColor = vec4(color,1.);
     #include <colorspace_fragment>
   }
@@ -116,8 +140,10 @@ function finish(name) {
 
 export function dress(model, uniforms) {
   const materials = new Map();
+  model.updateMatrixWorld(true);
   model.traverse((mesh) => {
     if (!mesh.isMesh) return;
+    tagJoints(mesh);
     const original = mesh.material;
     const type = finish(original.name);
     // The original sponsor graphics are separate mesh overlays.

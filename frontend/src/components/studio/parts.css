@@ -1,0 +1,195 @@
+.car-parts {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: stretch;
+  color: #fffaf3;
+  background: #121315;
+  outline: 1px solid #383a3c;
+  outline-offset: -1px;
+  font: 600 10px/1.08 var(--font-mono);
+  isolation: isolate;
+  z-index: 1;
+}
+.car-parts button {
+  position: relative;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  width: 42px;
+  height: 42px;
+  color: inherit;
+  text-transform: uppercase;
+  border: 0;
+  border-inline-end: 1px solid #393a3d;
+  background: transparent;
+}
+.car-parts svg {
+  width: 21px;
+  height: 21px;
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 1.55;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.car-parts button[data-lit="true"] {
+  background: #333639;
+}
+@media (hover: hover) {
+  .car-parts button:hover {
+    background: #333639;
+  }
+}
+.car-parts button[aria-pressed="true"] {
+  background: #c9130c;
+}
+.car-parts button:focus-visible {
+  outline: 2px solid #fffaf3;
+  outline-offset: -3px;
+}
+.car-parts .part-inspect {
+  width: 119px;
+  display: flex;
+  padding-inline: 10px;
+  gap: 4px;
+  justify-content: space-between;
+  text-align: left;
+  letter-spacing: 0.045em;
+  border: 0;
+}
+.part-inspect svg {
+  width: 17px;
+}
+.part-inspect small {
+  display: block;
+  font: inherit;
+  margin-top: 3px;
+  color: #c8c9c8;
+  font-size: 9px;
+}
+.part-inspect[aria-pressed="true"] small {
+  color: inherit;
+}
+.showcar > .car-parts {
+  position: absolute;
+  top: -5%;
+  left: 4.5%;
+}
+.showcar .showcar-image[data-part]:not(:active),
+.grid-preview[data-ready="true"] canvas[data-part]:not(:active) {
+  cursor: pointer;
+}
+.grid-preview-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-block: 1px solid var(--rule);
+}
+.grid-preview-toolbar .grid-preview-controls {
+  border: 0;
+  min-height: 42px;
+}
+.grid-preview-toolbar .grid-preview-controls > span {
+  display: none;
+}
+.grid-preview-toolbar .grid-preview-controls button {
+  min-height: 42px;
+}
+.grid-preview-toolbar .car-parts {
+  flex-shrink: 0;
+}
+@container (max-width: 38rem) {
+  .grid-preview-toolbar .grid-preview-controls button span {
+    display: none;
+  }
+}
+@container (max-width: 32rem) {
+  .grid-preview-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .grid-preview-toolbar .car-parts {
+    width: 100%;
+  }
+  .grid-preview-toolbar .car-parts button {
+    flex: 1 1 auto;
+  }
+  .grid-preview-toolbar .grid-preview-controls > span {
+    display: inline;
+  }
+}
+@media (max-width: 930px) {
+  .showcar .orbit-hint svg {
+    display: none;
+  }
+  .showcar > .car-parts {
+    left: 0;
+  }
+}
+@media (max-width: 725px) {
+  .showcar:is([data-mode="interactive"], [data-mode="loading"]) {
+    padding-top: 52px;
+  }
+  .showcar > .car-parts {
+    margin: 0 0 0 2.9vw;
+    top: 10px;
+  }
+  .showcar[data-mode="interactive"] .orbit-hint {
+    top: 10px;
+    height: 42px;
+    background: var(--paper);
+    color: var(--ink);
+    padding: 0 8px;
+  }
+}
+@media (max-width: 465px) {
+  .car-parts button {
+    width: 39px;
+  }
+  .car-parts .part-inspect {
+    width: 108px;
+  }
+  .showcar .orbit-hint {
+    font-size: 0;
+  }
+  .showcar .orbit-hint svg {
+    display: block;
+    width: 32px;
+  }
+}
+@media (max-width: 335px) {
+  .showcar .orbit-hint {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="paused"]) .car-parts svg {
+    transition: transform 0.35s var(--mechanical);
+  }
+  html:not([data-motion="paused"])
+    .car-parts
+    [data-control="steering"][data-lit="true"]
+    svg {
+    transform: rotate(-24deg);
+  }
+  html:not([data-motion="paused"])
+    .car-parts
+    [data-control="wheels"]:is([data-lit="true"], [aria-pressed="true"])
+    svg {
+    animation: hub-spin 2.8s linear infinite;
+  }
+  html:not([data-motion="paused"])
+    .car-parts
+    :is([data-control="front"], [data-control="rear"])[data-lit="true"]
+    svg {
+    transform: perspective(65px) rotateX(-32deg) translateY(-2px);
+  }
+}
+@keyframes hub-spin {
+  to {
+    transform: rotate(1turn);
+  }
+}

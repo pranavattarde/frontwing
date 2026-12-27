@@ -1,0 +1,352 @@
+/* One timing line follows the current route, including across the mobile row. */
+.desk-mast .desk-nav {
+  position: relative;
+}
+.desk-mast .desk-nav a[aria-current]::after {
+  display: none;
+}
+.desk-mast .desk-nav::after {
+  content: "";
+  position: absolute;
+  inset: auto auto -1px 0;
+  width: var(--line-width, 0);
+  height: 4px;
+  background: var(--brand-red);
+  transform: translateX(var(--line-x, 0)) skewX(-32deg);
+  pointer-events: none;
+}
+.nav-badge {
+  display: grid;
+}
+.nav-badge svg {
+  grid-area: 1 / 1;
+}
+.nav-badge svg:first-child {
+  --brand-red: #780d0a;
+}
+.nav-badge svg:nth-child(2) {
+  --brand-red: #ac110c;
+}
+.nav-drum-face {
+  display: none;
+}
+.nav-badge,
+.nav-drum,
+.nav-blades {
+  pointer-events: none;
+}
+
+/* Three offset vanes fold together to form the close control. */
+.desk-mast .desk-tools-trigger {
+  perspective: 150px;
+}
+.desk-mast .desk-tools-trigger[aria-expanded="true"] {
+  color: var(--on-red);
+  background: var(--button-red);
+  border-color: var(--button-red);
+}
+.nav-blades {
+  position: relative;
+  width: 20px;
+  height: 18px;
+  transform-style: preserve-3d;
+}
+.nav-blades i {
+  position: absolute;
+  inset: 8px 0;
+  background: currentColor;
+  transform: skewX(-24deg);
+}
+.nav-blades i:first-child {
+  transform: translate(1.5px, -6px) skewX(-24deg);
+}
+.nav-blades i:last-child {
+  transform: translate(-1.5px, 6px) skewX(-24deg);
+}
+[aria-expanded="true"] .nav-blades i:first-child {
+  transform: rotate(45deg);
+}
+[aria-expanded="true"] .nav-blades i:nth-child(2) {
+  transform: scaleX(0);
+}
+[aria-expanded="true"] .nav-blades i:last-child {
+  transform: rotate(-45deg);
+}
+
+.desk-mast .desk-tools-menu {
+  width: min(22rem, 92vw);
+  min-width: 0;
+  top: calc(100% + 8px);
+  padding: 0;
+  background: var(--paper);
+  border-color: var(--rule);
+  overscroll-behavior: contain;
+  overflow-x: hidden;
+  transform-origin: 88% 0;
+}
+.desk-tools-menu[aria-hidden="true"] {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+.paddock-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: #101113;
+  color: #f2f1ed;
+  padding: 0.9rem 1.15rem;
+  border-bottom: 3px solid var(--brand-red);
+  perspective: 340px;
+  overflow: hidden;
+}
+.paddock-heading strong {
+  font: italic 800 2.15rem/1 var(--font-display);
+  letter-spacing: -0.02em;
+  text-transform: uppercase;
+}
+.paddock-wing {
+  width: 43%;
+  display: grid;
+  transform-style: preserve-3d;
+  transform: rotateX(40deg) rotateY(-22deg) rotateZ(-9deg);
+}
+.paddock-wing svg {
+  width: 100%;
+  grid-area: 1 / 1;
+  color: #b7babf;
+  transform: translateZ(calc((var(--level) - 1) * 13px));
+}
+.paddock-wing svg:first-child {
+  color: var(--brand-red);
+}
+.paddock-wing svg:last-child {
+  color: #f6f4ee;
+}
+
+.desk-mast .desk-tools-menu :is(a, button) {
+  padding: 0.68rem 1.15rem;
+  min-height: 45px;
+  border-bottom: 1px solid var(--rule);
+  overflow-wrap: anywhere;
+  outline-offset: -3px;
+  translate: none;
+}
+.desk-mast .desk-tools-menu a {
+  justify-content: flex-start;
+  gap: 0.9rem;
+  font-size: 1rem;
+  perspective: 300px;
+}
+.desk-tools-menu small {
+  color: var(--muted);
+  font: 600 0.68rem/1 var(--font-mono);
+}
+.desk-mast .desk-tools-menu button {
+  background: var(--panel);
+}
+.desk-mast .desk-tools-menu button:last-child {
+  border-bottom: 0;
+}
+.desk-mast .desk-tools-menu kbd {
+  white-space: nowrap;
+  font-size: 0.72rem;
+}
+.nav-motion {
+  width: 28px;
+  height: 14px;
+  flex: none;
+  transform: skewX(-15deg);
+  padding: 2px;
+  background: var(--button-red);
+}
+.nav-motion::before {
+  content: "";
+  display: block;
+  width: 10px;
+  height: 10px;
+  background: var(--on-red);
+  transform: translateX(14px);
+}
+[aria-pressed="true"] .nav-motion {
+  background: var(--quiet);
+}
+[aria-pressed="true"] .nav-motion::before {
+  transform: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="paused"]) .desk-mast .desk-nav::after {
+    transition:
+      transform 0.4s var(--mechanical),
+      width 0.32s var(--mechanical);
+  }
+  html:not([data-motion="paused"])
+    .desk-mast
+    :is(.nav-blades, .nav-blades i, .nav-badge, .nav-badge svg) {
+    transition:
+      transform 0.36s var(--press),
+      color 0.2s;
+  }
+  html:not([data-motion="paused"])
+    .desk-mast
+    [aria-expanded="true"]
+    .nav-blades {
+    transform: rotateY(180deg);
+  }
+  html:not([data-motion="paused"]) .desk-mast .desk-tools-menu {
+    animation: none;
+    transition:
+      opacity 0.23s,
+      transform 0.38s var(--mechanical),
+      visibility 0s;
+  }
+  html:not([data-motion="paused"])
+    .desk-mast
+    .desk-tools-menu[aria-hidden="true"] {
+    transform: perspective(950px) rotateX(-32deg) rotateY(13deg) scale(0.88)
+      translateY(-14px);
+    transition:
+      opacity 0.16s,
+      transform 0.23s ease-in,
+      visibility 0s 0.23s;
+  }
+  html:not([data-motion="paused"]) .desk-tools-menu .paddock-wing {
+    transition: transform 0.38s var(--mechanical);
+  }
+  html:not([data-motion="paused"]) .desk-tools-menu .paddock-wing svg {
+    transition: transform 0.6s var(--press);
+  }
+  html:not([data-motion="paused"])
+    .desk-tools-menu[aria-hidden="true"]
+    .paddock-wing
+    svg {
+    transform: translateZ(0);
+  }
+  html:not([data-motion="paused"]) .desk-mast .desk-tools-menu :is(a, button) {
+    animation: none;
+    translate: none;
+    transition:
+      transform 0.36s var(--mechanical),
+      color 0.16s,
+      background-color 0.16s;
+    transition-delay: var(--entry, 0ms), 0s, 0s;
+  }
+  html:not([data-motion="paused"])
+    .desk-tools-menu[aria-hidden="true"]
+    :is(a, button) {
+    transform: perspective(520px) rotateX(-55deg) translateY(-8px);
+    --entry: 0ms;
+  }
+  .desk-tools-menu[aria-hidden="false"] a:first-of-type {
+    --entry: 35ms;
+  }
+  .desk-tools-menu[aria-hidden="false"] a:nth-of-type(2) {
+    --entry: 60ms;
+  }
+  .desk-tools-menu[aria-hidden="false"] a:nth-of-type(3) {
+    --entry: 85ms;
+  }
+  .desk-tools-menu[aria-hidden="false"] a:nth-of-type(4) {
+    --entry: 110ms;
+  }
+  .desk-tools-menu[aria-hidden="false"] button {
+    --entry: 135ms;
+  }
+  html:not([data-motion="paused"]) .desk-tools-menu a span {
+    transition: transform 0.28s var(--press);
+  }
+  html:not([data-motion="paused"]) .desk-tools-menu a:focus-visible span {
+    transform: translate3d(0.35rem, 0, 6px);
+  }
+}
+
+@media (hover: none) and (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="paused"]) .desk-nav a[aria-current] .nav-drum {
+    animation: nav-select 0.38s var(--press);
+  }
+  html:not([data-motion="paused"]) .desk-brand:active .nav-badge {
+    transform: perspective(160px) rotateY(-28deg) rotateX(16deg);
+  }
+}
+@keyframes nav-select {
+  from {
+    transform: perspective(240px) rotateX(-65deg);
+  }
+  to {
+    transform: perspective(240px) rotateX(0);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="paused"]) .desk-brand {
+    perspective: 220px;
+  }
+  html:not([data-motion="paused"]) .nav-badge {
+    transform-style: preserve-3d;
+  }
+  html:not([data-motion="paused"])
+    .desk-brand:is(:hover, :focus-visible)
+    .nav-badge {
+    transform: rotateX(calc(13deg + var(--nav-pitch, 0deg)))
+      rotateY(calc(-25deg + var(--nav-yaw, 0deg)));
+  }
+  html:not([data-motion="paused"])
+    .desk-brand:is(:hover, :focus-visible)
+    svg:nth-child(2) {
+    transform: translateZ(4px);
+  }
+  html:not([data-motion="paused"])
+    .desk-brand:is(:hover, :focus-visible)
+    svg:last-child {
+    transform: translateZ(8px);
+  }
+  html:not([data-motion="paused"]) .desk-nav a {
+    perspective: 400px;
+  }
+  html:not([data-motion="paused"]) .nav-drum {
+    display: grid;
+    transform-style: preserve-3d;
+    transform: translateZ(-0.85em);
+    transition: transform 0.38s var(--mechanical);
+  }
+  html:not([data-motion="paused"]) .nav-drum > span {
+    grid-area: 1 / 1;
+    display: block;
+    backface-visibility: hidden;
+    transform: translateZ(0.85em);
+  }
+  html:not([data-motion="paused"]) .nav-drum > .nav-drum-face {
+    color: var(--red);
+    transform: rotateX(-90deg) translateZ(0.85em);
+  }
+  html:not([data-motion="paused"])
+    .desk-nav
+    a:is(:hover, :focus-visible)
+    .nav-drum {
+    transform: translateZ(-0.85em) rotateY(var(--nav-yaw, 0deg)) rotateX(90deg);
+  }
+  html:not([data-motion="paused"])
+    .desk-tools-trigger[aria-expanded="false"]:hover
+    .nav-blades {
+    transform: rotateX(calc(22deg + var(--nav-pitch, 0deg)))
+      rotateY(var(--nav-yaw, 0deg));
+  }
+  html:not([data-motion="paused"])
+    .desk-tools-trigger[aria-expanded="false"]:hover
+    i:nth-child(2) {
+    color: var(--red);
+    transform: translateZ(7px) skewX(-24deg) scaleX(0.76);
+  }
+  html:not([data-motion="paused"])
+    .desk-tools-menu
+    .paddock-heading:hover
+    .paddock-wing {
+    transform: rotateX(calc(49deg + var(--nav-pitch, 0deg)))
+      rotateY(var(--nav-yaw, 0deg));
+  }
+  html:not([data-motion="paused"]) .desk-tools-menu a:hover span {
+    transform: translate3d(0.35rem, 0, 6px);
+  }
+}

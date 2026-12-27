@@ -82,6 +82,7 @@ export async function createStudio(canvas, fallback, signal) {
   reduced.addEventListener("change", settle);
   window.addEventListener("frontwing-motion-changed", settle);
   return {
+    parts: model.parts,
     aim,
     setTeam(name, paint) {
       if (failed) return false;

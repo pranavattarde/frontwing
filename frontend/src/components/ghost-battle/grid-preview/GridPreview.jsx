@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { GarageShowcar } from "../GarageRoster";
+import { CarControls } from "../../studio/CarControls";
 import "./grid-preview.css";
 
 const angles = [
@@ -63,7 +64,7 @@ function useStudio(canvas, name, paint, view) {
   useEffect(() => {
     if (studio && ready) studio.aim(view.yaw, view.pitch, Boolean(view.label));
   }, [studio, ready, view]);
-  return ready;
+  return ready && studio ? studio.parts : null;
 }
 
 export default function GridPreview({ team, race, round }) {
@@ -72,7 +73,8 @@ export default function GridPreview({ team, race, round }) {
   const [view, setView] = useState(angles[0]);
   const canvas = useRef(null);
   const drag = useRef(null);
-  const ready = useStudio(canvas, name, paint, view);
+  const parts = useStudio(canvas, name, paint, view);
+  const ready = !!parts;
 
   function rotate(yaw) {
     setView({ yaw: ((Math.round(yaw) % 360) + 360) % 360, pitch: 13 });
@@ -80,12 +82,18 @@ export default function GridPreview({ team, race, round }) {
   function startDrag(event) {
     if (!ready || !event.isPrimary || event.button !== 0) return;
     event.currentTarget.setPointerCapture(event.pointerId);
-    drag.current = { id: event.pointerId, x: event.clientX, yaw: view.yaw };
+    drag.current = {
+      id: event.pointerId,
+      x: event.clientX,
+      y: event.clientY,
+      yaw: view.yaw,
+    };
   }
   function orbit(event) {
     const start = drag.current;
     if (!start || start.id !== event.pointerId) return;
     const dx = event.clientX - start.x;
+    if (Math.hypot(dx, event.clientY - start.y) <= 5) return;
     rotate(start.yaw + (dx / event.currentTarget.clientWidth) * 320);
   }
   function steer(event) {
@@ -135,30 +143,36 @@ export default function GridPreview({ team, race, round }) {
           onKeyDown={steer}
         />
       </div>
-      <div className="grid-preview-controls">
-        {ready ? (
-          <>
-            <span aria-hidden="true">
-              <span>{String(view.yaw).padStart(3, "0")}° / </span>Drag
-              <span> to orbit</span>
-            </span>
-            <div role="group" aria-label="Car camera angles">
-              {angles.map((angle, index) => (
-                <button
-                  key={angle.label}
-                  type="button"
-                  aria-pressed={angle === view}
-                  onClick={() => setView(angle)}
-                >
-                  <span aria-hidden="true">0{index + 1}</span>
-                  {angle.label}
-                </button>
-              ))}
-            </div>
-          </>
-        ) : (
-          <span>Garage / Static view</span>
-        )}
+      <div className={ready ? "grid-preview-toolbar" : ""}>
+        {parts && <CarControls parts={parts} />}
+        <div className="grid-preview-controls">
+          {ready ? (
+            <>
+              <span aria-hidden="true">
+                <span>{String(view.yaw).padStart(3, "0")}° / </span>Drag
+                <span> to orbit</span>
+              </span>
+              <div role="group" aria-label="Car camera angles">
+                {angles.map((angle, index) => (
+                  <button
+                    key={angle.label}
+                    type="button"
+                    aria-pressed={angle === view}
+                    onClick={() => {
+                      parts.wide();
+                      setView(angle);
+                    }}
+                  >
+                    <span aria-hidden="true">0{index + 1}</span>
+                    {angle.label}
+                  </button>
+                ))}
+              </div>
+            </>
+          ) : (
+            <span>Garage / Static view</span>
+          )}
+        </div>
       </div>
     </figure>
   );

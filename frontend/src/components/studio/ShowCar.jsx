@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { angles, nearestAngle, stepPose } from "./camera";
+import { CarControls } from "./CarControls";
 
 const finishes = [
   ["Titanium", "#d4d4d0"],
@@ -7,7 +8,7 @@ const finishes = [
   ["Carbon", "#363a43"],
 ];
 
-function rig(el, canvas, report, setShot) {
+function rig(el, canvas, report, setShot, setParts) {
   const life = new AbortController();
   const { signal } = life;
   const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -74,9 +75,10 @@ function rig(el, canvas, report, setShot) {
       if (!gl) return fallback();
       const { createScene } = await import("./scene");
       if (signal.aborted) return;
-      const result = await createScene(canvas, signal, gl);
+      const result = await createScene(canvas, signal, gl, el);
       if (signal.aborted) return result.dispose();
       scene = result;
+      setParts(scene.parts);
       if (!quiet() && intro)
         current = { yaw: target.yaw - 0.11, pitch: target.pitch + 0.09 };
       wake();
@@ -108,6 +110,7 @@ function rig(el, canvas, report, setShot) {
     else last = 0;
   }
   function select(i) {
+    scene?.parts.wide();
     free = false;
     dx = dy = 0;
     shot = i;
@@ -160,7 +163,7 @@ function rig(el, canvas, report, setShot) {
       if (event.pointerId !== drag?.id) return;
       const moveX = event.clientX - drag.x,
         moveY = event.clientY - drag.y;
-      if (Math.abs(moveX) + Math.abs(moveY) > 3)
+      if (Math.hypot(moveX, moveY) > 5)
         orbit(
           drag.yaw - (moveX * 5.5) / el.clientWidth,
           drag.pitch +
@@ -209,7 +212,13 @@ function rig(el, canvas, report, setShot) {
     },
     { signal },
   );
-  el.addEventListener("dblclick", () => select(0), { signal });
+  el.addEventListener(
+    "dblclick",
+    () => {
+      if (!el.dataset.part) select(0);
+    },
+    { signal },
+  );
   canvas.addEventListener("webglcontextlost", fallback, { signal });
   const sync = () => {
     if (visible && !document.hidden) wake();
@@ -257,6 +266,7 @@ export function ShowCar() {
   const [mode, setMode] = useState("loading");
   const [shot, setShot] = useState(0);
   const [color, setColor] = useState(0);
+  const [parts, setParts] = useState(null);
   const playable = mode === "interactive";
   useEffect(() => {
     if (!window.ResizeObserver || !window.IntersectionObserver) {
@@ -264,7 +274,13 @@ export function ShowCar() {
       director.current = { select: setShot };
       return;
     }
-    const controls = rig(frame.current, canvas.current, setMode, setShot);
+    const controls = rig(
+      frame.current,
+      canvas.current,
+      setMode,
+      setShot,
+      setParts,
+    );
     director.current = controls;
     return () => controls.destroy();
   }, []);
@@ -296,6 +312,7 @@ export function ShowCar() {
         )}
         <canvas ref={canvas} aria-hidden="true" />
       </div>
+      {playable && parts && <CarControls parts={parts} />}
       <figcaption>
         <div className="view-selector" role="group" aria-label="Car camera">
           {angles.map(({ name }, i) => (

@@ -1,9 +1,16 @@
 import { Lettering } from "@/components/studio/Lettering";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { Link, useLocation } from "react-router-dom";
 import { FrontWingLogo } from "./FrontWingLogo";
 import { Sidebar } from "./Sidebar";
 import { getCurrentUser } from "@/lib/api";
+import "./race-navigation.css";
 
 const links = [
   ["/", "Race briefing"],
@@ -11,6 +18,116 @@ const links = [
   ["/strategy", "Strategy Engineer"],
   ["/#race-engineer", "Race Engineer"],
 ];
+
+const paddockLinks = [
+  ["/paddock", "My paddock"],
+  ["/history?tab=dna", "Driver DNA"],
+  ["/history?tab=teams", "Team development"],
+  ["/ghost-battle/latest/race", "Race Time Machine"],
+];
+
+// The hit areas stay flat. Only the type and the surfaces inside them move.
+function lean(event) {
+  if (
+    event.pointerType !== "mouse" ||
+    document.documentElement.dataset.motion === "paused" ||
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  )
+    return;
+  const node = event.currentTarget;
+  const { x, y, width, height } = node.getBoundingClientRect();
+  node.style.setProperty(
+    "--nav-yaw",
+    (16 * ((event.clientX - x) / width - 0.5)).toFixed(2) + "deg",
+  );
+  node.style.setProperty(
+    "--nav-pitch",
+    (14 * (0.5 - (event.clientY - y) / height)).toFixed(2) + "deg",
+  );
+}
+
+function NavigationRail() {
+  const location = useLocation();
+  const nav = useRef(null);
+  const engineer =
+    location.hash === "#race-engineer" ||
+    location.pathname.startsWith("/investigate/");
+
+  // Measure the actual label widths, including after the display font loads.
+  useLayoutEffect(() => {
+    const host = nav.current;
+    const update = () => {
+      const active = host.querySelector("[aria-current]");
+      host.style.setProperty("--line-width", (active?.offsetWidth ?? 0) + "px");
+      if (active) host.style.setProperty("--line-x", active.offsetLeft + "px");
+    };
+    update();
+    if (!window.ResizeObserver) {
+      window.addEventListener("resize", update);
+      return () => window.removeEventListener("resize", update);
+    }
+    const observer = new ResizeObserver(update);
+    observer.observe(host);
+    host.querySelectorAll("a").forEach((item) => observer.observe(item));
+    return () => observer.disconnect();
+  }, [location.pathname, engineer]);
+
+  return (
+    <nav ref={nav} className="desk-nav" aria-label="Main navigation">
+      {links.map(([to, label]) => {
+        const active =
+          to === "/"
+            ? (location.pathname === "/" && !engineer) ||
+              location.pathname.startsWith("/race/")
+            : to.includes("#")
+              ? engineer
+              : location.pathname.startsWith(to);
+        return (
+          <Link
+            key={to}
+            to={to}
+            aria-current={active ? "page" : undefined}
+            onPointerMove={lean}
+            onClick={() => {
+              if (to.includes("#") && location.hash === "#race-engineer")
+                document.querySelector("#race-engineer input")?.focus();
+            }}
+          >
+            <span className="nav-drum">
+              <Lettering>{label}</Lettering>
+              <span aria-hidden="true" className="nav-drum-face">
+                {label}
+              </span>
+            </span>
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+function PaddockHeading() {
+  return (
+    <div className="paddock-heading" aria-hidden="true" onPointerMove={lean}>
+      <strong>Paddock</strong>
+      <div className="paddock-wing">
+        {[0, 1, 2].map((i) => (
+          <svg key={i} viewBox="0 0 176 32" style={{ "--level": i }}>
+            <path
+              fill="currentColor"
+              d="M2 0 72 8l8 5h16l8-5 70-8v12l-69 10-9 6H80l-9-6L2 12z"
+            />
+            <path
+              fill="#101113"
+              opacity=".4"
+              d="M2 9 71 19l9 6h16l9-6 69-10v3l-69 10-9 6H80l-9-6L2 12z"
+            />
+          </svg>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export function RaceNavigation() {
   const location = useLocation();
@@ -26,6 +143,8 @@ export function RaceNavigation() {
   });
   const toolsMenu = useRef(null);
   const toolsButton = useRef(null);
+  const toolsPanel = useRef(null);
+  const focusOnOpen = useRef(null);
   const drawer = useRef(null);
   const previousFocus = useRef(null);
   const closeArchive = useCallback(() => setArchiveOpen(false), []);
@@ -34,6 +153,35 @@ export function RaceNavigation() {
     setMenuOpen(false);
     setArchiveOpen(false);
   }, [location.pathname, location.hash]);
+
+  useLayoutEffect(() => {
+    if (!menuOpen) return;
+    toolsPanel.current.scrollTop = 0;
+    if (focusOnOpen.current !== null) {
+      const items = [...toolsPanel.current.querySelectorAll("a,button")];
+      items.at(focusOnOpen.current)?.focus();
+      focusOnOpen.current = null;
+    }
+  }, [menuOpen]);
+
+  function stepMenu(event) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    const { key, target } = event;
+    const trigger = target === toolsButton.current;
+    const step = key === "ArrowDown" ? 1 : key === "ArrowUp" ? -1 : 0;
+    if (!step && (trigger || !["Home", "End"].includes(key))) return;
+    event.preventDefault();
+    const edge = key === "End" || key === "ArrowUp" ? -1 : 0;
+    if (!menuOpen) {
+      focusOnOpen.current = edge;
+      setMenuOpen(true);
+      return;
+    }
+    const items = [...toolsPanel.current.querySelectorAll("a,button")];
+    const next =
+      trigger || !step ? edge : (items.indexOf(target) + step) % items.length;
+    items.at(next)?.focus();
+  }
 
   useEffect(() => {
     if (!menuOpen) return;
@@ -154,40 +302,25 @@ export function RaceNavigation() {
       </a>
       <header className="desk-mast">
         <div className="desk-mast-inner">
-          <Link className="desk-brand" to="/" aria-label="FrontWing home">
-            <FrontWingLogo variant="mark" size={32} />
-            <span><Lettering>FrontWing</Lettering></span>
+          <Link
+            className="desk-brand"
+            to="/"
+            aria-label="FrontWing home"
+            onPointerMove={lean}
+          >
+            <span className="nav-badge" aria-hidden="true">
+              <FrontWingLogo variant="mark" size={32} />
+              <FrontWingLogo variant="mark" size={32} />
+              <FrontWingLogo variant="mark" size={32} />
+            </span>
+            <span>
+              <Lettering>FrontWing</Lettering>
+            </span>
           </Link>
-          <nav className="desk-nav" aria-label="Main navigation">
-            {links.map(([to, label]) => {
-              const engineer =
-                location.hash === "#race-engineer" ||
-                location.pathname.startsWith("/investigate/");
-              const active =
-                to === "/"
-                  ? (location.pathname === "/" && !engineer) ||
-                    location.pathname.startsWith("/race/")
-                  : to.includes("#")
-                    ? engineer
-                    : location.pathname.startsWith(to);
-              return (
-                <Link
-                  key={to}
-                  to={to}
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => {
-                    if (to.includes("#") && location.hash === "#race-engineer")
-                      document.querySelector("#race-engineer input")?.focus();
-                  }}
-                >
-                  <Lettering>{label}</Lettering>
-                </Link>
-              );
-            })}
-          </nav>
+          <NavigationRail />
           <div className="desk-utilities">
             <fw-appearance />
-            <div className="desk-tools" ref={toolsMenu}>
+            <div className="desk-tools" ref={toolsMenu} onKeyDown={stepMenu}>
               <button
                 className="desk-tools-trigger"
                 ref={toolsButton}
@@ -198,88 +331,69 @@ export function RaceNavigation() {
                   menuOpen ? "Close paddock menu" : "Open paddock menu"
                 }
                 onClick={() => setMenuOpen(!menuOpen)}
+                onPointerMove={lean}
               >
-                <svg
-                  viewBox="0 0 24 24"
-                  width="20"
-                  height="20"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.75"
-                  aria-hidden="true"
-                >
-                  {menuOpen ? (
-                    <path d="m5 5 14 14M19 5 5 19" />
-                  ) : (
-                    <path d="M3 6h18M3 12h18M3 18h18" />
-                  )}
-                </svg>
+                <span className="nav-blades" aria-hidden="true">
+                  <i />
+                  <i />
+                  <i />
+                </span>
               </button>
-              {menuOpen && (
-                <div
-                  id="desk-tools-menu"
-                  className="desk-tools-menu"
-                  aria-label="Paddock tools"
+              <nav
+                ref={toolsPanel}
+                id="desk-tools-menu"
+                className="desk-tools-menu"
+                aria-label="Paddock tools"
+                aria-hidden={!menuOpen}
+                inert={menuOpen ? undefined : ""}
+              >
+                <PaddockHeading />
+                {paddockLinks.map(([to, label], index) => (
+                  <Link key={to} to={to} onClick={() => setMenuOpen(false)}>
+                    <small aria-hidden="true">0{index + 1}</small>
+                    <span>{label}</span>
+                  </Link>
+                ))}
+                <button
+                  onClick={() => {
+                    setMenuOpen(false);
+                    toolsButton.current?.focus();
+                    window.dispatchEvent(new Event("toggle-search-overlay"));
+                  }}
                 >
-                  <Link to="/paddock" onClick={() => setMenuOpen(false)}>
-                    My paddock
-                  </Link>
-                  <Link
-                    to="/history?tab=dna"
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    Driver DNA
-                  </Link>
-                  <Link
-                    to="/history?tab=teams"
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    Team development
-                  </Link>
-                  <Link
-                    to="/ghost-battle/latest/race"
-                    onClick={() => setMenuOpen(false)}
-                  >
-                    Race Time Machine
-                  </Link>
-                  <button
-                    onClick={() => {
-                      setMenuOpen(false);
-                      toolsButton.current?.focus();
-                      window.dispatchEvent(new Event("toggle-search-overlay"));
-                    }}
-                  >
-                    Search FrontWing <kbd>Ctrl K</kbd>
-                  </button>
-                  <button
-                    onClick={() => {
-                      toolsButton.current?.focus();
-                      setMenuOpen(false);
-                      setArchiveOpen(true);
-                    }}
-                  >
-                    Investigation archive <kbd>Ctrl B</kbd>
-                  </button>
-                  <button
-                    onClick={() => {
-                      toolsButton.current?.focus();
-                      window.dispatchEvent(
-                        new Event("frontwing-open-auth-modal"),
-                      );
-                    }}
-                  >
-                    {user ? user.name || "Account" : "Sign in"}
-                  </button>
-                  <button
-                    onClick={() => setMotionPaused((value) => !value)}
-                    aria-pressed={motionPaused}
-                  >
+                  Search FrontWing <kbd>Ctrl K</kbd>
+                </button>
+                <button
+                  onClick={() => {
+                    toolsButton.current?.focus();
+                    setMenuOpen(false);
+                    setArchiveOpen(true);
+                  }}
+                >
+                  Investigation archive <kbd>Ctrl B</kbd>
+                </button>
+                <button
+                  onClick={() => {
+                    toolsButton.current?.focus();
+                    window.dispatchEvent(
+                      new Event("frontwing-open-auth-modal"),
+                    );
+                  }}
+                >
+                  {user ? user.name || "Account" : "Sign in"}
+                </button>
+                <button
+                  onClick={() => setMotionPaused((value) => !value)}
+                  aria-pressed={motionPaused}
+                >
+                  <span>
                     {motionPaused
                       ? "Resume visual motion"
                       : "Pause visual motion"}
-                  </button>
-                </div>
-              )}
+                  </span>
+                  <span className="nav-motion" aria-hidden="true" />
+                </button>
+              </nav>
             </div>
           </div>
         </div>
