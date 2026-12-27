@@ -1,5 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
+import { Lettering } from "../studio/Lettering";
+import { BattleModes } from "../ghost-battle/BattleModes";
+import { PedalMeter } from "../ghost-battle/PedalMeter";
 import { SessionWorkspace } from "../SessionWorkspace";
 import { LoadStatus } from "../RaceEvidence";
 import { MomentActions } from "../paddock/MomentActions";
@@ -29,12 +32,12 @@ function Tower({ index, drivers, t, focus, setFocus, playing }) {
   const lap = lapAt(index, focus, t);
   const r = sampleAtTime(car?.car_samples, t);
   const telemetry = [
-    ["Speed", show(r?.s, " km/h")],
-    ["Throttle", show(r?.th, "%")],
+    ["Speed", show(r?.s), "km/h"],
+    ["Throttle", show(r?.th), "%"],
     ["Brake", r?.br == null ? "—" : r.br ? "On" : "Off"],
     ["Gear", show(r?.g)],
     ["RPM", show(r?.rpm)],
-    ["Accel.", r?.accel == null ? "—" : r.accel.toFixed(1) + " m/s²"],
+    ["Accel.", r?.accel == null ? "—" : r.accel.toFixed(1), "m/s²"],
   ];
   const last = rows.find((row) => row.code === focus)?.line;
   return (
@@ -46,10 +49,14 @@ function Tower({ index, drivers, t, focus, setFocus, playing }) {
         <strong>{car?.name || "Timing only"}</strong>
       </div>
       <dl>
-        {telemetry.map(([s, v]) => (
+        {telemetry.map(([s, v, unit]) => (
           <div key={s}>
             <dt>{s}</dt>
-            <dd>{v}</dd>
+            <dd>
+              {v}
+              {unit && v !== "—" && <small> {unit}</small>}
+              <PedalMeter label={s} sample={r} />
+            </dd>
           </div>
         ))}
       </dl>
@@ -228,8 +235,13 @@ function RaceClock({ session, index }) {
     <section className="race-replay race-clock" aria-label="Race Time Machine">
       <header className="clock-header">
         <div>
-          <p className="desk-rubric">Race Time Machine</p>
-          <h2>Race replay</h2>
+          <p className="desk-rubric">Full race replay</p>
+          <h2>
+            <Lettering>Race</Lettering>{" "}
+            <em>
+              <Lettering delay={50}>Time Machine</Lettering>
+            </em>
+          </h2>
         </div>
         <label>
           {selected || focus} · Jump to lap
@@ -466,14 +478,7 @@ function Recording({ session }) {
   }, [session.id, session.revision, attempt]);
   return (
     <>
-      <nav className="comparison-links" aria-label="Ghost Battle views">
-        <Link to={"/ghost-battle/" + session.id}>Fastest laps</Link>
-        <span aria-current="page">Race replay</span>
-        <Link to={"/ghost-battle/" + session.id + "/laps"}>
-          Compare recorded laps
-        </Link>
-        <Link to={"/race/" + session.id}>Race briefing</Link>
-      </nav>
+      <BattleModes sessionId={session.id} current="Full race replay" />
       {state.index ? (
         <RaceClock session={session} index={state.index} />
       ) : (

@@ -2,13 +2,14 @@ import { pendingTurn, finishTurn } from "@/lib/pendingInvestigations";
 import { useState, useEffect, useRef } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { BriefingHeader } from "@/components/BriefingHeader";
+import { Lettering } from "@/components/studio/Lettering";
+import { PitWheel } from "./PitWheel";
 import { QuestionBar } from "@/components/QuestionBar";
 import { VerdictBlock } from "@/components/VerdictBlock";
 import { NarrativeStream } from "@/components/NarrativeStream";
 import { EvidenceCard } from "@/components/EvidenceCard";
 import { StrategyTimeline } from "@/components/StrategyTimeline";
 import { TelemetryCard } from "@/components/TelemetryCard";
-import { SimulationResult } from "@/components/SimulationResult";
 import { FollowUpSuggestions } from "@/components/FollowUpSuggestions";
 import { ExplanationPanel } from "@/components/ExplanationPanel";
 import { AIThinkingIndicator } from "@/components/AIThinkingIndicator";
@@ -21,6 +22,7 @@ import { SimulationCard } from "@/components/SimulationCard";
 import { TelemetryComparisonCard } from "@/components/TelemetryComparisonCard";
 import { generateId } from "@/lib/utils";
 import "@/styles/analysis-desk.css";
+import "./pit-wall.css";
 import { recoverTurn, submitEngineerQuery, fetchInvestigationById, fetchBackfillStatus } from "@/lib/api";
 export function normalizeStints(stintsList, isActual) {
   if (!stintsList || !Array.isArray(stintsList)) return [];
@@ -38,6 +40,24 @@ export function formatTimeSeconds(seconds) {
   const mins = Math.floor(seconds % 3600 / 60);
   const secs = seconds % 60;
   return `${hrs}:${mins.toString().padStart(2, "0")}:${secs.toFixed(3).padStart(6, "0")}`;
+}
+function turnExplanation(response, evidence) {
+  const planningSteps = Array.isArray(response.planning_steps)
+    ? response.planning_steps.filter((step) => typeof step === "string")
+    : [];
+  const reasoningGraph = response.investigation_report?.["Reasoning Graph Text"];
+  if (!planningSteps.length && !reasoningGraph && !evidence.telemetry_tool && !evidence.simulation_tool) return null;
+  const steps = planningSteps.map((step, idx) => {
+    const [toolName, rawParams] = step.split("|");
+    const name = toolName.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+    return {
+      title: `Step ${idx + 1}: ${name}`,
+      description: rawParams || "Session defaults",
+      dataReference: evidence[toolName]?.status || (evidence[toolName] ? "Evidence returned" : "Planned")
+    };
+  });
+  const conclusion = response.investigation_report?.["Final Recommendation"] || response.final_answer?.slice(0, 120);
+  return steps.length || reasoningGraph || conclusion ? { steps, planningSteps, reasoningGraph, conclusion } : null;
 }
 function mapResponseToMessages(id, response, timestamp, isLast) {
   if (!response || typeof response !== "object") {
@@ -147,22 +167,28 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
     narrativeContent = response.explanations?.engineer || response.explanations?.intermediate || response.final_answer || "";
   }
   if (narrativeContent === rawVerdict || narrativeContent === verdictText) narrativeContent = "";
+  const explanation = turnExplanation(response, evidence);
   const messages = [
     {
       id: `verdict-${id}-${timestamp}`,
       type: "verdict",
       content: verdictText,
+      confidence: response.confidence,
       timestamp
     },
-    ...(narrativeContent || callouts.length ? [{
+    ...(narrativeContent || callouts.length || explanation ? [{
       id: `narrative-${id}-${timestamp}`,
       type: "narrative",
       content: narrativeContent,
+      explanation,
       callouts: callouts.length > 0 ? callouts : void 0,
       timestamp: timestamp + 500
     }] : [])
   ];
   const telemData = evidence && typeof evidence === "object" ? evidence.telemetry_tool : null;
+  const traceTrack = telemData?.circuit_name || telemData?.grand_prix ||
+    response.grand_prix || evidence.race_results_tool?.grand_prix ||
+    response.intelligence_trace?.entities?.grand_prix || "Circuit";
   const simData = (evidence && typeof evidence === "object" ? (evidence.simulation_tool || evidence.strategy_tool) : null) || response.whatif_simulation || response.strategy_report || null;
   const scoreData = evidence && typeof evidence === "object" ? evidence.scoring_tool : null;
 
@@ -202,16 +228,17 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
         telemetryDataB: telemData.comparative_telemetry || [],
         driverA: { code: driverCodeA, name: telemData.driver || driverCodeA },
         driverB: { code: driverCodeB, name: telemData.comparative_driver || driverCodeB },
-        trackName: telemData.grand_prix || "Grand Prix",
-        lapNumberA: telemData.lap_number || 1,
-        lapNumberB: telemData.comparative_lap_number || 1
+        trackName: traceTrack,
+        lapNumberA: telemData.lap_number || telemData.lap || "unavailable",
+        lapNumberB: telemData.comparative_lap_number || "unavailable"
       },
       timestamp: timestamp + 850
     });
   }
 
-  // 3. Production Telemetry Visualizations (5-Chart Matrix)
-  if (telemData && (telemData.lap_times || telemData.telemetry || telemData.sector_times)) {
+  // Retain each turn's own traces, including after a follow-up changes drivers.
+  const exitLap = simData?.actual_pit_lap || simData?.pit_stop_lap;
+  if (telemData && (telemData.lap_times?.length || telemData.telemetry?.length || telemData.comparative_telemetry?.length || telemData.sector_times?.length || telemData.tyre_degradation?.length || (simData?.pit_windows && exitLap))) {
     const driverCode = String(telemData.driver_id || (simData && simData.driver_id) || "DRV").toUpperCase();
 
     messages.push({
@@ -219,14 +246,16 @@ function mapResponseToMessages(id, response, timestamp, isLast) {
       type: "production-visualizations",
       content: "Production Telemetry Visualizations",
       evidenceData: {
+        telemetry: telemData,
+        trackName: traceTrack,
         lapTimes: telemData.lap_times || [],
         tyreDeg: telemData.tyre_degradation || [],
         sectorTimes: telemData.sector_times || [],
-        pitWindow: simData && simData.pit_windows ? {
+        pitWindow: simData?.pit_windows && exitLap ? {
           pittingDriver: {
             code: driverCode,
-            exitLap: simData.actual_pit_lap || simData.pit_stop_lap || 22,
-            pitLossTime: simData.traffic_loss || 22
+            exitLap,
+            pitLossTime: simData.traffic_loss
           },
           rivals: simData.rivals || []
         } : null,
@@ -301,45 +330,15 @@ export function InvestigationThread() {
                             lastResponse?.intelligence_trace?.entities?.grand_prix ||
                             (sessionId ? sessionId.replace(/^\d{4}_/, "").replace(/_gp.*$/, " GP").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : null);
 
-  const rawTrackName = lastResponse?.evidence?.telemetry_tool?.circuit_name ||
-                       lastResponse?.evidence?.telemetry_tool?.grand_prix ||
-                       lastResponse?.evidence?.race_results_tool?.grand_prix ||
-                       resolvedGrandPrix ||
-                       (sessionId ? sessionId.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase()) : "Circuit");
-  const trackName = rawTrackName;
-
   const breadcrumbs = [
-    { label: "Home", href: "/" },
+    { label: "Race briefing", href: "/briefing" },
     ...(resolvedGrandPrix ? [{ label: resolvedGrandPrix, href: sessionId ? `/race/${sessionId}` : "#" }] : []),
     ...(questionTitle ? [{ label: questionTitle, href: "#" }] : [{ label: "Investigation", href: "#" }])
   ];
 
-  const planningSteps = lastResponse?.planning_steps || [];
-
-
-  const reasoningSteps = (planningSteps || []).map((step, idx) => {
-    const [toolName, rawParams] = step.split("|");
-    const cleanToolName = (toolName || "")
-      .replace(/_/g, " ")
-      .replace(/\b\w/g, (c) => c.toUpperCase());
-    return {
-      title: `Step ${idx + 1}: ${cleanToolName}`,
-      description: rawParams || "Session defaults",
-      dataReference: lastResponse?.evidence?.[toolName]?.status || (lastResponse?.evidence?.[toolName] ? "Evidence returned" : "Planned"),
-      confidence: lastResponse?.confidence
-    };
-  });
-  const defaultReasoningSteps = [
-    {
-      title: "Executing Race Engineer Plan",
-      description: lastResponse?.final_answer?.slice(0, 150) || "Analyzing race data...",
-      dataReference: "Chief Race Engineer execution plan",
-      confidence: lastResponse?.confidence
-    }
-  ];
-  const activeReasoningSteps = reasoningSteps.length > 0 ? reasoningSteps : defaultReasoningSteps;
   useEffect(() => {
     if (!id) return;
+    setExpandedTelemetry(null);
     initInvestigation(id);
   }, [id]);
   const initInvestigation = async (targetId) => {
@@ -363,7 +362,7 @@ export function InvestigationThread() {
           remoteItem.turns.forEach((turn, idx) => {
             const isLastTurn = idx === remoteItem.turns.length - 1;
             const turnTime = turn.timestamp ? new Date(turn.timestamp).getTime() : (Date.now() + idx * 1000);
-            const turnResp = turn.response || remoteItem.ai_response;
+            const turnResp = turn.response || (isLastTurn ? remoteItem.ai_response : null);
 
 
             if (idx > 0) {
@@ -456,7 +455,7 @@ export function InvestigationThread() {
           timestamp: Date.now() + 100
         }
       ];
-      setMessages(redirectMsgs);
+      setMessages((prev) => isFollowUp ? [...prev, ...redirectMsgs] : redirectMsgs);
       return;
     }
 
@@ -707,8 +706,10 @@ export function InvestigationThread() {
     const signedIn = !!localStorage.getItem("frontwing_token");
     return (
       <main className="analysis-desk investigation-error">
-        <p className="desk-rubric">Race Engineer / Archive</p>
-        <h1>{signedIn ? "Investigation unavailable." : "Open a saved investigation."}</h1>
+        <header className="pit-radio">
+        <div>
+        <p className="desk-rubric"><b>04</b> / Race Engineer</p>
+        <h1><Lettering>{signedIn ? "Investigation" : "Saved"}</Lettering>{" "}<em><Lettering delay={65}>{signedIn ? "unavailable." : "investigation."}</Lettering></em></h1>
         <p className="desk-dek" role="alert">
           {signedIn ? errorMsg : "Sign in to the account that saved this investigation, or start a new question."}
         </p>
@@ -716,6 +717,9 @@ export function InvestigationThread() {
           <button onClick={handleRetryConnection} className="desk-primary">{signedIn ? "Try again" : "Sign in"}</button>
           <button onClick={handleGoHome} className="desk-secondary">Return to briefing</button>
         </div>
+        </div>
+        <PitWheel />
+        </header>
       </main>
     );
   }
@@ -730,21 +734,15 @@ export function InvestigationThread() {
       />
       <div className="investigation-workspace">
         <main className="investigation-main">
-          <header className="investigation-mast">
-            <p className="desk-rubric">Race Engineer{resolvedGrandPrix ? " / " + resolvedGrandPrix : ""}</p>
+          <header className="investigation-mast pit-radio">
+            <div>
+            <p className="desk-rubric"><b>04</b> / Race Engineer{resolvedGrandPrix ? " / " + resolvedGrandPrix : ""}</p>
             <h1>{questionTitle || "Opening investigation…"}</h1>
+            {latency && !isLoading && <p className="desk-meta">Response time {latency}s</p>}
+            </div>
+            {questionTitle&&<PitWheel/>}
           </header>
-          {/* Messages list container */}
-          <div className="flex flex-col gap-6 flex-1 pr-1">
-            {/* Latency Bar */}
-            {latency && !isLoading && (
-              <div className="desk-meta">
-                <div>
-                  <span>Response Time: </span>
-                  <span className="text-timing-green type-tabular font-semibold">{latency}s</span>
-                </div>
-              </div>
-            )}
+          <div className="pit-messages flex flex-col gap-6 flex-1">
             {/* Loading Indicator inside thread layout */}
             {isLoading && (
               <div className="flex flex-col gap-4 my-4 animate-slide-up">
@@ -763,23 +761,16 @@ export function InvestigationThread() {
       return <VerdictBlock
         key={msg.id}
         verdict={msg.content}
-        confidence={lastResponse?.confidence}
+        confidence={msg.confidence}
         className="animate-slide-up"
       />;
     }
     if (msg.type === "narrative") {
       return (
         <div key={msg.id} className="flex flex-col gap-4 animate-slide-up">
-          <NarrativeStream content={msg.content} isStreaming={isStreaming} />
+          {msg.content && <NarrativeStream content={msg.content} isStreaming={isStreaming} />}
           {/* Collapsible Technical Reasoning & Diagnostic Telemetry Logs */}
-          {!isStreaming && (lastResponse?.evidence?.simulation_tool || lastResponse?.evidence?.telemetry_tool || lastResponse?.planning_steps) && (
-            <ExplanationPanel
-              steps={activeReasoningSteps}
-              conclusion={lastResponse?.investigation_report?.["Final Recommendation"] || lastResponse?.final_answer?.slice(0, 120) || "Strategic debrief completed."}
-              reasoningGraph={lastResponse?.investigation_report?.["Reasoning Graph Text"]}
-              planningSteps={planningSteps}
-            />
-          )}
+          {!isStreaming && msg.explanation && <ExplanationPanel {...msg.explanation} />}
         </div>
       );
     }
@@ -827,80 +818,51 @@ export function InvestigationThread() {
         variant="comparison"
       /></EvidenceCard>;
     }
-    if (msg.type === "evidence-simulation" && msg.evidenceData) {
-      const telemetryToolData = lastResponse?.evidence?.telemetry_tool;
-      const driverCodeA = telemetryToolData?.driver_id ? String(telemetryToolData.driver_id).toUpperCase() : "Driver A";
-      const driverCodeB = telemetryToolData?.comparative_driver_id ? String(telemetryToolData.comparative_driver_id).toUpperCase() : "Driver B";
-      const telemetryDataA = telemetryToolData?.telemetry || [];
-      const telemetryDataB = telemetryToolData?.comparative_telemetry || [];
-      const lapNumber = telemetryToolData?.lap_number || 42;
-      return <div key={msg.id} className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-slide-up"><SimulationResult
-        result={msg.evidenceData}
-        variant="detailed"
-        onDrillDown={() => navigate(`/strategy/${sessionId}`)}
-      />{
-        /* Telemetry card inside thread */
-      }<TelemetryCard
-        driverA={{ code: driverCodeA, data: telemetryDataA }}
-        driverB={{ code: driverCodeB, data: telemetryDataB }}
-        metric="speed"
-        lapNumber={lapNumber}
-        trackName={trackName}
-        highlightZone={{ startM: 1e3, endM: 1500 }}
-        variant="collapsed"
-        onExpand={() => setExpandedTelemetry({
-          driverA: driverCodeA,
-          driverB: driverCodeB,
-          metric: "speed",
-          lapNumber
-        })}
-      /></div>;
-    }
     if (msg.type === "production-visualizations" && msg.evidenceData) {
       const vis = msg.evidenceData;
-      const telemetryToolData = lastResponse?.evidence?.telemetry_tool;
+      const telemetryToolData = vis.telemetry;
       const driverCodeA = telemetryToolData?.driver_id ? String(telemetryToolData.driver_id).toUpperCase() : (vis.driverCode ? String(vis.driverCode).toUpperCase() : "Driver A");
       const driverCodeB = telemetryToolData?.comparative_driver_id ? String(telemetryToolData.comparative_driver_id).toUpperCase() : null;
 
       const telemetryDataA = telemetryToolData?.telemetry || [];
       const telemetryDataB = telemetryToolData?.comparative_telemetry || [];
       const sectorTimes = (telemetryToolData?.sector_times && telemetryToolData.sector_times.length > 0) ? telemetryToolData.sector_times : vis.sectorTimes;
-      const lapNumber = telemetryToolData?.lap || vis.lapNumber || 22;
+      const lapNumber = telemetryToolData?.lap_number || telemetryToolData?.lap || vis.lapNumber;
       return (
         <div key={msg.id} className="flex flex-col gap-6 animate-slide-up">
           <div className="text-mono-meta font-mono text-accent-primary tracking-widest border-b border-border-subtle pb-2">
-            Telemetry Visualization • 5-Chart Matrix
+            Race telemetry / {driverCodeA}{driverCodeB ? " vs " + driverCodeB : ""}
           </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="pit-traces">
             {/* 1. Lap Time Graph */}
-            <LapTimeGraph data={vis.lapTimes} driverCode={driverCodeA} />
+            {vis.lapTimes?.length>0 && <LapTimeGraph data={vis.lapTimes} driverCode={driverCodeA} />}
             {/* 2. Tyre Degradation */}
-            <TyreDegradationGraph data={vis.tyreDeg} driverCode={driverCodeA} />
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {vis.tyreDeg?.length>0 && <TyreDegradationGraph data={vis.tyreDeg} driverCode={driverCodeA} />}
             {/* 3. Sector Comparison */}
-            <SectorComparisonGraph
+            {sectorTimes?.length>0 && <SectorComparisonGraph
               data={sectorTimes}
               driverCode={driverCodeA}
               comparativeDriverCode={driverCodeB}
-            />
+            />}
             {/* 4. Speed Trace */}
-            <TelemetryCard
+            {(telemetryDataA.length>0 || telemetryDataB.length>0) && <TelemetryCard
               driverA={{ code: driverCodeA, data: telemetryDataA }}
               driverB={driverCodeB ? { code: driverCodeB, data: telemetryDataB } : null}
               metric="speed"
               lapNumber={lapNumber}
-              trackName={trackName}
+              trackName={vis.trackName}
               variant="collapsed"
               onExpand={() =>
                 setExpandedTelemetry({
                   driverA: driverCodeA,
                   driverB: driverCodeB,
+                  telemetry: telemetryToolData,
+                  trackName: vis.trackName,
                   metric: "speed",
                   lapNumber
                 })
               }
-            />
+            />}
           </div>
           {/* 5. Pit Window Timeline */}
           {vis.pitWindow && vis.pitWindow.pittingDriver && (
@@ -934,7 +896,8 @@ export function InvestigationThread() {
   /></div></main>{
     /* Right Pane: Split Screen Interactive Telemetry Overlay */
   }{expandedTelemetry && (() => {
-    const telemetryToolData = lastResponse?.evidence?.telemetry_tool;
+    const telemetryToolData = expandedTelemetry.telemetry;
+    const overlayTrack = expandedTelemetry.trackName;
     const telemetryDataA = telemetryToolData?.telemetry || [];
     const telemetryDataB = telemetryToolData?.comparative_telemetry || [];
     return (
@@ -956,7 +919,7 @@ export function InvestigationThread() {
             driverB={{ code: expandedTelemetry.driverB || "", data: telemetryDataB }}
             metric={expandedTelemetry.metric}
             lapNumber={expandedTelemetry.lapNumber}
-            trackName={trackName}
+            trackName={overlayTrack}
             variant="expanded"
           />
           <TelemetryCard
@@ -964,7 +927,7 @@ export function InvestigationThread() {
             driverB={{ code: expandedTelemetry.driverB || "", data: telemetryDataB }}
             metric="throttle"
             lapNumber={expandedTelemetry.lapNumber}
-            trackName={trackName}
+            trackName={overlayTrack}
             variant="expanded"
           />
           <TelemetryCard
@@ -972,7 +935,7 @@ export function InvestigationThread() {
             driverB={{ code: expandedTelemetry.driverB || "", data: telemetryDataB }}
             metric="brake"
             lapNumber={expandedTelemetry.lapNumber}
-            trackName={trackName}
+            trackName={overlayTrack}
             variant="expanded"
           />
         </div>

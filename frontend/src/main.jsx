@@ -9,6 +9,7 @@ import "./styles/briefing.css";
 import "./styles/race-desk.css";
 import "./styles/studio.css";
 import "./styles/interaction.css";
+import "./styles/race-edition.css";
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <App />

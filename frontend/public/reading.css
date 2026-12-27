@@ -119,3 +119,221 @@ img {
     padding-left: 20px;
   }
 }
+/* Each field guide uses the same ink, red and foreshortened road as the
+   interactive workspace, without requiring WebGL to read an article. */
+:root {
+  --paper: #f2f1ed;
+  --ink: #101113;
+}
+:root[data-theme="dark"] {
+  --paper: #101113;
+  --ink: #f2f1ed;
+}
+body {
+  overflow-x: clip;
+}
+main {
+  width: min(92%, 1280px);
+  counter-reset: sections;
+  padding-top: 0;
+}
+.reading-start {
+  --outer: max(4vw, (100vw - 1280px)/2);
+  position: relative;
+  isolation: isolate;
+  color: #f3f1ec;
+  background: #17191c;
+  margin: 0 calc(-1 * var(--outer)) 2.2rem;
+  padding: clamp(32px, 5vw, 73px) var(--outer);
+  overflow: clip;
+}
+.reading-start::before {
+  position: absolute;
+  inset: 0 -20% 0 60%;
+  transform: skew(-32deg);
+  background: #d3170b;
+  border-left: 1vw solid #17191c;
+  outline: 5px solid #d3170b;
+  content: "";
+  z-index: -1;
+}
+.reading-start h1 {
+  color: inherit;
+  letter-spacing: -0.018em;
+  font-size: clamp(4rem, 8vw, 8.8rem);
+  text-transform: uppercase;
+  font-style: italic;
+  line-height: 0.91;
+  margin: 0;
+  max-width: 55%;
+}
+.reading-start .eyebrow {
+  color: inherit;
+  font-size: clamp(10px, 0.87vw, 13px);
+  margin: 0 0 19px;
+  max-width: 54%;
+}
+.reading-start .eyebrow:before {
+  content: "";
+  display: inline-block;
+  transform: skew(-28deg);
+  width: 24px;
+  height: 10px;
+  margin-right: 13px;
+  background: repeating-linear-gradient(
+    90deg,
+    #ff3829 0 5px,
+    transparent 5px 9px
+  );
+}
+.reading-start h1 em {
+  display: block;
+  color: #ff4839;
+}
+.reading-art {
+  position: absolute;
+  inset: 2% var(--outer) 2% 51%;
+  perspective: 920px;
+}
+.reading-art img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.reading-telemetry .reading-art img {
+  width: 80%;
+  height: 80%;
+  inset: 20% auto auto 0;
+}
+.reading-telemetry .reading-art img:first-child {
+  opacity: 0.65;
+  mix-blend-mode: screen;
+  inset: 0 0 auto auto;
+}
+.reading-strategy .reading-art img {
+  transform: rotate(-16deg);
+}
+.reading-start + p {
+  font: 600 clamp(1.14rem, 1.66vw, 1.55rem)/1.42 var(--font-body);
+  color: var(--ink);
+  max-width: 57ch;
+}
+main h2 {
+  font-style: italic;
+  text-transform: uppercase;
+  display: flex;
+  align-items: baseline;
+  gap: 0.35em;
+  line-height: 0.97;
+}
+main h2::before {
+  counter-increment: sections;
+  content: counter(sections, decimal-leading-zero);
+  color: var(--red);
+  font-size: 0.62em;
+}
+main .actions a {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 12px),
+    calc(100% - 12px) 100%,
+    0 100%
+  );
+}
+main .actions a:hover {
+  color: var(--paper);
+  background: var(--ink);
+}
+main a:hover {
+  color: var(--red);
+}
+.desk-footer {
+  width: 100%;
+  background: #101113;
+  color: #c4c5c8;
+  padding: 26px 4%;
+  border-top: 1px solid #37383b;
+}
+.desk-footer strong {
+  font: italic 800 1.4rem/1 var(--font-display);
+  color: #f4f2ee;
+  text-transform: uppercase;
+}
+@media (max-width: 740px) {
+  .reading-start {
+    padding: 1.6rem 4% 0;
+    margin-bottom: 1.5rem;
+  }
+  .reading-start h1 {
+    max-width: 100%;
+    font-size: clamp(2.9rem, 12vw, 5.2rem);
+  }
+  .reading-start h1 em {
+    display: inline;
+  }
+  .reading-start .eyebrow {
+    max-width: 100%;
+    margin-bottom: 12px;
+  }
+  .reading-art {
+    position: relative;
+    inset: auto;
+    height: clamp(155px, 44vw, 230px);
+    margin: 10px 0;
+  }
+  .reading-start::before {
+    inset: 42% -40% -10% 24%;
+  }
+  main h2 {
+    font-size: clamp(2rem, 7.5vw, 3.2rem);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-motion="paused"]) .reading-start h1 {
+    animation: story-type 0.58s cubic-bezier(0.18, 0.79, 0.19, 1) backwards;
+  }
+  html:not([data-motion="paused"]) .reading-art img {
+    transition:
+      translate 0.65s cubic-bezier(0.18, 0.79, 0.19, 1),
+      scale 0.6s,
+      rotate 0.55s;
+  }
+  html:not([data-motion="paused"]) .reading-art:hover img {
+    translate: -3% -2%;
+    scale: 1.07;
+    rotate: y -12deg;
+  }
+  html:not([data-motion="paused"])
+    .reading-telemetry
+    .reading-art:hover
+    img:first-child {
+    translate: 8% 3%;
+  }
+  @supports (animation-timeline: view()) {
+    html:not([data-motion="paused"]) .reading-art {
+      animation: story-car linear both;
+      animation-timeline: view();
+      animation-range: exit 0% exit 100%;
+    }
+    html:not([data-motion="paused"]) main h2 {
+      animation: story-type linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 100%;
+    }
+  }
+}
+@keyframes story-car {
+  to {
+    translate: 12% 15%;
+    rotate: y 25deg;
+  }
+}
+@keyframes story-type {
+  from {
+    opacity: 0.25;
+    transform: perspective(900px) rotateX(-33deg) translateY(0.35em);
+  }
+}

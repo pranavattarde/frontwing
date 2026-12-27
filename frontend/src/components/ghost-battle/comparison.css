@@ -1,26 +1,3 @@
-.comparison-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem clamp(0.8rem, 2vw, 2.5rem);
-  border-bottom: 1px solid var(--rule);
-  margin-bottom: 1.6rem;
-}
-.comparison-links :is(a, span) {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  color: var(--muted);
-  font: 700 0.92rem/1.25 var(--font-body);
-}
-.comparison-links [aria-current] {
-  color: var(--ink);
-  border-bottom: 3px solid var(--brand-red);
-}
-.comparison-links a:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 0.3em;
-}
 .comparison-help {
   color: var(--muted);
   margin-bottom: 1.45rem;
@@ -107,13 +84,6 @@
   font-variant-numeric: tabular-nums;
 }
 @media (max-width: 620px) {
-  .comparison-links {
-    gap: 0.65rem;
-    margin-bottom: 1rem;
-  }
-  .comparison-links :is(a, span) {
-    font-size: 0.8rem;
-  }
   .ev-workbench .ev-pick {
     padding: 0.85rem;
   }
@@ -135,4 +105,102 @@
   html:not([data-motion="paused"]) .ev-workbench .ev-replay {
     animation: desk-enter 0.2s ease-out both;
   }
+}
+.ev-workbench .ev-title,
+.ev-workbench .ev-replay .ev-heading h2 {
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+}
+.ev-workbench .ev-title em {
+  color: var(--red);
+}
+.ev-workbench .ev-title {
+  margin-bottom: 0.65rem;
+}
+.ev-workbench .ev-pick {
+  --rival: var(--red);
+  position: relative;
+  isolation: isolate;
+}
+.ev-workbench .ev-pick + .ev-pick {
+  --rival: var(--wet);
+}
+.ev-workbench .ev-pick::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 45%;
+  background: var(--rival);
+  opacity: 0.085;
+  clip-path: polygon(
+    63% 0,
+    86% 0,
+    26% 100%,
+    3% 100%,
+    63% 0,
+    92% 0,
+    98% 0,
+    38% 100%,
+    32% 100%,
+    92% 0
+  );
+  z-index: -1;
+  pointer-events: none;
+}
+.ev-workbench .ev-pick legend {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  font: 600 0.72rem/1 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.065em;
+  border: 0;
+  background: var(--ink);
+  color: var(--paper);
+  padding: 0.55rem 1.45rem 0.55rem 0.82rem;
+  clip-path: polygon(0 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+.ev-workbench .ev-pick legend strong {
+  margin-left: 0;
+  font: italic 800 1.46rem/1 var(--font-display);
+  letter-spacing: 0;
+  color: inherit;
+}
+.ev-workbench .ev-pick:focus-within {
+  border-color: var(--rival);
+}
+.ev-workbench .ev-pick:focus-within select:focus-visible {
+  outline-color: var(--rival);
+}
+.ev-workbench .ev-picks + .ev-caption {
+  font: 700 1rem/1.45 var(--font-body);
+  color: var(--ink);
+}
+.ev-workbench .ev-action {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 10px),
+    calc(100% - 10px) 100%,
+    0 100%
+  );
+}
+.ev-workbench .ev-action:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+.ev-workbench .ev-action:enabled:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+.ev-workbench .ev-panels h3 {
+  color: var(--red);
+  font-style: italic;
+}
+.ev-workbench .ev-replay thead th {
+  font: 600 0.78rem/1.3 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.045em;
+  color: var(--muted);
 }

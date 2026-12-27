@@ -1,5 +1,7 @@
 import { Lettering } from "@/components/studio/Lettering";
 import { ShowCar } from "./studio/ShowCar";
+import { parallax } from "./studio/RaceArt";
+import { raceOutline } from "./track-relief/outline";
 import { useState } from "react";
 import { usePublication } from "@/lib/publication";
 import { Link } from "react-router-dom";
@@ -280,6 +282,7 @@ function GapChart({ feature }) {
 export function FeaturedRace({ children }) {
   const { data, error, retry, loading } = useFeature();
   const m = data?.moment;
+  const outline = data && raceOutline("", data.name, data.year);
   const hasCrossings = m && data.crossings?.length > 0;
   const a = data?.surnames?.[m?.a] || m?.a;
   const b = data?.surnames?.[m?.b] || m?.b;
@@ -289,12 +292,16 @@ export function FeaturedRace({ children }) {
     (m ? "?moment=" + encodeURIComponent(m.id) : "");
   return (
     <>
-      <section className="starting-grid" aria-labelledby="home-heading">
+      <section
+        className="starting-grid"
+        aria-labelledby="home-heading"
+        {...parallax}
+      >
         <div className="grid-art" aria-hidden="true">
           <svg viewBox="0 0 1000 600" preserveAspectRatio="none" fill="none">
-            <path fill="currentColor" d="M180 600 640 0H1000V600Z" />
-            <path stroke="currentColor" strokeWidth="10" d="M152 600 612 0" />
-            <path stroke="currentColor" strokeWidth="2" d="M134 600 594 0" />
+            <path fill="currentColor" d="M70 600 530 0H1000V600Z" />
+            <path stroke="currentColor" strokeWidth="16" d="M37 600 497 0" />
+            <path stroke="currentColor" strokeWidth="4" d="M11 600 471 0" />
             <g className="flow-lines">
               {Array.from({ length: 46 }, (_, i) => (
                 <path
@@ -304,10 +311,27 @@ export function FeaturedRace({ children }) {
               ))}
             </g>
           </svg>
+          {outline && (
+            <svg className="briefing-map" viewBox={outline.viewBox} fill="none">
+              <path
+                d={outline.path}
+                stroke="currentColor"
+                opacity=".25"
+                strokeWidth="13"
+              />
+              <path
+                d={outline.path}
+                stroke="currentColor"
+                strokeWidth="1.2"
+                pathLength="1"
+              />
+            </svg>
+          )}
         </div>
         <div className="grid-copy">
           <p className="desk-kicker">
             <i aria-hidden="true" />
+            <strong className="race-index">01</strong> /
             {data
               ? [data.year, data.name].filter(Boolean).join(" / ")
               : "Formula 1 / Race analysis"}
@@ -330,7 +354,7 @@ export function FeaturedRace({ children }) {
           </p>
           <div className="desk-story-actions">
             <Link className="feature-button" to={briefing}>
-              <Lettering>Open race briefing</Lettering>{" "}
+              <Lettering>Open race report</Lettering>{" "}
               <span aria-hidden="true">↗</span>
             </Link>
             {hasCrossings ? (

@@ -1,4 +1,9 @@
 import { Lettering } from "@/components/studio/Lettering";
+import { Chequers, parallax } from "@/components/studio/RaceArt";
+import {
+  GaragePreview,
+  garageArtwork,
+} from "@/components/ghost-battle/GarageRoster";
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useRaceData } from "@/lib/raceEvidence";
@@ -20,7 +25,7 @@ function pace(ms) {
     ((ms % 60000) / 1000).toFixed(3).padStart(6, "0")
   );
 }
-function Field({ race, prefs, update }) {
+function Field({ race, prefs, update, inspect }) {
   const field = chooseField(race.drivers, prefs);
   const [editing, setEditing] = useState(!field.length);
   const teams = [
@@ -33,14 +38,26 @@ function Field({ race, prefs, update }) {
     ...new Set([...race.drivers.map((d) => d.code), ...prefs.drivers]),
   ];
   function choice(k, v, label) {
+    const driver = k === "drivers";
+    const entry = race.drivers.find((d) =>
+      driver ? d.code === v : d.team === v,
+    );
+    const plate = entry && garageArtwork(entry.team, driver ? v : null);
     return (
       <button
         key={v}
         type="button"
         aria-pressed={prefs[k].includes(v)}
-        onClick={() => update({ [k]: toggleChoice(prefs[k], v) })}
+        title={driver ? entry?.name : v}
+        onFocus={() => inspect(entry?.code)}
+        onPointerEnter={() => inspect(entry?.code)}
+        onClick={() => {
+          inspect(entry?.code);
+          update({ [k]: toggleChoice(prefs[k], v) });
+        }}
       >
-        {label}
+        {plate && <img loading="lazy" alt="" src={plate.url} />}
+        <span>{label}</span>
       </button>
     );
   }
@@ -52,7 +69,9 @@ function Field({ race, prefs, update }) {
             <p className="desk-rubric">
               {race.year} / Round {race.round}
             </p>
-            <h2>{race.name}</h2>
+            <h2>
+              <Lettering>{race.name}</Lettering>
+            </h2>
           </div>
           <Link to={"/race/" + race.id}>Open briefing</Link>
         </div>
@@ -138,9 +157,13 @@ function Field({ race, prefs, update }) {
           {prefs.teams.length} teams
         </summary>
         <h3>Drivers</h3>
-        <div>{codes.map((code) => choice("drivers", code, code))}</div>
+        <div className="pad-drivers">
+          {codes.map((code) => choice("drivers", code, code))}
+        </div>
         <h3>Teams</h3>
-        <div>{teams.map((team) => choice("teams", team, team))}</div>
+        <div className="pad-teams">
+          {teams.map((team) => choice("teams", team, team))}
+        </div>
       </details>
     </>
   );
@@ -149,6 +172,13 @@ export default function Paddock() {
   const latest = useRaceData("latest/briefing", true);
   const [prefs, setPrefs] = useState(preferences);
   const [error, setError] = useState(false);
+  const [inspected, inspect] = useState(null);
+  const grid = latest.value?.drivers || [];
+  const driver =
+    grid.find((d) => d.code === inspected) ||
+    chooseField(grid, prefs)[0] ||
+    grid[0];
+  const plate = driver && garageArtwork(driver.team, driver.code);
   function update(changes) {
     const next = { ...prefs, ...changes };
     setPrefs(next);
@@ -156,29 +186,69 @@ export default function Paddock() {
   }
   return (
     <main className="fw-pad">
-      <header>
-        <p className="desk-rubric">FrontWing / Personal dashboard</p>
-        <h1><Lettering>My paddock</Lettering></h1>
-        <p>
-          Favourites and the last 25 saved moments stay in this browser on this
-          site.
-        </p>
-        {error && (
-          <p role="alert">
-            Browser storage is unavailable. Changes will be lost when you leave.
+      <header {...parallax}>
+        <Chequers />
+        <div className="pad-lead">
+          <p className="desk-rubric">
+            <strong className="race-index">05</strong> / Personal dashboard
           </p>
+          <h1>
+            <Lettering>My paddock</Lettering>
+          </h1>
+          <p>
+            Favourites and the last 25 saved moments stay in this browser on
+            this site.
+          </p>
+          {error && (
+            <p role="alert">
+              Browser storage is unavailable. Changes will be lost when you
+              leave.
+            </p>
+          )}
+        </div>
+        {driver && (
+          <button
+            className="pad-show"
+            type="button"
+            aria-label={"Preview next driver after " + driver.name}
+            onClick={() =>
+              inspect(grid[(grid.indexOf(driver) + 1) % grid.length].code)
+            }
+          >
+            <span className="pad-initials" aria-hidden="true">
+              {driver.code}
+            </span>
+            <GaragePreview
+              key={driver.code}
+              kind="driver"
+              team={driver.team || ""}
+              code={driver.code}
+              color={plate?.color || "#e10600"}
+              number={plate?.number}
+            />
+            <span className="pad-byline">
+              <b>{driver.name}</b> <span>Next driver</span>
+            </span>
+          </button>
         )}
       </header>
       {latest.value && latest.error && <LoadStatus record={latest} />}
       {latest.value ? (
-        <Field race={latest.value} prefs={prefs} update={update} />
+        <Field
+          race={latest.value}
+          prefs={prefs}
+          update={update}
+          inspect={inspect}
+        />
       ) : (
         <LoadStatus record={latest}>
           Checking the latest classification…
         </LoadStatus>
       )}
       <section className="pad-saved">
-        <h2><Lettering>Saved moments</Lettering></h2>
+        <h2>
+          <Lettering>Saved moments</Lettering>
+        </h2>
         {prefs.saved.length ? (
           <ul>
             {prefs.saved.map((x) => (

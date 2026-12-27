@@ -112,7 +112,13 @@ export default function GridPreview({ team, race, round }) {
   }
 
   return (
-    <figure className="grid-preview" data-ready={ready}>
+    <figure
+      className="grid-preview"
+      data-ready={ready}
+      style={{
+        "--orbit-tilt": Math.sin((view.yaw * Math.PI) / 180) * 8 + "deg",
+      }}
+    >
       <figcaption>
         <strong>{name || "Constructor study"}</strong>
         <span>
@@ -121,6 +127,14 @@ export default function GridPreview({ team, race, round }) {
         </span>
       </figcaption>
       <div className="grid-preview-stage">
+        <div className="grid-preview-road" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </div>
+        <span className="grid-preview-number" aria-hidden="true">
+          {round ? String(round).padStart(2, "0") : "GP"}
+        </span>
         {!ready && <GarageShowcar team={team} />}
         <canvas
           key={name ? "model" : "empty"}

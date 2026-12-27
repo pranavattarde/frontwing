@@ -12,6 +12,7 @@ import {
   fetchGhostBattleData,
 } from "@/lib/api";
 import "@/components/ghost-battle/battle-desk.css";
+import { BattleModes } from "@/components/ghost-battle/BattleModes";
 import { usePublication } from "@/lib/publication";
 
 async function readSeasons(_key, signal) {
@@ -50,7 +51,8 @@ export function GhostBattle3D() {
     Number(querySession?.split("_")[0]) || Number(queryYear);
   const selectedYear = years.includes(requestedYear) ? requestedYear : years[0];
   const calendar = usePublication(
-    selectedYear ? selectedYear + ":" + authRevision : null, readCalendar,
+    selectedYear ? selectedYear + ":" + authRevision : null,
+    readCalendar,
   );
   const gps = calendar.value || [];
   const isLoadingGPs = selectedYear && calendar.loading;
@@ -67,7 +69,8 @@ export function GhostBattle3D() {
 
   // Step 3: Roster (Teams and Drivers)
   const entries = usePublication(
-    selectedSessionId ? selectedSessionId + ":" + authRevision : null, readRoster,
+    selectedSessionId ? selectedSessionId + ":" + authRevision : null,
+    readRoster,
   );
   const roster = entries.value;
   const [selectedDriverCodes, setSelectedDriverCodes] = useState([]);
@@ -80,7 +83,8 @@ export function GhostBattle3D() {
   const requestGeneration = useRef(0);
   const selectionContext = useRef(null);
 
-  const archiveError = (seasons.error && "The season calendar could not be refreshed.") ||
+  const archiveError =
+    (seasons.error && "The season calendar could not be refreshed.") ||
     (calendar.error && "The race calendar could not be refreshed.") ||
     (entries.error && "The race entry list could not be refreshed.");
 
@@ -117,10 +121,15 @@ export function GhostBattle3D() {
     const restore = selectionContext.current !== context;
     selectionContext.current = context;
     setSelectedDriverCodes((previous) => {
-      const fromLink = queryDrivers?.split(",").map((code) => code.trim().toUpperCase());
+      const fromLink = queryDrivers
+        ?.split(",")
+        .map((code) => code.trim().toUpperCase());
       const defaults = roster.drivers.slice(0, 2).map((d) => d.code);
       const selected = restore ? fromLink || defaults : previous;
-      return [...new Set(selected.filter((code) => eligible.has(code)))].slice(0, 22);
+      return [...new Set(selected.filter((code) => eligible.has(code)))].slice(
+        0,
+        22,
+      );
     });
   }, [selectedSessionId, queryDrivers, roster, authRevision]);
 
@@ -256,43 +265,34 @@ export function GhostBattle3D() {
     );
 
   return (
-    <main className="battle-page">
+    <main className="battle-page battle-setup">
       <header className="battle-intro">
         <div className="battle-intro-copy">
           <p className="battle-rubric">
-            Race analysis <span>/</span> Lap telemetry
+            <b>02</b> / Lap telemetry
           </p>
           <h1>
-            <Lettering>Ghost</Lettering> <em><Lettering delay={65}>Battle</Lettering></em>
+            <Lettering>Ghost</Lettering>{" "}
+            <em>
+              <Lettering delay={65}>Battle</Lettering>
+            </em>
           </h1>
           <p>
-            Replay each driver’s fastest lap on the same clock. Compare braking,
-            speed and sector times to see where the gap opens.
+            Put the fastest laps on one clock. Compare braking, speed and sector
+            times to see where the gap opens.
           </p>
         </div>
-        <GridPreview team={chosenTeam} race={selectedGpName} round={gp?.round} />
+        <GridPreview
+          team={chosenTeam}
+          race={selectedGpName}
+          round={gp?.round}
+        />
       </header>
-      <nav className="battle-modes" aria-label="Ghost Battle views">
-        <span aria-current="page">3D replay</span>
-        {selectedSessionId && (
-          <Link
-            to={
-              "/ghost-battle/" + encodeURIComponent(selectedSessionId) + "/race"
-            }
-          >
-            Full race replay
-          </Link>
-        )}
-        {lapPath && <Link to={lapPath}>Compare recorded laps</Link>}
-        <Link to="/paddock">My paddock</Link>
-        {selectedSessionId && (
-          <Link to={"/race/" + selectedSessionId}>Race briefing</Link>
-        )}
-      </nav>
+      <BattleModes sessionId={selectedSessionId} current="Fastest laps" />
       <section className="battle-config" aria-labelledby="setup-title">
         <div className="battle-section-heading">
           <div>
-            <p className="battle-rubric">Session archive</p>
+            <p className="battle-rubric">01 / Session archive</p>
             <h2 id="setup-title" ref={setupRef} tabIndex={-1}>
               <Lettering>Set up the replay</Lettering>
             </h2>
@@ -331,7 +331,11 @@ export function GhostBattle3D() {
               }
               options={gps.map((r) => ({
                 value: r.session_id,
-                label: "R" + String(r.round).padStart(2, "0") + " · " + r.name.replace(/ Grand Prix$/i, " GP"),
+                label:
+                  "R" +
+                  String(r.round).padStart(2, "0") +
+                  " · " +
+                  r.name.replace(/ Grand Prix$/i, " GP"),
               }))}
             />
           </div>
@@ -354,9 +358,14 @@ export function GhostBattle3D() {
         </div>
         {roster?.stale && (
           <p className="battle-status" role="status">
-            Showing saved race entries. If 3D is unavailable, use the timing archive.{" "}
-            <Link className="battle-text-button" to={lapPath}>Compare recorded lap times</Link>{" "}
-            <button className="battle-text-button" onClick={entries.retry}>Refresh entries</button>
+            Showing saved race entries. If 3D is unavailable, use the timing
+            archive.{" "}
+            <Link className="battle-text-button" to={lapPath}>
+              Compare recorded lap times
+            </Link>{" "}
+            <button className="battle-text-button" onClick={entries.retry}>
+              Refresh entries
+            </button>
           </p>
         )}
         {(battleError || archiveError) && (
@@ -387,9 +396,11 @@ export function GhostBattle3D() {
         <div className="battle-section-heading">
           <div>
             <p className="battle-rubric">
-              {entryCount ? entryCount + " race entries" : "Race entries"}
+              02 / {entryCount ? entryCount + " race entries" : "Race entries"}
             </p>
-            <h2 id="garage-title">The garage</h2>
+            <h2 id="garage-title">
+              <Lettering>The garage</Lettering>
+            </h2>
           </div>
           {roster && (
             <div className="battle-grid-tools">
@@ -424,14 +435,40 @@ export function GhostBattle3D() {
               Choose a constructor to add both cars, or select individual
               drivers below.
             </p>
-            <fieldset disabled={isLoadingBattle} aria-label="Teams and drivers">
-              <GarageRoster
-                teams={roster.teams}
-                selected={selectedDriverCodes}
-                onTeam={handleToggleTeam}
-                onDriver={handleToggleDriver}
-              />
-            </fieldset>
+            <div className="battle-selector">
+              <fieldset
+                disabled={isLoadingBattle}
+                aria-label="Teams and drivers"
+              >
+                <GarageRoster
+                  teams={roster.teams}
+                  selected={selectedDriverCodes}
+                  onTeam={handleToggleTeam}
+                  onDriver={handleToggleDriver}
+                />
+              </fieldset>
+              <div className="battle-submit battle-lineup">
+                <div>
+                  <b>
+                    {selectedDriverCodes.length} / {Math.min(entryCount, 22)}
+                  </b>
+                  <span>
+                    {selectedDriverCodes.length
+                      ? selectedDriverCodes.join(" · ")
+                      : "Select two or more drivers"}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="battle-primary"
+                  disabled={!canGenerate}
+                  onClick={handleGenerateBattle}
+                >
+                  {isLoadingBattle ? "Loading telemetry…" : "Start replay"}
+                </button>
+              </div>
+            </div>
+            {battleError && <p className="battle-status">{battleError}</p>}
           </>
         ) : (
           <p className="battle-status" role="status">

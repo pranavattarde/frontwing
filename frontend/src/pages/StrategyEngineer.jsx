@@ -1,7 +1,7 @@
 import { Lettering } from "@/components/studio/Lettering";
 import { recoverTurn } from "@/lib/api";
 import { useState, useRef, useEffect } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import "@/styles/analysis-desk.css";
 import { MarkdownContent } from "@/components/MarkdownContent";
 import { StrategyReportCard } from "@/components/StrategyReportCard";
@@ -9,6 +9,7 @@ import { WhatIfSimulationCard } from "@/components/WhatIfSimulationCard";
 import { TyreStudio } from "@/components/tyre-studio/TyreStudio";
 import { submitStrategyQuery, fetchInvestigationById } from "@/lib/api";
 import { generateId } from "@/lib/utils";
+import "./pit-wall.css";
 
 const PRESET_QUERIES = [
   {
@@ -247,9 +248,10 @@ export function StrategyEngineer() {
     <main className="analysis-desk strategy-desk">
       <header className={hasTurns ? "desk-hero is-thread" : "desk-hero"}>
         <div>
-          <p className="desk-rubric">Pit wall / Race modelling</p>
+          <p className="desk-rubric"><b>03</b> / Pit wall</p>
           <h1><Lettering>Strategy</Lettering> <em><Lettering delay={80}>Engineer.</Lettering></em></h1>
-          <p className="desk-dek">Review a driver’s race or change a pit call to see how the projected result moves.</p>
+          {!hasTurns && <p className="desk-dek">Change the pit lap or tyre compound and compare the projection with the actual finish.</p>}
+          {!hasTurns && <Link className="pit-link" to="/strategy/latest">Model the latest race <span aria-hidden="true">↗</span></Link>}
         </div>
         {!hasTurns && <TyreStudio />}
         {hasTurns && <button className="desk-secondary" onClick={handleNewChat} disabled={isLoading}>New strategy</button>}
@@ -277,18 +279,17 @@ export function StrategyEngineer() {
       {error && <div role="alert" className="desk-notice"><strong>Strategy unavailable</strong><p>{error}</p></div>}
       <div className="strategy-station">
         <form onSubmit={handleSubmitForm} className="desk-form">
-          <p className="desk-rubric">{hasTurns ? "Continue the analysis" : "Scenario input"}</p>
           <h2><label htmlFor="strategy-question"><Lettering>{hasTurns ? "Follow up." : "Your pit call."}</Lettering></label></h2>
           <textarea ref={inputRef} aria-label="Strategy question" id="strategy-question" rows="3" value={question} onChange={event=>setQuestion(event.target.value)} disabled={isLoading}
             placeholder={hasTurns ? "What if he boxed two laps earlier?" : "Which driver, race and strategy would you like to investigate?"}
             onKeyDown={event=>{if (event.key==="Enter" && (event.ctrlKey || event.metaKey)) {event.preventDefault();handleExecuteQuery(question);}}}/>
-          <div className="desk-form-actions"><button type="submit" className="desk-primary" disabled={isLoading || !question.trim()}>{isLoading ? "Analysing…" : "Analyse strategy"}</button>
+          <div className="desk-form-actions"><button type="submit" className="desk-primary" disabled={isLoading || !question.trim()}>{isLoading ? "Analysing…" : <Lettering>Analyse strategy</Lettering>}</button>
             <span className="desk-meta">{hasTurns && activeContext.driver_name ? activeContext.driver_name : "Ctrl / ⌘ + Enter"}</span></div>
         </form>
         <section className="desk-scenarios" aria-label="Suggested questions">
-          <h2>{hasTurns && suggestions.length ? "Follow-up questions" : "Starting scenarios"}</h2>
+          <h2><Lettering>{hasTurns && suggestions.length ? "Follow-up questions" : "Starting scenarios"}</Lettering></h2>
           {(!hasTurns || !suggestions.length) && <div className="desk-tabs" role="group" aria-label="Scenario type">{PRESET_QUERIES.map((item,i)=><button key={item.category} type="button" aria-pressed={i===presetGroup} onClick={()=>setPresetGroup(i)}>{item.category}</button>)}</div>}
-          <div className="desk-options" key={hasTurns ? "followups" : presetGroup}>{(hasTurns && suggestions.length ? suggestions : PRESET_QUERIES[presetGroup].queries).map(text=><button key={text} type="button" disabled={isLoading} onClick={()=>selectQuestion(text)}>{text}</button>)}</div>
+          <div className="desk-options" key={hasTurns ? "followups" : presetGroup}>{(hasTurns && suggestions.length ? suggestions : PRESET_QUERIES[presetGroup].queries).map((text,i)=><button key={text} type="button" disabled={isLoading} onClick={()=>selectQuestion(text)}><b aria-hidden="true">0{i+1}</b>{text}</button>)}</div>
         </section>
       </div>
     </main>

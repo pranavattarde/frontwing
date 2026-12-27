@@ -1,4 +1,5 @@
 import { Lettering } from "@/components/studio/Lettering";
+import { parallax, Slipstream } from "@/components/studio/RaceArt";
 import { Link, useSearchParams } from "react-router-dom";
 import { ShareLink, LoadStatus } from "@/components/RaceEvidence";
 import { useRaceData } from "@/lib/raceEvidence";
@@ -503,7 +504,11 @@ function Comparison({ data, teams, query, setQuery }) {
                 {primary.laps} timed laps
               </div>
               <div className="hist-heading">
-                <h2>{teams ? primary.name : data.driver.name}</h2>
+                <h2>
+                  <Lettering>
+                    {teams ? primary.name : data.driver.name}
+                  </Lettering>
+                </h2>
                 <div>
                   <strong>{formatMetric(primary[metric], metric)}</strong>
                   <small>
@@ -571,10 +576,33 @@ export default function History() {
     "/history?tab=" + tab + (year ? "&year=" + encodeURIComponent(year) : "");
   return (
     <main className="analysis-desk hist">
-      <header className="hist-header">
+      <header className="hist-header" {...parallax}>
         <div>
-          <div className="desk-rubric">Performance archive</div>
-          <h1><Lettering key={String(teams)}>{teams ? "Team development" : "Driver DNA"}</Lettering></h1>
+          <div className="desk-rubric">
+            Performance archive {year && " / " + year}
+          </div>
+          <h1 key={String(teams)}>
+            <Lettering>{teams ? "Team" : "Driver"}</Lettering>{" "}
+            <em>
+              <Lettering delay={80}>{teams ? "development" : "DNA"}</Lettering>
+            </em>
+          </h1>
+        </div>
+        <div
+          className="hist-motion"
+          aria-hidden="true"
+          key={teams ? "team" : "dna"}
+        >
+          <Slipstream />
+          {teams ? (
+            <img src="/studio/view-1.webp" alt="" />
+          ) : (
+            <div className="hist-helix">
+              {Array.from({ length: 48 }, (_, i) => (
+                <i key={i} style={{ "--rung": i }} />
+              ))}
+            </div>
+          )}
         </div>
         <nav aria-label="Archive views">
           <Link to={tabLink("dna")} aria-current={!teams ? "page" : undefined}>
@@ -587,7 +615,10 @@ export default function History() {
       </header>
       {record.value && record.error && <LoadStatus record={record} />}
       {record.value?.stale && (
-        <p role="status" className="desk-notice">Showing a saved analysis. <button onClick={record.retry}>Retry</button></p>
+        <p role="status" className="desk-notice">
+          Showing a saved analysis.{" "}
+          <button onClick={record.retry}>Retry</button>
+        </p>
       )}
       {record.value ? (
         <Comparison data={record.value} {...{ query, setQuery, teams }} />

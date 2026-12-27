@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
+import { Lettering } from "@/components/studio/Lettering";
+import { BattleModes } from "@/components/ghost-battle/BattleModes";
 import { SessionWorkspace } from "@/components/SessionWorkspace";
 import { LoadStatus, ShareLink } from "@/components/RaceEvidence";
 import { atPoint, comparisonPath, useRaceData } from "@/lib/raceEvidence";
@@ -8,8 +10,11 @@ import { traceVersion } from "@/lib/publication";
 import "@/components/ghost-battle/comparison.css";
 
 const LapReplay = lazy(() => import("@/components/ghost-battle/LapReplay"));
-const DistanceTelemetry = lazy(() => import("@/components/ghost-battle/TelemetryAnalysis")
-  .then(module=>({default:module.DistanceTelemetry})));
+const DistanceTelemetry = lazy(() =>
+  import("@/components/ghost-battle/TelemetryAnalysis").then((module) => ({
+    default: module.DistanceTelemetry,
+  })),
+);
 
 function coverage(value) {
   return value == null ? "unchecked" : value ? "available" : "missing";
@@ -273,14 +278,18 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
         </tbody>
       </table>
       <Suspense fallback={null}>
-        <DistanceTelemetry {...{first,second,a,b,la,lb}} currentTime={m} sessionId={session.id}
-          onSeek={n=>{
+        <DistanceTelemetry
+          {...{ first, second, a, b, la, lb }}
+          currentTime={m}
+          sessionId={session.id}
+          onSeek={(n) => {
             setPlaying(false);
-            const point=bounded(Math.round(n));
-            clock.current=point;
+            const point = bounded(Math.round(n));
+            clock.current = point;
             setM(point);
             save(point);
-          }}/>
+          }}
+        />
       </Suspense>
       <p className="ev-caption">
         Playback follows {a} L{la}’s recorded clock. Each car is sampled at the
@@ -297,10 +306,14 @@ function Builder({ session, all, revision }) {
   const linkedA = find(query.get("a"), query.get("la")),
     linkedB = find(query.get("b"), query.get("lb"));
   const defaultA =
-    all.find((r) => r.car) || all.find((r) => r.duration && r.car !== false) || all[0];
+    all.find((r) => r.car) ||
+    all.find((r) => r.duration && r.car !== false) ||
+    all[0];
   const defaultB =
     all.find((r) => r.car && r.driver !== defaultA.driver) ||
-    all.find((r) => r.driver !== defaultA.driver && r.duration && r.car !== false) ||
+    all.find(
+      (r) => r.driver !== defaultA.driver && r.duration && r.car !== false,
+    ) ||
     all.find((r) => r.driver !== defaultA.driver) ||
     all.at(-1);
   const [draft, setDraft] = useState(null);
@@ -317,16 +330,18 @@ function Builder({ session, all, revision }) {
   const base = encodeURIComponent(session.id) + "/laps/";
   const pathFor = (row) =>
     base + row.driver + "/" + row.lap + "?v=" + traceVersion(revision, row);
-  const left = find(a, la), right = find(b, lb);
+  const left = find(a, la),
+    right = find(b, lb);
   const first = useRaceData(left.timing_only ? null : pathFor(left)),
     second = useRaceData(right.timing_only ? null : pathFor(right));
-  const gap = left.duration && right.duration ? left.duration - right.duration : null;
+  const gap =
+    left.duration && right.duration ? left.duration - right.duration : null;
   const [checked, setChecked] = useState({});
   useEffect(() => {
     if (!first.value && !second.value) return;
     setChecked((previous) => {
       const next = { ...previous };
-      for (const {path, value} of [first, second]) {
+      for (const { path, value } of [first, second]) {
         if (value)
           next[path] = { car: !!value.car.length, position: !!value.xy.length };
       }
@@ -360,7 +375,12 @@ function Builder({ session, all, revision }) {
   }
   return (
     <>
-      <h2 className="ev-title">Compare recorded laps</h2>
+      <h2 className="ev-title">
+        <Lettering>Compare</Lettering>{" "}
+        <em>
+          <Lettering delay={50}>recorded laps</Lettering>
+        </em>
+      </h2>
       <p className="comparison-help">
         Choose two drivers or compare different laps by the same driver. Each
         lap lists its recorded channels.
@@ -391,8 +411,12 @@ function Builder({ session, all, revision }) {
       </div>
       {gap !== null && (a !== b || la !== lb) && (
         <p className="ev-caption">
-          {Math.abs(gap) < 0.0005 ? "Equal lap times" :
-            (gap < 0 ? a + " L" + la : b + " L" + lb) + " faster by " + Math.abs(gap).toFixed(3) + " s"}
+          {Math.abs(gap) < 0.0005
+            ? "Equal lap times"
+            : (gap < 0 ? a + " L" + la : b + " L" + lb) +
+              " faster by " +
+              Math.abs(gap).toFixed(3) +
+              " s"}
         </p>
       )}
       {!showing && (
@@ -408,16 +432,16 @@ function Builder({ session, all, revision }) {
             {a === b && la === lb
               ? "Choose two different laps."
               : left.timing_only || right.timing_only
-                ? all.every(row => row.timing_only)
+                ? all.every((row) => row.timing_only)
                   ? "Recorded times are available. Distance replay needs car telemetry."
                   : "Lap timing only. Choose a lap with recorded car channels for distance replay."
-              : first.error || second.error
-                ? "Retry the unavailable trace or choose a different lap."
-                : !first.value || !second.value
-                  ? "Checking selected laps…"
-                  : !ready
-                    ? "A selected lap lacks complete car channels. Choose another recorded lap."
-                    : "Both laps have usable telemetry."}
+                : first.error || second.error
+                  ? "Retry the unavailable trace or choose a different lap."
+                  : !first.value || !second.value
+                    ? "Checking selected laps…"
+                    : !ready
+                      ? "A selected lap lacks complete car channels. Choose another recorded lap."
+                      : "Both laps have usable telemetry."}
           </span>
         </div>
       )}
@@ -441,18 +465,19 @@ function Comparison({ session }) {
   );
   return (
     <div className="ev-workbench">
-      <nav className="comparison-links" aria-label="Ghost Battle views">
-        <Link to={"/ghost-battle/" + session.id}>3D replay</Link>
-        <Link to={"/ghost-battle/" + session.id + "/race"}>Full race replay</Link>
-        <span aria-current="page">Compare recorded laps</span>
-        <Link to={"/race/" + session.id}>Race briefing</Link>
-      </nav>
+      <BattleModes sessionId={session.id} current="Compare recorded laps" />
       {record.value && record.error && <LoadStatus record={record} />}
       {record.value?.stale && !session.stale && (
-        <p className="desk-notice" role="status">Using saved lap times. <button onClick={record.retry}>Retry</button></p>
+        <p className="desk-notice" role="status">
+          Using saved lap times. <button onClick={record.retry}>Retry</button>
+        </p>
       )}
       {record.value?.laps?.length ? (
-        <Builder session={session} all={record.value.laps} revision={record.value.revision} />
+        <Builder
+          session={session}
+          all={record.value.laps}
+          revision={record.value.revision}
+        />
       ) : record.value ? (
         <p className="desk-notice" role="status">
           No recorded laps have been published for this session yet.

@@ -1,4 +1,5 @@
 import { Lettering } from "@/components/studio/Lettering";
+import { Slipstream, parallax } from "@/components/studio/RaceArt";
 import { beginTurn } from "@/lib/pendingInvestigations";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -349,13 +350,15 @@ export function BriefingRoom() {
       </FeaturedRace>
       <section
         className="home-investigate"
+        {...parallax}
         id="race-engineer"
         aria-labelledby="engineer-title"
       >
+        <Slipstream/>
         <header>
           <p className="desk-kicker">
             <i aria-hidden="true" />
-            Race Engineer
+            <strong className="race-index">04</strong> / Race Engineer
           </p>
           <h2 id="engineer-title">
             <Lettering>Ask the engineer</Lettering>

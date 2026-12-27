@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { FrontWingLogo } from "../components/FrontWingLogo";
+import { Lettering } from "../components/studio/Lettering";
+import { Chequers, parallax } from "../components/studio/RaceArt";
 
 const surfaces = [
   ["Canvas", "--paper"],
@@ -28,9 +30,10 @@ export function DesignSystemShowcase() {
   const [question, setQuestion] = useState("");
   return (
     <main className="desk-reference">
-      <header>
+      <header {...parallax}>
+        <Chequers/>
         <p className="eyebrow">FrontWing / Interface reference</p>
-        <h1>The race desk.</h1>
+        <h1><Lettering>The race desk.</Lettering></h1>
         <p>
           The colours, timing marks and controls used across the briefing,
           replay and strategy workspaces.

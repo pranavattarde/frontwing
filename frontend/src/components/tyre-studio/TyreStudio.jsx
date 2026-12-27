@@ -88,6 +88,9 @@ function attachStudio(button) {
     if (!event.detail || !drag?.moved) spin(-Math.PI / 2);
     drag = null;
   }
+  function preview(event) {
+    if (event.pointerType === "mouse" && !drag && motion()) spin(-Math.PI / 3);
+  }
   function cancel() {
     drag = null;
   }
@@ -102,6 +105,7 @@ function attachStudio(button) {
   const observer = new ResizeObserver(resize);
   observer.observe(button);
   button.addEventListener("pointerdown", start);
+  button.addEventListener("pointerenter", preview);
   button.addEventListener("pointermove", move);
   button.addEventListener("click", step);
   button.addEventListener("pointercancel", cancel);
@@ -138,6 +142,7 @@ function attachStudio(button) {
       pause();
       observer.disconnect();
       button.removeEventListener("pointerdown", start);
+      button.removeEventListener("pointerenter", preview);
       button.removeEventListener("pointermove", move);
       button.removeEventListener("click", step);
       button.removeEventListener("pointercancel", cancel);
@@ -167,6 +172,35 @@ export function TyreStudio() {
         className="ts-wheel"
         aria-label={`Rotate the ${compound.name.toLowerCase()} tyre a quarter turn or drag horizontally to spin`}
       >
+        <svg
+          viewBox="-168 -168 336 336"
+          className="ts-instrument"
+          aria-hidden="true"
+          fill="none"
+        >
+          <circle
+            r="158"
+            stroke="currentColor"
+            opacity=".48"
+            strokeDasharray="1 7.273"
+            strokeWidth="6"
+          />
+          <circle r="151" stroke="currentColor" opacity=".28" />
+          <circle
+            r="151"
+            stroke={compound.colour}
+            pathLength="3"
+            strokeDasharray=".96 2.04"
+            strokeWidth="4"
+            className="ts-sector"
+            style={{ rotate: slicks.indexOf(compound) * 120 - 150 + "deg" }}
+          />
+          <path
+            d="M0 -167v10M0 167v-10M167 0h-10M-167 0h10"
+            stroke="currentColor"
+            strokeWidth="2"
+          />
+        </svg>
         <canvas aria-hidden="true" />
         <canvas aria-hidden="true" hidden />
         <span>Drag to spin</span>
@@ -174,7 +208,7 @@ export function TyreStudio() {
       <figcaption>
         <span className="ts-label">Dry tyres</span>
         <div aria-live="polite" aria-atomic="true" key={compound.name}>
-          <strong>{compound.name}</strong>
+          <strong style={{ color: compound.colour }}>{compound.name}</strong>
           <p>{compound.detail}</p>
         </div>
         <div

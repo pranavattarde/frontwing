@@ -9,11 +9,15 @@ const plates = import.meta.glob("./stills/*.webp", {
   query: "?url",
 });
 
-function stillFor(team, color, code, number) {
+function constructorSlug(team) {
   const slug = team
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
+  return slug === "rb-f1-team" ? "racing-bulls" : slug;
+}
+function stillFor(team, color, code, number) {
+  const slug = constructorSlug(team);
   const file = [
     slug,
     color.slice(1).toLowerCase(),
@@ -23,13 +27,40 @@ function stillFor(team, color, code, number) {
   return plates["./stills/" + file + ".webp"];
 }
 
-export function GarageShowcar({team}) {
+export function GarageShowcar({ team }) {
   const name = team?.name || team?.team_name || "";
   const plate = stillFor(name, team?.color || team?.team_color || "#aaaaaa");
-  return <img src={plate || "/garage/chassis.webp"} alt="" width="600" height="255" />;
+  return (
+    <img
+      src={plate || "/garage/chassis.webp"}
+      alt=""
+      width="600"
+      height="255"
+    />
+  );
 }
 
-function GaragePreview({ kind, team, color, code, number }) {
+// The race archive has team and driver names but doesn't always publish
+// paint or number. Only use a pre-rendered plate if both identities match.
+export function garageArtwork(team, code) {
+  if (!team) return null;
+  const slug = constructorSlug(team);
+  const key = (code || "car").toLowerCase();
+  for (const [file, url] of Object.entries(plates)) {
+    const match = file.match(
+      /^\.\/stills\/(.+)-([a-f0-9]{6})-([a-z0-9]+)-(x|\d+)\.webp$/,
+    );
+    if (match && match[1] === slug && match[3] === key)
+      return {
+        url,
+        color: "#" + match[2],
+        number: match[4] === "x" ? undefined : Number(match[4]),
+      };
+  }
+  return null;
+}
+
+export function GaragePreview({ kind, team, color, code, number }) {
   const canvas = useRef(null);
   const plate = stillFor(team, color, code, number);
   useEffect(

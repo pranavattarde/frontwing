@@ -409,3 +409,176 @@
     padding-inline: 0.18rem;
   }
 }
+/* Keep all numbers stationary. Only the measured pedal bars move on replay. */
+.race-replay .replay-heading,
+.race-replay .clock-header {
+  position: relative;
+  isolation: isolate;
+  border-top: 0;
+  padding: clamp(0.9rem, 1.45vw, 1.5rem);
+}
+.race-replay .replay-heading::before,
+.race-replay .clock-header::before {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: min(42%, 380px);
+  clip-path: polygon(36% 0, 100% 0, 65% 100%, 0 100%);
+  background: repeating-linear-gradient(
+    -54deg,
+    var(--ink) 0 12px,
+    transparent 12px 20px
+  );
+  z-index: -1;
+  opacity: 0.055;
+  pointer-events: none;
+}
+.race-replay .replay-heading h1,
+.race-replay .clock-header h2,
+.race-replay .clock-tower-head strong {
+  font-style: italic;
+  text-transform: uppercase;
+  letter-spacing: -0.01em;
+}
+.race-replay .clock-header h2 em {
+  color: var(--red);
+}
+.race-replay .replay-heading p,
+.race-replay .replay-instruments dt,
+.race-replay .clock-tower dt {
+  font: 600 0.7rem/1.3 var(--font-mono);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.race-replay .replay-heading p {
+  color: var(--red);
+}
+.race-replay :is(.clock-tower dl, .replay-instruments) {
+  background: #141519;
+  padding: 0.85rem;
+  gap: 0.7rem 0.5rem;
+}
+.race-replay :is(.clock-tower dl, .replay-instruments) dt {
+  color: #c5c6ca;
+  display: block;
+  overflow-wrap: anywhere;
+}
+.race-replay :is(.clock-tower dl, .replay-instruments) dd {
+  color: #f4f2ec;
+  font: 800 clamp(1.42rem, 2.2vw, 2.45rem)/1.14 var(--font-display);
+  letter-spacing: 0;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+.race-replay :is(.clock-tower dl, .replay-instruments) dd small {
+  color: #d7d7da;
+  font: 500 0.68rem/1.2 var(--font-body);
+  letter-spacing: 0;
+}
+.replay-pedal {
+  display: block;
+  height: 4px;
+  margin-top: 0.25rem;
+  background: #404247;
+}
+.replay-pedal i {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: #f4f2ec;
+}
+.replay-pedal[data-pedal="Brake"] i {
+  background: #ff392d;
+}
+.race-replay .replay-transport-head output {
+  font: 600 0.94rem/1.1 var(--font-mono);
+  color: var(--red);
+}
+.race-replay .replay-transport-head b {
+  text-transform: uppercase;
+  font: italic 800 clamp(1.2rem, 1.6vw, 1.65rem)/1 var(--font-display);
+}
+.race-replay .replay-keys .replay-play {
+  clip-path: polygon(
+    0 0,
+    100% 0,
+    100% calc(100% - 9px),
+    calc(100% - 9px) 100%,
+    0 100%
+  );
+}
+.race-replay .replay-keys .replay-play:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+.race-replay
+  :is(.replay-keys button, .clock-events button, .replay-plain):enabled:hover {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.race-replay .clock-events button:enabled:hover :is(span, b) {
+  color: inherit;
+}
+.race-replay
+  :is(.replay-grid, .clock-scroll)
+  tbody
+  tr:is(:hover, [aria-current="true"]) {
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.race-replay
+  :is(.replay-grid, .clock-scroll)
+  tbody
+  tr[aria-current="true"]
+  button {
+  color: var(--red);
+}
+.race-replay .replay-session-best p {
+  font: 600 0.7rem/1.4 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+}
+.race-replay .replay-session-best span {
+  margin-top: 0.22rem;
+  font-size: 0.79rem;
+}
+.race-replay .replay-session-best b {
+  font-variant-numeric: tabular-nums;
+}
+.race-replay :is(.battle-studio, .telemetry-analysis, .re-engineer) > summary,
+.ev-workbench .ev-replay .telemetry-analysis > summary {
+  font: italic 800 clamp(1.35rem, 2vw, 2rem)/1.2 var(--font-display);
+  text-transform: uppercase;
+}
+.race-replay
+  :is(.battle-studio, .telemetry-analysis, .re-engineer)
+  > summary
+  span,
+.ev-workbench .ev-replay .telemetry-analysis > summary span {
+  font: 500 0.85rem/1.45 var(--font-body);
+  text-transform: none;
+}
+@media (min-width: 761px) and (max-width: 1180px) {
+  .race-replay .replay-instruments:not([data-count="6"]) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .race-replay :is(.clock-tower dl, .replay-instruments) {
+    padding: 0.65rem;
+    gap: 0.5rem 0.35rem;
+  }
+  .race-replay :is(.clock-tower dl, .replay-instruments) dt {
+    font-size: 0.65rem;
+    letter-spacing: 0;
+  }
+  .race-replay .clock-tower dl {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .race-replay .replay-transport-head output {
+    font-size: 0.8rem;
+  }
+  .race-replay .replay-transport-head b {
+    font-size: 1.05rem;
+  }
+}

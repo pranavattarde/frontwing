@@ -1,4 +1,11 @@
-import { useCallback, useEffect, useState, lazy, Suspense } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  lazy,
+  Suspense,
+} from "react";
 import {
   BrowserRouter,
   Link,
@@ -9,6 +16,8 @@ import {
 } from "react-router-dom";
 import { BriefingRoom } from "./pages/BriefingRoom";
 import { Landing } from "./pages/Landing";
+import { Lettering } from "./components/studio/Lettering";
+import { Chequers, parallax } from "./components/studio/RaceArt";
 import { InvestigationThread } from "./pages/InvestigationThread";
 import { LapComparison } from "./pages/LapComparison";
 import { RaceBriefing } from "./pages/RaceBriefing";
@@ -49,6 +58,27 @@ function Home() {
 
 function RoutePosition() {
   const { pathname, hash } = useLocation();
+  const previous = useRef(pathname);
+  const gate = useRef(null);
+  useEffect(() => {
+    // A quick visor sweep only on a change of workspace. Filters, replay
+    // timestamps and other URL updates must never obscure a running session.
+    if (previous.current === pathname) return;
+    previous.current = pathname;
+    if (
+      matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      document.documentElement.dataset.motion === "paused"
+    )
+      return;
+    const pass = gate.current?.animate?.(
+      [
+        { transform: "translateX(-110%) skewX(-24deg)" },
+        { transform: "translateX(110%) skewX(-24deg)" },
+      ],
+      { duration: 425, easing: "cubic-bezier(.32,.64,.5,1)" },
+    );
+    return () => pass?.cancel();
+  }, [pathname]);
   useEffect(() => {
     if (!/^\/briefing\/?$/.test(pathname) || hash !== "#timing-line") return;
     const content = document.getElementById("main-content");
@@ -83,7 +113,13 @@ function RoutePosition() {
     });
     return () => animation?.cancel();
   }, [pathname, hash]);
-  return null;
+  return (
+    <div aria-hidden="true" className="race-sweep" ref={gate}>
+      <i />
+      <i />
+      <i />
+    </div>
+  );
 }
 
 export default function App() {
@@ -205,9 +241,12 @@ export default function App() {
                   path="*"
                   element={
                     <main className="desk-reference desk-missing">
-                      <header>
+                      <header {...parallax}>
+                        <Chequers />
                         <p className="eyebrow">FrontWing / 404</p>
-                        <h1>Page not found.</h1>
+                        <h1>
+                          <Lettering>Off track.</Lettering>
+                        </h1>
                         <p>
                           This address doesn’t match a race, replay or
                           investigation.

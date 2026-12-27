@@ -6,6 +6,8 @@ import { getBackendUrl } from "@/lib/api";
 
 import { StrategyRecord } from "@/components/RaceEvidence";
 import { ScenarioLab } from "@/components/strategy-scenarios/ScenarioLab";
+import { Lettering } from "@/components/studio/Lettering";
+import "./pit-wall.css";
 
 function PitModel({ session, search }) {
   const drivers = session.drivers.filter(
@@ -95,17 +97,22 @@ function PitModel({ session, search }) {
           controls.
         </p>
       )}
-      <div className="pit-board">
+      <div className="pit-board pit-model">
         <form onSubmit={simulate} className="pit-input">
           <fieldset disabled={busy}>
-            <legend className="desk-heading">Pit stop scenario</legend>
+            <legend className="desk-heading">
+              <Lettering>Pit stop scenario</Lettering>
+            </legend>
             <label className="flex flex-col gap-2">
               Driver
               <select
                 className="p-2 bg-surface-base"
                 value={driverId}
                 onChange={(e) => {
-                  const next = drivers.find((row) => row.id === e.target.value);
+                  const next = drivers.find(
+                    (row) => String(row.id) === e.target.value,
+                  );
+                  if (!next) return;
                   setDriverId(next.id);
                   setShared(undefined);
                   setLap(next.stints[0].last || 1);
@@ -122,7 +129,10 @@ function PitModel({ session, search }) {
             </label>
             <label className="flex flex-col gap-2">
               <span className="pit-range-label">
-                Pit on lap <output>{pitLap}</output>
+                Pit on lap{" "}
+                <output>
+                  {pitLap} <small>/ {driver.last_lap}</small>
+                </output>
               </span>
               <input
                 type="range"
@@ -159,36 +169,68 @@ function PitModel({ session, search }) {
           </fieldset>
         </form>
         <section className="pit-output" aria-live="polite">
-          <p className="desk-rubric">Race model</p>
-          <h2 className="desk-heading">Strategy projection</h2>
+          <p className="desk-rubric">{driver.code} / Race model</p>
+          <h2 className="desk-heading">
+            <Lettering>Strategy projection</Lettering>
+          </h2>
           <p className="mt-3">
             {driver.name} completed {driver.timed_laps} timed laps in the
             archive.
           </p>
           <div className="pit-stints">
             <p className="desk-meta">Recorded stint plan</p>
-            <div aria-hidden="true" className="stint-ribbon">
+            <div
+              aria-hidden="true"
+              className="stint-ribbon"
+              style={{ "--pit-at": (100 * pitLap) / driver.last_lap + "%" }}
+            >
               {driver.stints.map((stint, i) => (
                 <span
                   key={i}
                   data-compound={stint.compound}
                   style={{
-                    flexGrow: Math.max(
-                      1,
-                      (stint.last ?? driver.last_lap) - stint.first + 1,
-                    ),
+                    left: (100 * (stint.first - 1)) / driver.last_lap + "%",
+                    width:
+                      (100 *
+                        ((stint.last ?? driver.last_lap) - stint.first + 1)) /
+                        driver.last_lap +
+                      "%",
                   }}
                 />
               ))}
             </div>
             <ol>
               {driver.stints.map((stint, i) => (
-                <li key={i}>
-                  <span>{stint.compound || "Unrecorded"}</span> L{stint.first}–
+                <li key={i} data-compound={stint.compound}>
+                  <i aria-hidden="true" />
+                  {stint.compound || "Unrecorded"} L{stint.first}–
                   {stint.last ?? "?"}
                 </li>
               ))}
             </ol>
+            {driver.stints.length > 1 && (
+              <div className="pit-model-stops">
+                <span>Use recorded stop</span>
+                {driver.stints.slice(0, -1).map(
+                  ({ last }, i) =>
+                    last > 0 &&
+                    last < driver.last_lap && (
+                      <button
+                        key={i}
+                        type="button"
+                        aria-pressed={last === pitLap}
+                        disabled={busy}
+                        onClick={() => {
+                          resetProjection();
+                          setLap(last);
+                        }}
+                      >
+                        Lap {last}
+                      </button>
+                    ),
+                )}
+              </div>
+            )}
           </div>
           {!outcome && (
             <p className="desk-caption">

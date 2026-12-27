@@ -8,6 +8,7 @@ export class ErrorBoundary extends Component {
     return { hasError: true, error };
   }
   componentDidCatch(error, errorInfo) {
+    this.props.onError?.(error);
     console.error("[ErrorBoundary] Uncaught React Error:", error, errorInfo);
   }
   handleReset = () => {

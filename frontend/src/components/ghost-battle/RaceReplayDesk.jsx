@@ -7,6 +7,8 @@ import { sampleAtTime } from "./replayMath";
 import { useSearchParams } from "react-router-dom";
 import { ghostUrl, sceneFrom, sceneUrl } from "../paddock/preferences";
 import { MomentActions } from "../paddock/MomentActions";
+import { Lettering } from "../studio/Lettering";
+import { PedalMeter } from "./PedalMeter";
 import "./race-replay.css";
 
 export function lapClock(seconds) {
@@ -107,6 +109,7 @@ function DriverReadouts({ drivers, current, focus, setFocus, best }) {
             <dt>{label}</dt>
             <dd>
               {n} <small>{unit}</small>
+              <PedalMeter label={label} sample={r} />
             </dd>
           </div>
         ))}
@@ -324,8 +327,15 @@ export function RaceReplayDesk({ data, onEdit }) {
     >
       <header className="replay-heading">
         <div>
-            <p>{data.year} / {data.stale ? "Saved replay · refresh unavailable" : "Recorded race telemetry"}</p>
-          <h1 id="replay-title">{data.grand_prix}</h1>
+          <p>
+            {data.year} /{" "}
+            {data.stale
+              ? "Saved replay · refresh unavailable"
+              : "Recorded race telemetry"}
+          </p>
+          <h1 id="replay-title">
+            <Lettering>{data.grand_prix}</Lettering>
+          </h1>
         </div>
         {!data.race_lap && (
           <MomentActions

@@ -444,6 +444,19 @@ function CameraTools({ controls, mode }) {
   );
 }
 
+// Canvas creation can fail even when WebGL2RenderingContext exists, for
+// example when hardware acceleration is disabled by the browser.
+function graphicsUnavailable() {
+  try {
+    const gl = document.createElement("canvas").getContext("webgl2");
+    if (!gl) return true;
+    gl.getExtension("WEBGL_lose_context")?.loseContext();
+    return false;
+  } catch {
+    return true;
+  }
+}
+
 export function CircuitCanvas3D({
   circuit,
   drivers = [],
@@ -467,7 +480,7 @@ export function CircuitCanvas3D({
       light: "day",
       lines: false,
     }),
-    [lost, setLost] = useState(false);
+    [lost, setLost] = useState(graphicsUnavailable);
   const { rival, light, lines } = scene || localScene;
   const changeScene = (next) =>
     (setScene || setLocalScene)((s) => ({ ...s, ...next }));
@@ -488,9 +501,10 @@ export function CircuitCanvas3D({
     [circuit, roadTraces],
   );
   const requested = cameraMode ?? localMode;
-  const mode =
-    views.some(([k]) => k === requested) &&
-    (requested !== "split" || motions.length > 1)
+  const mode = lost
+    ? "map"
+    : views.some(([k]) => k === requested) &&
+        (requested !== "split" || motions.length > 1)
       ? requested
       : "follow";
   const selected =
@@ -569,7 +583,7 @@ export function CircuitCanvas3D({
               key={key}
               type="button"
               aria-pressed={mode === key}
-              disabled={key === "split" && !second}
+              disabled={lost ? key !== "map" : key === "split" && !second}
               onClick={() => {
                 if (mode === key) {
                   controls.current?.("reset");
@@ -640,12 +654,12 @@ export function CircuitCanvas3D({
         </div>
       </div>
       <div className="battle-canvas replay-stage" data-camera={mode}>
-        {mode === "map" ? (
-          map
-        ) : lost ? (
+        {lost ? (
           fallback
+        ) : mode === "map" ? (
+          map
         ) : (
-          <ErrorBoundary fallback={fallback}>
+          <ErrorBoundary fallback={fallback} onError={onLost}>
             <Canvas
               frameloop={isPlaying ? "always" : "demand"}
               dpr={[1, mode === "split" ? 1.25 : 1.5]}

@@ -39,6 +39,8 @@ export function TrackRelief({ circuit }) {
             strokeWidth="1.2"
             strokeDasharray="4 5"
           />
+          <path className="track-flyby" d={circuit.path} stroke="#ff4935"
+            strokeWidth="5" strokeLinecap="round" pathLength="1" strokeDasharray=".065 .935"/>
           {circuit.hasTimingLine && (
             <g transform={`translate(${x} ${y}) rotate(${angle})`}>
               <path stroke="#efeee8" strokeWidth="10" d="M0 -12V12" />

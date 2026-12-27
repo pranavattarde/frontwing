@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Lettering } from "./studio/Lettering";
 import { Link, useSearchParams } from "react-router-dom";
 import { comparisonPath, useRaceData } from "@/lib/raceEvidence";
 import "./race-evidence.css";
@@ -48,12 +49,15 @@ export function LoadStatus({ record, children }) {
   );
 }
 
-function Gap({ label, a, b, value }) {
+function Gap({ label, a, b, value, extent }) {
   return (
     <div>
       <small>{label}</small>
       <strong>{value === 0 ? "Level" : (value > 0 ? a : b) + " ahead"}</strong>
       <span>{Math.abs(value).toFixed(3)} s</span>
+      <div className="gap-bar" aria-hidden="true">
+        <i data-behind={value<0} style={{"--gap": Math.abs(value)/extent, "--side": value>0 ? 1 : -1}}/>
+      </div>
     </div>
   );
 }
@@ -80,8 +84,8 @@ export function RaceMoments({ session }) {
     <section className="ev-brief" aria-labelledby="turning-points">
       <div className="ev-heading">
         <div>
-          <p className="ev-kicker">Race briefing</p>
-          <h2 id="turning-points">Where the race changed</h2>
+          <p className="ev-kicker">Timing analysis</p>
+          <h2 id="turning-points"><Lettering>Where the race changed</Lettering></h2>
         </div>
         <Link className="ev-link" to={"/ghost-battle/" + session.id + "/race"}>
           Full race replay
@@ -148,11 +152,13 @@ export function RaceMoments({ session }) {
                 <Gap
                   label={"End of lap " + selected.first}
                   {...selected}
+                  extent={Math.max(.001, Math.abs(selected.before), Math.abs(selected.after))}
                   value={selected.before}
                 />
                 <Gap
                   label={"End of lap " + selected.last}
                   {...selected}
+                  extent={Math.max(.001, Math.abs(selected.before), Math.abs(selected.after))}
                   value={selected.after}
                 />
               </div>
