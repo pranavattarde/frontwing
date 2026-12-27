@@ -51,13 +51,13 @@ function publicStore(redis, now = Date.now) {
     if (pending.has(job)) return pending.get(job);
     const task = (async () => {
       let previous = local.get(key);
-      const fresh = item => item?.version === version &&
+      const fresh = item => item?.value && item.version === version &&
         now() - item.saved < 1000 * (shared ? ttlSeconds : Math.min(300, ttlSeconds));
       if (fresh(previous)) return previous.value;
       if (shared) {
         try {
           const entry = JSON.parse(await redis.get(key));
-          if (entry?.value && epoch === version && (!previous || entry.saved >= previous.saved)) {
+          if ((entry?.value || entry?.value === null) && epoch === version && (!previous || entry.saved >= previous.saved)) {
             previous = entry;
             remember(key, entry);
             if (fresh(entry)) return entry.value;
@@ -67,11 +67,15 @@ function publicStore(redis, now = Date.now) {
       let value;
       try { value = await load(version); }
       catch (err) {
+        if (err.status && err.status < 500) throw err;
         if (previous?.value && now() - previous.saved < 1000 * MAX_AGE)
           return { ...previous.value, stale: true, freshness: 'stale' };
         throw err;
       }
-      if (value && !value.stale && epoch === version) {
+      // A definitive miss replaces an old fallback across gateways. The null
+      // marker is never fresh, so a corrected result can appear immediately.
+      const withdrawn = value === null && previous?.value;
+      if ((withdrawn || (value && !value.stale && value.freshness !== 'stale')) && epoch === version) {
         const entry = { value, version, saved: now() };
         remember(key, entry);
         if (shared) {

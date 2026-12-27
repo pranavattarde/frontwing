@@ -3,6 +3,44 @@ const assert = require('node:assert/strict');
 const { EventEmitter } = require('node:events');
 const { setImmediate: settled } = require('node:timers/promises');
 const { startWorker } = require('../src/services/investigation-worker');
+const { runOne, getJob } = require('../src/services/investigation-jobs');
+const { pool } = require('../src/config/db');
+const { randomUUID } = require('node:crypto');
+
+test('recovering an expired worker honours a committed answer even after its execution deadline', async t => {
+  const job = { id: randomUUID(), user_id: randomUUID(), created_at: new Date(Date.now() - 16 * 60000), attempts: 2 };
+  let saved = true;
+  const states = [];
+  t.mock.method(pool, 'query', async (sql, args) => {
+    if (sql.includes('WITH candidate')) return { rows: [job] };
+    if (sql.includes('FROM conversations')) {
+      assert.deepEqual(args, [job.user_id, job.id]);
+      return { rows: saved ? [{ response: { final_answer: 'Already saved' } }] : [] };
+    }
+    assert.match(sql, /UPDATE investigation_jobs SET state/);
+    states.push(args.slice(2, 4));
+    return { rows: [] };
+  });
+  const invoke = t.mock.fn();
+  await runOne(invoke);
+  saved = false;
+  await runOne(invoke);
+  assert.deepEqual(states, [['completed', null], ['failed', 'Investigation deadline reached']]);
+  assert.equal(invoke.mock.callCount(), 0);
+});
+
+test('status polling rejects malformed ids without a database query and looks up the owner by native UUID', async t => {
+  const id = randomUUID(), user = { id: randomUUID() };
+  const query = t.mock.method(pool, 'query', async () => ({ rows: [] }));
+  const res = { status(code) { assert.equal(code, 404); return this; }, json() {} };
+  await getJob({ params: { id: 'missing' }, user }, res, assert.fail);
+  assert.equal(query.mock.callCount(), 0);
+  await getJob({ params: { id }, user }, res, assert.fail);
+  assert.equal(query.mock.callCount(), 1);
+  const [sql, args] = query.mock.calls[0].arguments;
+  assert.match(sql, /WHERE id=\$1 AND user_id=\$2/);
+  assert.deepEqual(args, [id, user.id]);
+});
 
 function fixture(options = {}) {
   const alarms = new Map();

@@ -31,18 +31,18 @@ class GhostBattleService {
       if (action === 'available_years') {
         const res = await fetchAI(`${aiServiceUrl}/ghost-battle/available-years`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
-        if (res.status < 500) throw Object.assign(new Error('Race seasons unavailable'), { status: res.status });
+        throw Object.assign(new Error('Race seasons unavailable'), { status: res.status });
       } else if (action === 'available_gps') {
         const year = args[0] || new Date().getUTCFullYear();
         const res = await fetchAI(`${aiServiceUrl}/ghost-battle/available-gps?year=${year}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
-        if (res.status < 500) throw Object.assign(new Error('Race calendar unavailable'), { status: res.status });
+        throw Object.assign(new Error('Race calendar unavailable'), { status: res.status });
       } else if (action === 'drivers_teams') {
         const sessionId = args[0];
         if (!sessionId) throw new Error('Select a race to load its entrants.');
         const res = await fetchAI(`${aiServiceUrl}/ghost-battle/drivers-teams?session_id=${encodeURIComponent(sessionId)}`, { headers: { 'User-Agent': 'FrontWing-Backend/1.0' }, signal: AbortSignal.timeout(timeoutMs) });
         if (res.ok) return await res.json();
-        if (res.status < 500) throw Object.assign(new Error('Race roster unavailable'), { status: res.status });
+        throw Object.assign(new Error('Race roster unavailable'), { status: res.status });
       } else if (action === 'ghost_battle_data') {
         let payload;
         try {
@@ -73,7 +73,7 @@ class GhostBattleService {
         }
       }
     } catch (httpErr) {
-      if (httpErr.status) throw httpErr;
+      if (httpErr.status && (httpErr.status < 500 || action === 'ghost_battle_data')) throw httpErr;
       if (process.env.NODE_ENV === 'production' || !require('fs').existsSync(this.getPythonEnvironment().pythonExe)) {
         throw httpErr;
       }

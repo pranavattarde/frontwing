@@ -4,6 +4,26 @@ const { gunzipSync } = require('node:zlib');
 const { replayCache, publicReplays } = require('../src/services/replay-cache');
 const { GhostBattleService: ghost } = require('../src/services/ghost_battle.service');
 const { pool } = require('../src/config/db');
+const { GhostBattleController } = require('../src/controllers/ghost_battle.controller');
+
+test('a hosted catalogue outage never attempts to launch local Python or expose internal errors', async t => {
+  const oldEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  t.after(() => { if (oldEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldEnv; });
+  t.mock.method(pool, 'query', async () => ({ rows: [{ signing_key: 'fixture' }] }));
+  t.mock.method(globalThis, 'fetch', async () => ({ ok: false, status: 502 }));
+  const local = t.mock.method(ghost, 'getPythonEnvironment', assert.fail);
+  const res = { status(code) { this.code = code; return this; }, json(body) { this.body = body; } };
+  t.mock.method(console, 'error', () => {});
+  await GhostBattleController.getDriversTeams({ query: { session_id: '2025_outage_gp_race' } }, res);
+  assert.equal(local.mock.callCount(), 0);
+  assert.equal(res.code, 503);
+  assert.equal(res.body.message, 'The timing catalogue is temporarily unavailable.');
+  t.mock.method(ghost, 'getAvailableGPs', async () => { throw new Error('internal connection details'); });
+  await GhostBattleController.getAvailableGPs({ query: { year: '2026' } }, res);
+  assert.equal(res.code, 503);
+  assert.doesNotMatch(res.body.message, /internal connection/);
+});
 
 function fakeRedis() {
   const db = new Map();

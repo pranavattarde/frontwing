@@ -47,8 +47,12 @@ async function currentJob(req, res, next) {
 
 async function getJob(req, res, next) {
   try {
+    // Keep the UUID primary key index usable on every poll. An invalid URL
+    // should be indistinguishable from a missing job without a database trip.
+    if (!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(req.params.id))
+      return res.status(404).json({ error: 'Job unavailable' });
     const { rows } = await pool.query(`SELECT id AS job_id,state,error,created_at,updated_at
-      FROM investigation_jobs WHERE id::text=$1 AND user_id=$2`, [req.params.id, req.user.id]);
+      FROM investigation_jobs WHERE id=$1 AND user_id=$2`, [req.params.id, req.user.id]);
     if (!rows.length) return res.status(404).json({ error: 'Job unavailable' });
     const job = rows[0];
     if (job.state === 'completed') job.result = await savedTurn(req.user.id, job.job_id);
@@ -76,19 +80,21 @@ async function runOne(investigate) {
   let delay = 5;
   let report = null;
   try {
+    // A worker can disappear between committing the turn and acknowledging
+    // the job. The deadline limits new analysis, not recovery of a saved turn.
+    report = await savedTurn(job.user_id, job.id);
     const deadline = job.created_at.getTime() + 15 * 60 * 1000;
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw Object.assign(new Error(), { status: 408 });
-    if (job.prerequisite) {
+    if (!report && job.prerequisite && Date.now() < deadline) {
       const backfill = await pool.query('SELECT state FROM telemetry_jobs WHERE session_id=$1', [job.prerequisite]);
       const status = backfill.rows[0]?.state;
       // A terminal telemetry job can still yield recorded lap times and classification.
       if (['running', 'queued'].includes(status)) prerequisite = job.prerequisite;
     }
-    report = await savedTurn(job.user_id, job.id);
     if (!prerequisite && !report) {
+      const timeLeft = deadline - Date.now();
+      if (timeLeft <= 0) throw Object.assign(new Error(), { status: 408 });
       const result = await investigate(job.workspace, job.user_id, job.request, job.id, {
-        timeoutMs: Math.min(120000, remaining), lease
+        timeoutMs: Math.min(120000, timeLeft), lease
       });
       report = result;
       if (['backfilling','in_progress','backfill_in_progress'].includes(result.status)) {

@@ -86,3 +86,22 @@ test('only a failed read can serve an explicitly stale copy, with a bounded life
   now += 31 * 86400000;
   await assert.rejects(cache.readPublic('id', fail), /offline/);
 });
+
+test('a withdrawn result is not resurrected during a later outage or cached as permanently missing', async () => {
+  let now = 0;
+  const redis = sharedRedis();
+  const a = publicStore(redis, () => now), b = publicStore(redis, () => now);
+  const first = { revision: 1 };
+  await a.readPublic('briefing', async () => first);
+  await b.readPublic('briefing', assert.fail);
+  now += 1900000;
+  await assert.rejects(a.readPublic('briefing', async () => {
+    throw Object.assign(new Error('request rejected'), { status: 422 });
+  }), /request rejected/);
+  assert.equal(await a.readPublic('briefing', async () => null), null);
+  for (const client of [a, b]) {
+    await assert.rejects(client.readPublic('briefing', async () => { throw new Error('offline'); }), /offline/);
+  }
+  assert.equal((await b.readPublic('briefing', async () => ({ revision: 2 }))).revision, 2);
+  assert.equal((await a.readPublic('briefing', assert.fail)).revision, 2);
+});

@@ -1,5 +1,16 @@
 const { GhostBattleService } = require('../services/ghost_battle.service');
 
+// Never return database driver messages, upstream responses, or local paths.
+// Invalid selections are terminal, while transient failures can use the archive.
+function catalogueError(res, err) {
+  const status = [400, 404, 422, 429].includes(err.status) ? err.status : 503;
+  console.error('[GhostBattleController] Catalogue request failed', err.name, err.code || err.status);
+  const message = status === 503 || status === 429
+    ? 'The timing catalogue is temporarily unavailable.'
+    : 'This race selection is unavailable.';
+  return res.status(status).json({ status: 'error', message });
+}
+
 class GhostBattleController {
   /**
    * GET /ghost-battle/available-years
@@ -9,8 +20,7 @@ class GhostBattleController {
       const data = await GhostBattleService.getAvailableYears();
       return res.json(data);
     } catch (err) {
-      console.error('[GhostBattleController] getAvailableYears error:', err.message);
-      return res.status(500).json({ status: 'error', message: err.message });
+      return catalogueError(res, err);
     }
   }
 
@@ -23,8 +33,7 @@ class GhostBattleController {
       const data = await GhostBattleService.getAvailableGPs(year);
       return res.json(data);
     } catch (err) {
-      console.error('[GhostBattleController] getAvailableGPs error:', err.message);
-      return res.status(500).json({ status: 'error', message: err.message });
+      return catalogueError(res, err);
     }
   }
 
@@ -40,8 +49,7 @@ class GhostBattleController {
       const data = await GhostBattleService.getDriversAndTeams(sessionId);
       return res.json(data);
     } catch (err) {
-      console.error('[GhostBattleController] getDriversTeams error:', err.message);
-      return res.status(500).json({ status: 'error', message: err.message });
+      return catalogueError(res, err);
     }
   }
 
