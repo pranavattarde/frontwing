@@ -1,5 +1,19 @@
 import { hasFix, poseAtTime } from "./replayMath.js";
 
+// A sampled position can put two meshes inside the same car footprint.
+// Measure in the followed car's frame so side-by-side rivals stay solid.
+export function carSeparation(position, target, scale) {
+  const dx = (position.x - target.x) / scale;
+  const dz = (position.z - target.z) / scale;
+  const sin = Math.sin(target.yaw);
+  const cos = Math.cos(target.yaw);
+  return Math.max(
+    Math.abs(dx * sin + dz * cos) / 5.8,
+    Math.abs(dx * cos - dz * sin) / 2.3,
+    Math.abs(position.y - target.y) / (1.5 * scale),
+  );
+}
+
 export function elapsed(motion, clock) {
   const driver = motion.driver;
   return driver.timeAtDistance

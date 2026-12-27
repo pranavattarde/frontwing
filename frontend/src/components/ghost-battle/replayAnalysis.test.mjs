@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { activeAt, directedDriver } from "./replayDirection.js";
+import { activeAt, carSeparation, directedDriver } from "./replayDirection.js";
 import { analyse, exportTelemetry } from "./traceMetrics.js";
 import { prepareMotion, sampleAtTime } from "./replayMath.js";
 
@@ -73,6 +73,16 @@ test("Independent outages suppress samples, long-gap ghosts and implausible posi
   assert.equal(activeAt(motion, 1), true);
   assert.equal(activeAt(motion, 2), false);
   assert.equal(activeAt(motion, 5.76), false);
+});
+
+test("Close-up visibility follows the car footprint at any circuit scale", () => {
+  const target = { x: 0, y: 0, z: 0, yaw: 0 };
+  const rival = { x: 0, y: 0, z: 3 };
+  assert.ok(carSeparation(rival, target, 1) < 1);
+  assert.ok(carSeparation({ ...rival, z: 6 }, target, 1) > 1);
+  assert.ok(carSeparation({ ...rival, y: 4 }, target, 1) > 1);
+  assert.ok(carSeparation(rival, { ...target, yaw: Math.PI / 2 }, 1) > 1);
+  assert.equal(carSeparation({ ...rival, z: 30 }, target, 10), carSeparation(rival, target, 1));
 });
 
 test("Director picks a close trailing car but avoids opposing traffic", () => {

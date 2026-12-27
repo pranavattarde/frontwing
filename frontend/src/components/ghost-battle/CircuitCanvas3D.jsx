@@ -17,7 +17,7 @@ import { ReplayCamera } from "./ReplayCamera";
 import { ReplayFullscreen } from "./ReplayFullscreen";
 import { ReplaySplit } from "./ReplaySplit";
 import { RacingTrace } from "./RacingTrace";
-import { elapsed, activeAt, directedDriver } from "./replayDirection";
+import { elapsed, activeAt, carSeparation, directedDriver } from "./replayDirection";
 import "./replayScene.css";
 
 function RacingCar({
@@ -125,23 +125,19 @@ function RacingCar({
             : null,
         });
       }
-      // These are independent laps. Let cars pass through one another without
-      // inventing a side-by-side line or cutting away from the followed driver.
+      // Preserve the recorded line and clock even where traces overlap.
       let opacity = 1;
       if (
         !selected &&
         !overview &&
         mode !== "split" &&
-        !motion.driver.segment &&
         selectedPose.current?.visible
       ) {
-        const target = selectedPose.current;
-        const gap =
-          Math.hypot(p.x - target.x, y - target.y, p.z - target.z) / scale;
+        const gap = carSeparation(car.position, selectedPose.current, scale);
         const lens = car.position.distanceTo(camera.position) / scale;
         opacity = Math.min(
           THREE.MathUtils.smoothstep(lens, 1.6, 4.8),
-          0.12 + 0.88 * THREE.MathUtils.smoothstep(gap, 1.5, 5.6),
+          0.12 + 0.88 * THREE.MathUtils.smoothstep(gap, 0.55, 1),
         );
       }
       for (const { m, transparent, base } of materials) {

@@ -467,9 +467,17 @@
   }
 }
 @keyframes section-pass {
+  /* Hinge at the leading edge so a full-width panel tilts away from
+     the viewer without projecting beyond the viewport. */
+  0%, 10% {
+    transform-origin: center top;
+  }
+  87%, 100% {
+    transform-origin: center bottom;
+  }
   0% {
     opacity: 0.56;
-    transform: perspective(1300px) rotateX(-5deg) translateY(10px);
+    transform: translateY(10px) perspective(1300px) rotateX(-5deg);
   }
   10%,
   87% {
@@ -478,7 +486,7 @@
   }
   100% {
     opacity: 0.52;
-    transform: perspective(1300px) rotateX(4deg) translateY(-13px);
+    transform: translateY(-13px) perspective(1300px) rotateX(4deg);
   }
 }
 @keyframes draw-layout {
