@@ -12,7 +12,7 @@ import {
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { dress, stencil } from "./finish";
+import { dress, stencil, worksBlue } from "./finish";
 import { JOINT } from "./articulation";
 import { createMechanics } from "./mechanics";
 import { bindPointer, inspectionCamera, makePicker } from "./inspection";
@@ -93,10 +93,12 @@ export async function createScene(canvas, signal, context, host = canvas) {
     red: { value: new Color(0.92, 0.009, 0.002) },
     trim: { value: new Color(0.0121, 0.01265, 0.0143) },
     sweep: { value: 0 },
+    works: { value: 1 },
+    garage: { value: 0 },
     actuation: { value: new Vector4() },
     preview: { value: 0 },
   };
-  const disposeCar = dress(car, uniforms);
+  const disposeCar = dress(car, uniforms, small);
   const ground = footprint();
   scene.add(car, ground);
   // Fit the real outline, including the tyres. Sparse samples keep the
@@ -176,6 +178,8 @@ export async function createScene(canvas, signal, context, host = canvas) {
     uniforms.red.value.set(accent);
     uniforms.trim.value.set(trim);
     uniforms.sweep.value = sweep;
+    uniforms.works.value = Number(/red bull|rbr/i.test(text));
+    uniforms.garage.value = 1;
   }
   function draw(pose, color, moving, dark) {
     view = { ...pose, color, moving, dark };
@@ -200,6 +204,8 @@ export async function createScene(canvas, signal, context, host = canvas) {
       status.hover === "wheels" ? JOINT.wheel : JOINT[status.hover] || 0;
     uniforms.dark.value = Number(dark);
     uniforms.paint.value.set(color);
+    if (!uniforms.garage.value)
+      uniforms.works.value = Number(color === worksBlue);
     camera.position
       .setFromSphericalCoords(7.15, Math.PI / 2 - pitch, yaw)
       .add(target);

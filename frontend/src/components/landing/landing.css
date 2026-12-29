@@ -703,10 +703,10 @@
   .tour[data-quiet="false"] .tour-copy > .tour-link {
     animation-delay: 0.1s;
   }
-  .tour[data-quiet="false"] .tour-mast button svg {
+  .tour[data-quiet="false"] .tour-mast > button svg {
     transition: transform 0.44s var(--mechanical);
   }
-  .tour[data-quiet="false"] .tour-mast button:hover svg {
+  .tour[data-quiet="false"] .tour-mast > button:hover svg {
     transform: rotate(-270deg);
   }
   .tour[data-quiet="false"] .tour-rail button span,

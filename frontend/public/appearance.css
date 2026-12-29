@@ -1,3 +1,16 @@
+/* A native cursor keeps the nose at the hit point, even between WebGL frames.
+   Retain the browser's editing, resizing, drag and precision cursors. */
+@media (pointer: fine) and (hover: hover) and (forced-colors: none) {
+  body {
+    cursor: url("/wing-pointer.svg") 7 3, auto;
+  }
+  html body :is(a[href], button:enabled, summary, [role="button"], label[for]):not([aria-disabled="true"]):not([draggable="true"]):not(.tour-control) {
+    cursor: url("/wing-attack.svg") 7 3, pointer;
+  }
+  body :is(input, textarea, [contenteditable="true"]) {
+    cursor: auto;
+  }
+}
 @font-face {
   font-family: "Barlow Condensed";
   src: url("/fonts/barlow-condensed-extrabold.ttf") format("truetype");
@@ -79,62 +92,66 @@
 
 fw-appearance {
   display: inline-flex;
-  align-items: stretch;
   flex: none;
-  padding: 3px;
-  border: 1px solid var(--keyline);
-  background: var(--paper);
-  box-sizing: border-box;
+  gap: 2px;
+  padding-inline: 3px;
 }
 fw-appearance button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 4px 9px;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 44px;
+  padding: 0;
   border: 0;
   background: transparent;
   color: var(--muted);
-  font:
-    700 12px/1.2 "DM Sans",
-    Arial,
-    sans-serif;
   cursor: pointer;
 }
-fw-appearance button[aria-pressed="true"] {
-  background: var(--ink);
-  color: var(--paper);
+/* Angle the plates independently of the rectangular touch/focus targets. */
+fw-appearance button::before {
+  content: "";
+  position: absolute;
+  inset: 5px 0;
+  transform: skewX(-10deg);
+  background: var(--panel);
+  pointer-events: none;
 }
 fw-appearance svg {
-  width: 15px;
-  height: 15px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
+  position: relative;
+  width: 34px;
+  height: 24px;
+  fill: currentColor;
+  pointer-events: none;
+}
+fw-appearance button:is(:hover, :focus-visible)::before {
+  background: var(--raised);
+}
+fw-appearance button[aria-pressed="true"]::before {
+  background: var(--ink);
+}
+fw-appearance button[aria-pressed="true"] {
+  color: var(--paper);
 }
 fw-appearance button:focus-visible {
-  position: relative;
   z-index: 1;
   outline: 2px solid var(--red);
   outline-offset: 2px;
 }
-@media (max-width: 600px) {
-  fw-appearance button {
-    min-height: 36px;
-    min-width: 44px;
-    padding: 4px 7px;
-  }
-  fw-appearance svg {
-    width: 13px;
-    height: 13px;
+@media (forced-colors: active) {
+  fw-appearance button[aria-pressed="true"]::before {
+    outline: 2px solid Highlight;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  html:not([data-motion="paused"]) fw-appearance button {
-    transition:
-      background-color 0.14s,
-      color 0.14s;
+  html:not([data-motion="paused"]) fw-appearance button::before {
+    transition: background-color 140ms;
+  }
+  html:not([data-motion="paused"]) fw-appearance .visor-glint {
+    transition: transform 240ms cubic-bezier(.22, .8, .25, 1);
+  }
+  html:not([data-motion="paused"]) fw-appearance button:is(:hover, :focus-visible) .visor-glint {
+    transform: translateX(4px);
   }
 }
 
@@ -398,8 +415,8 @@ html[data-motion="paused"] *::after {
   .desk-utilities {
     gap: 5px;
   }
-  fw-appearance svg {
-    display: none;
+  fw-appearance button {
+    width: 44px;
   }
 }
 @media (max-width: 465px) {
@@ -423,8 +440,5 @@ html[data-motion="paused"] *::after {
 @media (min-width: 360px) and (max-width: 385px) {
   .desk-brand > span {
     font-size: 22px;
-  }
-  fw-appearance button {
-    padding-inline: 5px;
   }
 }

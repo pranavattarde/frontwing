@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { streamline, tunnel } from "./tunnel.js";
 import {
   chapterAt,
   finish,
@@ -8,6 +9,27 @@ import {
   stations,
   storyPoint,
 } from "./sequence.js";
+
+test("the airflow clears the wheels and intake, and mirrors across the chassis", () => {
+  for (const x of [-1.7, 1.7]) {
+    assert.ok(streamline(x, 0.88, 0)[2] > 1);
+    assert.ok(streamline(x, 0.61, 0)[1] > 0.75);
+    assert.equal(streamline(x, -0.61, 0)[2], -streamline(x, 0.61, 0)[2]);
+  }
+  assert.ok(streamline(0, 0, 0)[1] > 1.23);
+  for (const lite of [true, false]) {
+    const air = tunnel(lite);
+    const { geometry, material } = air.mesh;
+    const vertices = geometry.attributes.position;
+    assert.equal(vertices.count, geometry.attributes.stream.count);
+    assert.ok(vertices.array.every(Number.isFinite));
+    assert.ok(geometry.index.array.every((i) => i < vertices.count));
+    air.update(0.8, 0.5);
+    assert.equal(material.uniforms.power.value, 0.8);
+    assert.equal(material.uniforms.travel.value, 0.5);
+    air.dispose();
+  }
+});
 
 test("each chapter maps to its original scroll position regardless of the viewport", () => {
   assert.equal(stations.length, 6);

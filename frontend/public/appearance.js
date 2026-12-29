@@ -91,13 +91,31 @@
       apply(chosen);
     }
   });
+  // Both the React masthead and the standalone guides use this one switch.
+  // Cut the visor and chin vents through the shell so they follow the plate.
+  function helmet(name, sky) {
+    return `
+      <button type="button" data-choice="${name.toLowerCase()}" aria-label="${name}">
+        <svg viewBox="0 0 38 26" aria-hidden="true" focusable="false">
+          ${sky}
+          <path fill-rule="evenodd" d="M9 20C9 10 14.5 4 23 4c6.9 0 11 4.6 11.6 10.5L37 22l-13 2.7L9 20Z M21 11l3.2 5L34 17l-1.5-6Z M30 19l.5 1.8 4-.7-.5-1.6Z"/>
+          <path fill="var(--signal, var(--brand-red))" d="m10.1 14 7.5 2.2 3 3.6L9.5 16.7Z"/>
+          <path class="visor-glint" d="M26 12h2.7l-2.6 3.3-1.8-.2Z"/>
+        </svg>
+      </button>`;
+  }
   class AppearanceSwitch extends HTMLElement {
     connectedCallback() {
       if (this.childElementCount) return;
       this.setAttribute("role", "group");
       this.setAttribute("aria-label", "Colour theme");
       this.innerHTML =
-        '<button type="button" data-choice="light"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3.3"/><path d="M10 1v3m0 12v3M1 10h3m12 0h3M3.6 3.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1"/></svg>Light</button><button type="button" data-choice="dark"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M16.5 12.7A7.4 7.4 0 0 1 7.4 3a7.5 7.5 0 1 0 9.1 9.7Z"/></svg>Dark</button>';
+        helmet(
+          "Light",
+          `<circle cx="6" cy="6" r="3"/>
+           <path stroke="currentColor" stroke-width="1.6" d="M6 0v2m0 8v2M0 6h2m8 0h2M1.8 1.8l1.4 1.4m5.6 5.6 1.4 1.4M1.8 10.2l1.4-1.4m5.6-5.6 1.4-1.4"/>`,
+        ) +
+        helmet("Dark", '<path d="M6.5.5a6 6 0 1 0 5 8A6 6 0 0 1 6.5.5Z"/>');
       this.addEventListener("click", (event) => {
         const button = event.target.closest("button");
         if (!button || button.dataset.choice === chosen) return;

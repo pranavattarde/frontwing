@@ -7,7 +7,10 @@ https://creativecommons.org/licenses/by/4.0/
 
 Web geometry adapted for Rexci and Divebomb with mesh reduction, baked
 ambient occlusion, remeshed wheel details and meshopt compression.
-FrontWing adds independent paint, artwork, lighting and cameras at runtime.
+FrontWing adds its own paint, artwork, lighting, centre locks, fasteners,
+instrument panel and interactive cameras. The original race number,
+harness, switches and light lenses are retained on the display model.
+The adjustable airflow is an illustration, not a measured aerodynamic result.
 The show car is illustrative. It does not represent a recorded driver or team.
 No approval or affiliation with any manufacturer, team or rights holder is implied.
 

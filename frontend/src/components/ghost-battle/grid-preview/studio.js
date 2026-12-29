@@ -1,5 +1,6 @@
 import { garageSpec } from "../garageModels";
 import { createScene } from "../../studio/scene";
+import { worksBlue } from "../../studio/finish";
 
 // Garage and briefing use the same lightweight renderer. Repaint without
 // decoding another car on every selection. The garage's zero faces the nose.
@@ -87,12 +88,20 @@ export async function createStudio(canvas, fallback, signal) {
     setTeam(name, paint) {
       if (failed) return false;
       const spec = garageSpec(name, paint);
-      colour = spec.base;
+      const rb22 = /red bull|rbr/i.test(name);
+      colour = rb22 ? worksBlue : spec.base;
       const label = name.replace(
         /-AMG Petronas F1 Team| Formula 1 Team| F1 Team$/gi,
         "",
       );
-      model.livery(label, spec.accent, spec.detail, (spec.sweep - 0.17) * 3.6);
+      if (rb22) model.livery(label, "#ed2016", "#0b1225", 0);
+      else
+        model.livery(
+          label,
+          spec.accent,
+          spec.detail,
+          (spec.sweep - 0.17) * 3.6,
+        );
       draw();
       return !failed;
     },

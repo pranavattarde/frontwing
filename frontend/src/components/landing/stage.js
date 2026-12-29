@@ -12,10 +12,11 @@ import {
 } from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
-import { dress, stencil } from "../studio/finish";
+import { dress, stencil, worksBlue } from "../studio/finish";
 import { footprint } from "../studio/scene";
 import { wheelDisplay } from "../studio/wheelDisplay";
 import { mix, ramp } from "./sequence";
+import { tunnel } from "./tunnel";
 
 // A second pass over the same geometry keeps both cars in a single context.
 // Only the silhouette and the moving scan lines are painted on the ghost.
@@ -106,12 +107,15 @@ export async function stageRenderer(canvas, signal) {
     red: { value: new Color() },
     trim: { value: new Color("#191b20") },
     sweep: { value: 0 },
+    works: { value: 1 },
+    garage: { value: 0 },
+    scan: { value: -4 },
     actuation: { value: new Vector4() },
     preview: { value: 0 },
     compound: { value: new Color() },
     separation: { value: new Vector3() },
   };
-  const disposeCar = dress(car, uniforms);
+  const disposeCar = dress(car, uniforms, lite);
   const ghost = car.clone(),
     hologram = makeGhost();
   ghost.traverse((o) => {
@@ -119,6 +123,7 @@ export async function stageRenderer(canvas, signal) {
   });
   const ground = footprint(),
     axles = guides();
+  let air;
   scene.add(ground, car, ghost, axles);
   // Sample chassis-space positions once per load. Off-axis framing leaves the
   // text column clear, even with the car in pieces or two laps side by side.
@@ -136,7 +141,8 @@ export async function stageRenderer(canvas, signal) {
   });
   const origin = new Vector3(-0.33, 0.51, 0),
     point = new Vector3();
-  const pearl = new Color("#ebe8df"),
+  const cobalt = new Color(worksBlue),
+    pearl = new Color("#ebe8df"),
     crimson = new Color("#e12116"),
     charcoal = new Color("#202126");
   const tyres = ["#e22716", "#f7bc17", "#ebece7"];
@@ -158,6 +164,10 @@ export async function stageRenderer(canvas, signal) {
     selection,
     hover,
     throttle,
+    experiment,
+    weight,
+    level,
+    distance,
   }) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -167,9 +177,11 @@ export async function stageRenderer(canvas, signal) {
       if (slowFrames === 12) motionPixels = 420000;
       if (slowFrames === 0) motionPixels = 850000;
     }
+    const running = experiment === "air";
+    const pixelBudget = running ? Math.max(720000, motionPixels) : motionPixels;
     const ratio = Math.min(
       moving ? 1.25 : Math.max(1.4, devicePixelRatio),
-      Math.sqrt((moving ? motionPixels : 1900000) / (w * h)),
+      Math.sqrt((moving ? pixelBudget : 1900000) / (w * h)),
     );
     if (
       canvas.width !== Math.floor(w * ratio) ||
@@ -179,18 +191,30 @@ export async function stageRenderer(canvas, signal) {
     const close = s.cockpit;
     const delta = s.ghost;
     const spread = s.exploded * (0.83 + 0.1 * hover);
-    const angle = s.roll + throttle;
+    if (running && !air) {
+      air = tunnel(lite);
+      scene.add(air.mesh);
+    }
+    if (air) {
+      air.mesh.visible = running && level > 0;
+      if (running) air.update(level * weight, distance);
+    }
+    uniforms.scan.value =
+      experiment === "scan" ? mix(-3.09, 2.41, level * weight) : -4;
+    const angle = s.roll + throttle + (running ? distance * Math.PI * 2 : 0);
     const lock = dx * 0.1 + velocity * 0.065 + close * (selection - 1) * 0.048;
-    const front = ramp(p, 0.15, 0.93) * (1 - ramp(p, 1, 1.86)),
-      rear = delta;
+    const open = ramp(level, 0.52, 0.91);
+    const front = running ? open : ramp(p, 0.15, 0.93) * (1 - ramp(p, 1, 1.86)),
+      rear = running ? open : delta;
     uniforms.actuation.value.set(angle, lock, front, rear);
     uniforms.separation.value.set(spread, s.lift * 1.7, s.exploded);
     uniforms.dark.value = dark ? 1 : 0;
     uniforms.paint.value
-      .copy(pearl)
+      .copy(cobalt)
       .lerp(crimson, ramp(p, 0.24, 1) * (1 - ramp(p, 1.15, 1.9)))
       .lerp(dark ? pearl : charcoal, s.exploded * 0.67);
-    uniforms.red.value.copy(crimson).lerp(charcoal, front * 0.93);
+    uniforms.red.value.copy(crimson).lerp(charcoal, running ? 0 : front * 0.93);
+    uniforms.works.value = running ? 1 : 1 - front;
     uniforms.compound.value.set(tyres[Math.round(p) === 3 ? option : 0]);
     display.update({ lock, front, rear });
     ghost.visible = delta > 0.001;
@@ -266,6 +290,7 @@ export async function stageRenderer(canvas, signal) {
     draw,
     dispose() {
       disposeCar();
+      air?.dispose();
       artwork.dispose();
       display.texture.dispose();
       ground.geometry.dispose();

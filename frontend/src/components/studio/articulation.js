@@ -1,4 +1,4 @@
-import { Uint8BufferAttribute, Vector3 } from "three";
+import { Box3, BufferAttribute, Uint8BufferAttribute, Vector3 } from "three";
 
 // Both GLBs are batched by material, not by moving assembly. Label the
 // vertices once, before the paint pass replaces the original materials.
@@ -11,9 +11,10 @@ export const JOINT = Object.freeze({
   rear: 5,
 });
 
-// The flap surfaces, supports and endplates share a material. Select entire
-// connected surfaces so that a hinge never tears a triangle in either LOD.
-function flaps(g, matrix, joints) {
+// A single material can combine a moving flap with its supports, or physical
+// parts with decals. Classify connected surfaces in chassis metres so neither
+// the hinges nor the paint pass cut through triangles when the LOD changes.
+function surfaces(g, matrix) {
   const positions = g.attributes.position;
   const indices = g.index.array;
   const parent = new Uint32Array(positions.count);
@@ -35,22 +36,48 @@ function flaps(g, matrix, joints) {
   for (let i = 0; i < positions.count; i++) {
     const id = root(i);
     p.fromBufferAttribute(positions, i).applyMatrix4(matrix);
-    const b = bounds.get(id);
-    if (!b) bounds.set(id, { left: p.x, right: p.x, lo: p.z, hi: p.z });
-    else {
-      b.left = Math.min(b.left, p.x);
-      b.right = Math.max(b.right, p.x);
-      b.lo = Math.min(b.lo, p.z);
-      b.hi = Math.max(b.hi, p.z);
-    }
+    if (!bounds.has(id)) bounds.set(id, new Box3());
+    bounds.get(id).expandByPoint(p);
   }
-  for (const b of bounds.values()) {
-    if (b.hi - b.lo > 1.7 && b.left > -2.7 && b.right < -2.1)
-      b.id = JOINT.front;
-    else if (b.hi - b.lo > 1 && b.left > 2.14) b.id = JOINT.rear;
+  return { bounds, root };
+}
+
+function flaps(g, matrix, joints) {
+  const { bounds, root } = surfaces(g, matrix);
+  for (const [id, { min, max }] of bounds) {
+    if (max.z - min.z > 1.7 && min.x > -2.7 && max.x < -2.1)
+      joints[id] = JOINT.front;
+    else if (max.z - min.z > 1 && min.x > 2.14) joints[id] = JOINT.rear;
   }
-  for (let i = 0; i < positions.count; i++)
-    joints[i] = bounds.get(root(i)).id || 0;
+  for (let i = 0; i < joints.length; i++) joints[i] = joints[root(i)];
+}
+
+function keepDetail(name, { min, max }) {
+  // Only the decals extend aft of these cutoffs. Keep the yellow nose and
+  // intake, plus the blue and yellow buttons on the steering wheel.
+  if (name === "Yellow") return max.x < 0.15;
+  if (name === "Blue") return max.x < 0;
+  const edge = Math.max(Math.abs(min.z), Math.abs(max.z));
+  const noseNumber =
+    min.x > -1.64 && max.x < -1.425 && min.y > 0.69 && edge < 0.1;
+  const sideNumber =
+    min.x > 1.01 && max.x < 1.195 && min.y > 0.75 && edge < 0.15;
+  if (noseNumber || sideNumber) return true;
+  if (name === "White") return false;
+  const rainLight = min.x > 2.03 && max.x < 2.05 && max.y < 0.38 && edge < 0.04;
+  const harness = min.x > -0.7 && max.x < -0.43 && edge < 0.13;
+  const buttons = min.x > -0.99 && max.x < -0.96 && edge < 0.05;
+  return rainLight || harness || buttons;
+}
+
+function removeDecals(mesh) {
+  const g = mesh.geometry;
+  const { bounds, root } = surfaces(g, mesh.matrixWorld);
+  const keep = new Uint8Array(g.attributes.position.count);
+  for (const [id, box] of bounds)
+    keep[id] = Number(keepDetail(mesh.material.name, box));
+  const indices = g.index.array.filter((i) => keep[root(i)]);
+  g.setIndex(new BufferAttribute(indices, 1));
 }
 
 export function tagJoints(mesh) {
@@ -61,7 +88,8 @@ export function tagJoints(mesh) {
   if (/^(Wheel_|Rubber|Tire_Paint).*V4$/.test(name)) joints.fill(JOINT.wheel);
   if (name === "BrakeCaliper") joints.fill(JOINT.caliper);
   if (name === "Carbon") flaps(g, mesh.matrixWorld, joints);
-  if (/^(Carbon|Leather|Glass|Blue|Yellow|Gold|BrakeMetal)$/.test(name)) {
+  if (/^(Red|White|Blue|Yellow)$/.test(name)) removeDecals(mesh);
+  if (/^(Carbon|Leather|Glass|Red|Blue|Yellow|Gold|BrakeMetal)$/.test(name)) {
     const v = new Vector3();
     for (let i = 0; i < positions.count; i++) {
       const { x, y, z } = v

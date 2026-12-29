@@ -5,6 +5,7 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { createMechanics } from "./mechanics.js";
 import { tagJoints, JOINT } from "./articulation.js";
+import { fitHardware } from "./hardware.js";
 import { bindPointer, inspectionCamera, makePicker } from "./inspection.js";
 import { PerspectiveCamera } from "three";
 
@@ -141,10 +142,44 @@ test("close-up sightlines target the intended component", () => {
     assert.equal(pick(0, 0), selected);
   }
 });
+
+// Count complete surfaces against the *original* triangles, independently of
+// how the paint pass chooses them. Any partially retained surface is a tear.
+function countDetails(original, geometry) {
+  const edges = [];
+  for (let i = 0; i < original.length; i += 3) {
+    const a = original[i],
+      b = original[i + 1],
+      c = original[i + 2];
+    (edges[a] ??= []).push(b);
+    (edges[b] ??= []).push(c);
+    (edges[c] ??= []).push(a);
+  }
+  const remaining = new Set(geometry.index.array);
+  let fixed = 0,
+    steering = 0,
+    retained = 0;
+  for (const first of remaining) {
+    if (geometry.attributes.joint.getX(first) === JOINT.steering) steering++;
+    else fixed++;
+    const pending = [first];
+    while (pending.length) {
+      const vertex = pending.pop();
+      if (!edges[vertex]) continue;
+      assert.ok(remaining.delete(vertex), "detail lost part of its surface");
+      retained += edges[vertex].length;
+      for (const next of edges[vertex]) pending.push(next);
+      edges[vertex] = null;
+    }
+  }
+  assert.equal(retained, geometry.index.count, "incomplete triangle set");
+  return { fixed, steering };
+}
+
 for (const file of ["fw", "fw-lite"])
   test(
     file +
-      " model has four articulated wheels and no triangles spanning joints",
+      " retains the RB22 details, four wheels and no triangles spanning joints",
     async () => {
       const data = readFileSync(
         new URL("../../../public/studio/" + file + ".glb", import.meta.url),
@@ -155,15 +190,33 @@ for (const file of ["fw", "fw-lite"])
           data.buffer.slice(data.byteOffset, data.byteOffset + data.byteLength),
           "",
         );
+      fitHardware(scene, file === "fw-lite");
       scene.updateMatrixWorld(true);
       const found = new Set(),
-        hubs = new Set();
+        hubs = new Set(),
+        details = {};
       scene.traverse((mesh) => {
         if (!mesh.isMesh) return;
+        const original = mesh.geometry.index.array;
         tagJoints(mesh);
         const g = mesh.geometry,
           j = g.attributes.joint.array,
           indices = g.index.array;
+        if (
+          [
+            "Red",
+            "White",
+            "Yellow",
+            "Blue",
+            "Wheel_Lock_V4",
+            "PanelMetal",
+          ].includes(mesh.material.name)
+        )
+          details[mesh.material.name] = countDetails(original, g);
+        if (mesh.material.name === "Wheel_Lock_V4")
+          assert.ok(j.every((id) => id === JOINT.wheel));
+        if (mesh.material.name === "PanelMetal")
+          assert.ok(j.every((id) => id === JOINT.fixed));
         for (let i = 0; i < indices.length; i += 3) {
           const id = j[indices[i]];
           if (id !== j[indices[i + 1]] || id !== j[indices[i + 2]])
@@ -183,5 +236,13 @@ for (const file of ["fw", "fw-lite"])
       });
       assert.equal(hubs.size, 4);
       assert.deepEqual(found, new Set(Object.values(JOINT)));
+      assert.deepEqual(details, {
+        Red: { fixed: 25, steering: 2 }, // 20 LEDs, two belts, three numbers
+        White: { fixed: 3, steering: 0 }, // number outlines
+        Yellow: { fixed: 2, steering: 2 }, // nose and intake
+        Blue: { fixed: 0, steering: 2 },
+        Wheel_Lock_V4: { fixed: 4, steering: 0 },
+        PanelMetal: { fixed: 10, steering: 0 },
+      });
     },
   );

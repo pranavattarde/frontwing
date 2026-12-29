@@ -8,6 +8,7 @@ import { directTour } from "@/components/landing/director";
 import { stations } from "@/components/landing/sequence";
 import { Scenery } from "@/components/landing/Scenery";
 import "@/components/landing/landing.css";
+import "@/components/landing/lab.css";
 
 const compounds = ["Soft", "Medium", "Hard"];
 const questions = [
@@ -245,7 +246,32 @@ function Chapter({ index, feature, choice, select }) {
   );
 }
 
-function GridStart({ replay, quiet }) {
+function GridStart({ replay, quiet, director }) {
+  const [mode, setMode] = useState("");
+  const [speed, setSpeed] = useState(210);
+  const [cut, setCut] = useState(52);
+  const wind = mode === "air";
+  const level = wind ? speed / 340 : cut / 100;
+  const lastButton = useRef();
+  const close = () => {
+    setMode("");
+    lastButton.current?.focus({ preventScroll: true });
+  };
+  function toggle(event, next) {
+    lastButton.current = event.currentTarget;
+    setMode(mode === next ? "" : next);
+  }
+  useLayoutEffect(() => {
+    director.current?.examine(mode, level);
+  }, [director, mode, level]);
+  useEffect(() => {
+    if (!mode) return;
+    const escape = (event) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [mode]);
   return (
     <>
       <div className="tour-mast">
@@ -253,6 +279,28 @@ function GridStart({ replay, quiet }) {
           <i />
           Formula 1 analysis
         </span>
+        <div className="lab-switch" role="group" aria-label="Explore the car">
+          <button
+            type="button"
+            aria-pressed={wind}
+            onClick={(e) => toggle(e, "air")}
+          >
+            <svg viewBox="0 0 26 18" aria-hidden="true">
+              <path d="M1 6C11 6 9 1 16 1H25M1 10C10 10 10 5 17 5H22M1 14C11 14 13 11 16 11H25M16 15H22" />
+            </svg>
+            Wind tunnel
+          </button>
+          <button
+            type="button"
+            aria-pressed={mode === "scan"}
+            onClick={(e) => toggle(e, "scan")}
+          >
+            <svg viewBox="0 0 24 20" aria-hidden="true">
+              <path d="M7 3H3V7M17 3H21V7M3 13V17H7M17 17H21V13M12 0V20M5 11H9M15 8H19" />
+            </svg>
+            Cutaway
+          </button>
+        </div>
         {!quiet && (
           <button
             type="button"
@@ -296,6 +344,61 @@ function GridStart({ replay, quiet }) {
         </Description>
         <Action to="/briefing">Open FrontWing</Action>
       </div>
+      {mode && (
+        <div className="lab-console" data-experiment={mode}>
+          <label htmlFor="lab-setting">
+            {wind ? "Wind speed" : "Scan position"}
+            <output htmlFor="lab-setting">
+              {wind ? speed : cut}
+              <small>{wind ? "km/h" : "%"}</small>
+            </output>
+          </label>
+          <div>
+            <input
+              id="lab-setting"
+              aria-label={wind ? "Wind speed" : "Scan position"}
+              type="range"
+              min="0"
+              max={wind ? 340 : 100}
+              step={wind ? 5 : 1}
+              value={wind ? speed : cut}
+              aria-valuetext={
+                wind
+                  ? speed + " kilometres per hour"
+                  : cut + " percent from the nose"
+              }
+              onChange={(event) =>
+                (wind ? setSpeed : setCut)(Number(event.target.value))
+              }
+              style={{ "--level": level * 100 + "%" }}
+            />
+            <span>{wind ? "Illustrative airflow" : "Nose"}</span>
+            <span>
+              {wind
+                ? speed === 0
+                  ? "Stopped"
+                  : speed < 180
+                    ? "Wings loaded"
+                    : speed < 310
+                      ? "Flaps adjusting"
+                      : "Low drag"
+                : "Rear wing"}
+            </span>
+          </div>
+          <button type="button" aria-label="Close car view" onClick={close}>
+            <svg
+              width="20"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M3 3 17 17M17 3 3 17" />
+            </svg>
+          </button>
+        </div>
+      )}
     </>
   );
 }
@@ -415,7 +518,11 @@ export function Landing() {
         <div className="tour-scene">
           <Scenery index={index} feature={feature} choice={choice} />
           {!index ? (
-            <GridStart replay={() => setIntro(true)} quiet={quiet} />
+            <GridStart
+              replay={() => setIntro(true)}
+              quiet={quiet}
+              director={director}
+            />
           ) : (
             <Chapter
               key={index}

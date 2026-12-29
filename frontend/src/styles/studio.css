@@ -39,14 +39,8 @@
 .desk-utilities {
   margin-left: 0;
 }
-.desk-mast fw-appearance,
 .desk-tools-trigger {
   border: 0;
-}
-.desk-mast fw-appearance button {
-  padding-inline: 10px;
-}
-.desk-tools-trigger {
   border-left: 1px solid var(--rule);
 }
 .desk-tools-trigger svg {
@@ -454,9 +448,6 @@
   .desk-brand > span {
     font-size: 24px;
   }
-  .desk-mast fw-appearance button {
-    padding-inline: 6px;
-  }
   .desk-nav a {
     font-size: 12px;
   }
@@ -474,9 +465,6 @@
   }
   .desk-brand svg {
     width: 28px;
-  }
-  .desk-mast fw-appearance button {
-    padding-inline: 4px;
   }
   .grid-copy .desk-story-actions {
     gap: 4px 11px;

@@ -3,6 +3,7 @@ import { angles, nearestAngle, stepPose } from "./camera";
 import { CarControls } from "./CarControls";
 
 const finishes = [
+  ["Racing blue", "#123a85"],
   ["Titanium", "#d4d4d0"],
   ["Rosso", "#dc1006"],
   ["Carbon", "#363a43"],

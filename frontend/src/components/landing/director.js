@@ -2,6 +2,7 @@ import {
   chapterAt,
   clamp,
   finish,
+  mix,
   ramp,
   restingPoint,
   shotAt,
@@ -50,6 +51,11 @@ export function directTour(root, publish, initialChapter) {
     height = 0,
     settle = 0,
     selection = 0;
+  let lab = "",
+    level = 0,
+    flow = 0,
+    section = 0,
+    distance = 0;
   const posters = [0, 2, 0, 3, 2, 1];
   function poster() {
     root.querySelector(".tour-still").src =
@@ -140,6 +146,7 @@ export function directTour(root, publish, initialChapter) {
     const i = chapterAt(position);
     if (i !== chapter) {
       chapter = i;
+      if (chapter !== 0) lab = "";
       root.dataset.chapter = String(i);
       publish(i);
       if (!renderer) poster();
@@ -150,8 +157,29 @@ export function directTour(root, publish, initialChapter) {
     const velocity = still ? 0 : clamp((position - previous) * 32, -1, 1);
     const mobile = width <= 720 && height > 355;
     const shot = shotAt(p, mobile, ramp(start));
+    // Return to the original camera as soon as the car enters the next
+    // chapter. Dragging stays additive throughout either inspection.
+    const experiment =
+      i === 0 && renderer && root.dataset.start !== "waiting" ? lab : "";
+    const viewWeight = 1 - ramp(p, 0.03, 0.42);
+    const airGoal = experiment === "air" ? viewWeight : 0;
+    const scanGoal = experiment === "scan" ? viewWeight : 0;
+    flow = ease(flow, airGoal, 105);
+    section = ease(section, scanGoal, 105);
+    const weight = flow + section;
+    const blowing = experiment === "air" && airGoal > 0 && level > 0 && !still;
+    if (blowing) distance = (distance + (ms * level) / 475) % 1;
+    shot.yaw = shot.yaw * (1 - weight) - 0.25 * flow - 0.46 * section;
+    shot.pitch = shot.pitch * (1 - weight) + 0.15 * flow + 0.32 * section;
+    shot.bank = mix(shot.bank, -0.012, weight);
+    shot.y = mix(shot.y, 0.47, weight);
+    shot.w *= 1 - 0.05 * weight;
+    shot.h *= 1 - 0.1 * weight;
     shot.yaw += twist;
     const moving =
+      blowing ||
+      flow !== airGoal ||
+      section !== scanGoal ||
       position !== target ||
       selection !== option ||
       dx !== (still ? 0 : x) ||
@@ -160,7 +188,7 @@ export function directTour(root, publish, initialChapter) {
       twist !== rotation ||
       impulse !== 0 ||
       start < 1;
-    const layout = [p, dx, dy, shot.yaw, velocity, fade].join(",");
+    const layout = [p, dx, dy, shot.yaw, weight, velocity, fade].join(",");
     if (lastLayout !== layout) {
       lastLayout = layout;
       const style = root.style;
@@ -193,6 +221,10 @@ export function directTour(root, publish, initialChapter) {
           selection,
           hover,
           throttle,
+          experiment,
+          weight,
+          level,
+          distance,
         });
         if (root.dataset.graphics !== "model") root.dataset.graphics = "model";
       } catch {
@@ -284,6 +316,12 @@ export function directTour(root, publish, initialChapter) {
     },
     choose(value) {
       option = value;
+      wake();
+    },
+    examine(mode, fraction) {
+      if (lab !== mode) rotation = 0;
+      lab = mode;
+      level = clamp(fraction);
       wake();
     },
     activate(event) {
