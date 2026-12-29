@@ -172,14 +172,14 @@ export async function createScene(canvas, signal, context, host = canvas) {
     failed = true;
   };
 
-  function livery(text, accent, trim, sweep) {
+  function livery(text, accent = "#ed2016", trim = "#191b20", sweep = 0) {
     uniforms.lettering.value.dispose();
     uniforms.lettering.value = stencil(text);
     uniforms.red.value.set(accent);
     uniforms.trim.value.set(trim);
     uniforms.sweep.value = sweep;
-    uniforms.works.value = Number(/red bull|rbr/i.test(text));
-    uniforms.garage.value = 1;
+    uniforms.works.value = Number(!text || /red bull|rbr/i.test(text));
+    uniforms.garage.value = Number(Boolean(text));
   }
   function draw(pose, color, moving, dark) {
     view = { ...pose, color, moving, dark };

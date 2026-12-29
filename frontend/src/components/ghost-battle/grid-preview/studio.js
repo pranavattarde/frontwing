@@ -87,6 +87,12 @@ export async function createStudio(canvas, fallback, signal) {
     aim,
     setTeam(name, paint) {
       if (failed) return false;
+      if (!name) {
+        colour = worksBlue;
+        model.livery();
+        draw();
+        return !failed;
+      }
       const spec = garageSpec(name, paint);
       const rb22 = /red bull|rbr/i.test(name);
       colour = rb22 ? worksBlue : spec.base;

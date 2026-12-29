@@ -13,11 +13,9 @@ const angles = [
 function useStudio(canvas, name, paint, view) {
   const [studio, setStudio] = useState(null);
   const [ready, setReady] = useState(false);
-  const hasTeam = Boolean(name);
   useEffect(() => {
     const node = canvas.current;
     if (
-      !hasTeam ||
       navigator.connection?.saveData ||
       !window.WebGL2RenderingContext ||
       !window.ResizeObserver ||
@@ -55,10 +53,12 @@ function useStudio(canvas, name, paint, view) {
       setStudio(null);
       setReady(false);
     };
-  }, [canvas, hasTeam]);
+  }, [canvas]);
 
   useEffect(() => {
-    if (studio && name) setReady(studio.setTeam(name, paint));
+    // The session catalogue and roster can take longer than the mesh.
+    // Keep one orbit and one renderer while the selected entry changes.
+    if (studio) setReady(studio.setTeam(name, paint));
   }, [studio, name, paint]);
 
   useEffect(() => {
@@ -120,7 +120,7 @@ export default function GridPreview({ team, race, round }) {
       }}
     >
       <figcaption>
-        <strong>{name || "Constructor study"}</strong>
+        <strong>{name || "FrontWing"}</strong>
         <span>
           {round ? "R" + String(round).padStart(2, "0") + " / " : ""}
           {race || "Garage"}
@@ -135,9 +135,13 @@ export default function GridPreview({ team, race, round }) {
         <span className="grid-preview-number" aria-hidden="true">
           {round ? String(round).padStart(2, "0") : "GP"}
         </span>
-        {!ready && <GarageShowcar team={team} />}
+        {!ready &&
+          (name ? (
+            <GarageShowcar team={team} />
+          ) : (
+            <img src="/studio/view-0.webp" alt="" width="1620" height="783" />
+          ))}
         <canvas
-          key={name ? "model" : "empty"}
           ref={canvas}
           aria-hidden={!ready}
           role="slider"
