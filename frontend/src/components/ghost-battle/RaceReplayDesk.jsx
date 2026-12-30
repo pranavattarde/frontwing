@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircuitCanvas3D } from "./CircuitCanvas3D";
 import { CornerDNA } from "./CornerDNA.jsx";
+import { ReplayDirector } from "../replay-engineer/ReplayDirector";
 import { BattleStudio } from "./BattleStudio";
 import { TelemetryAnalysis } from "./TelemetryAnalysis";
 import { ReplayEngineer } from "../replay-engineer/ReplayEngineer";
@@ -459,6 +460,18 @@ export function RaceReplayDesk({ data, onEdit }) {
           best={data.session_best_sectors}
         />
       </div>
+      <ReplayDirector
+        {...{ data, focus, against, current, playing }}
+        locked={!!capture}
+        onPause={() => setPlaying(false)}
+        onCue={(cue, play) => {
+          seek(cue.time);
+          setFocus(cue.code);
+          setCamera(cue.camera);
+          if (cue.rival) setScene((s) => ({ ...s, rival: cue.rival }));
+          setPlaying(play);
+        }}
+      />
       <CornerDNA
         drivers={data.drivers}
         focus={focus}

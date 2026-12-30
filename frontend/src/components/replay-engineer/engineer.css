@@ -1,4 +1,5 @@
 .re-engineer {
+  --keyline:var(--rule);
   color: var(--ink);
   background: var(--paper);
   border-top: 1px solid var(--rule);
@@ -6,6 +7,35 @@
   font: 400 0.94rem/1.5 var(--font-body);
   overflow-wrap: anywhere;
 }
+.re-direct .re-ask input {
+  border:1px solid var(--rule);
+  background:var(--panel);
+  color:var(--ink);
+  min-width:0;
+  flex:1 1 16rem;
+  padding:.68rem .8rem;
+  font:500 1rem/1.4 var(--font-body);
+}
+.re-direct .re-choices { margin:.65rem 0; }
+.re-direct form small { margin:.45rem 0; }
+.re-direct .re-interior { padding-bottom:.65rem; }
+.re-direct .re-answer button+button {margin-left:.45rem;}
+.director-caption {
+  position:absolute;
+  z-index:5;
+  left:2%; right:2%; bottom:18%;
+  margin:auto;
+  width:fit-content;
+  max-width:96%;
+  padding:.38rem .7rem;
+  color:#f3f4f5;
+  background:#141821ed;
+  font:600 clamp(.72rem,1.8cqw,.9rem)/1.4 var(--font-body);
+  display:flex;
+  align-items:center;
+  gap:.8rem;
+}
+.director-caption button { font:inherit; background:#a51a12; color:inherit; padding:.48rem .7rem; border:0; cursor:pointer; }
 .re-engineer summary {
   cursor: pointer;
   padding-block: 0.9rem;

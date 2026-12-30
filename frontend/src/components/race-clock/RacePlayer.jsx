@@ -13,6 +13,7 @@ import { CircuitCanvas3D } from "../ghost-battle/CircuitCanvas3D";
 import { BattleStudio } from "../ghost-battle/BattleStudio";
 import { TelemetryAnalysis } from "../ghost-battle/TelemetryAnalysis";
 import { ReplayEngineer } from "../replay-engineer/ReplayEngineer";
+import { ReplayDirector } from "../replay-engineer/ReplayDirector";
 import { lapClock } from "../ghost-battle/RaceReplayDesk";
 import { sampleAtTime } from "../ghost-battle/replayMath";
 import { raceIndex, lapAt, raceUrl, timingAt } from "./raceTime";
@@ -422,6 +423,26 @@ function RaceClock({ session, index, refresh }) {
           })}
         </nav>
       )}
+      <ReplayDirector
+        data={{
+          drivers,
+          session_id: session.id,
+          index,
+          moments: record.value?.moments,
+        }}
+        focus={selected || focus}
+        against={scene.rival}
+        current={current}
+        playing={play}
+        locked={!!capture}
+        onPause={() => setPlay(false)}
+        onCue={(cue, resume) => {
+          goTo(cue.code, cue.time);
+          setCamera(cue.camera);
+          if (cue.rival) setScene((s) => ({ ...s, rival: cue.rival }));
+          setPlay(resume);
+        }}
+      />
       <BattleStudio
         title={session.year + " " + session.name + " / Race replay"}
         ready={stream.ready && drivers.length > 0}
@@ -479,7 +500,12 @@ function Recording({ session }) {
     ])
       .then(([manifest, roster]) => {
         if (!req.signal.aborted)
-          setState({ index: { ...raceIndex(manifest, session, roster?.drivers), weather: roster?.weather } });
+          setState({
+            index: {
+              ...raceIndex(manifest, session, roster?.drivers),
+              weather: roster?.weather,
+            },
+          });
       })
       .catch((error) => {
         if (!req.signal.aborted) setState({ error: error.message });

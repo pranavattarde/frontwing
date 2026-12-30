@@ -4,6 +4,7 @@ import { submitEngineerQuery } from "@/lib/api";
 import { finishTurn } from "@/lib/pendingInvestigations";
 import { explain, engineerRequest, stamp } from "./evidence.js";
 import "./engineer.css";
+import { ReadAnswer } from "./LocalSpeech";
 
 const questions = [
   ["instant", "Compare inputs"],
@@ -12,7 +13,7 @@ const questions = [
   ["sectors", "Biggest sector gap"],
 ];
 
-function VoiceInput({ onText, onPause }) {
+export function VoiceInput({ onText, onPause }) {
   const Recognition =
     window.SpeechRecognition || window.webkitSpeechRecognition;
   const voice = useRef(null);
@@ -209,6 +210,7 @@ function EngineerPanel({ data, a, b, current, onSeek, onPause }) {
           <article key={i} className="re-answer">
             <h3>{turn.question}</h3>
             <p>{turn.answer}</p>
+            <ReadAnswer text={turn.answer} />
             <button type="button" onClick={() => onSeek(turn.time)}>
               Return to {stamp(turn.time)}
             </button>
