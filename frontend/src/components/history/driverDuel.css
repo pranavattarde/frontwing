@@ -1,5 +1,5 @@
 .driver-duel {
-  scroll-margin-block-start: 9rem;
+  scroll-margin-block-start: .6rem;
   --duel-mono: 650 0.75rem/1.45 var(--font-mono, monospace);
   --duel-line: var(--keyline, var(--rule));
   color: var(--ink);
@@ -14,6 +14,8 @@
   letter-spacing: -0.03em;
   margin: 0.4rem 0 1.25rem;
 }
+.driver-duel .desk-rubric { flex-wrap: wrap; row-gap: .35rem; }
+.driver-duel .desk-rubric span { letter-spacing: .02em; color: var(--muted); }
 .driver-duel .duel-round h3 {
   margin: 0.95rem 0 0.4rem;
   font: italic 800 clamp(1.35rem, 2.5vw, 2.2rem)/1.08 var(--font-display);

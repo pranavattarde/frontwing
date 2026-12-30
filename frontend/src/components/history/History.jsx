@@ -573,6 +573,17 @@ export default function History() {
     (filters.size ? "?" + filters : "");
   const record = useRaceData(path, true);
   const year = query.get("year") || record.value?.year;
+  // A shared duel can render from static files before the live history
+  // request finishes. Keep the incoming panels below its scroll target.
+  const sharedRound = query.get("duel");
+  const duel = !teams && (
+    <DriverDuel
+      year={Number(year)}
+      driver={query.get("driver")?.toUpperCase() || undefined}
+      rival={query.get("against")?.toUpperCase() || undefined}
+      roundId={sharedRound}
+    />
+  );
   const tabLink = (tab) =>
     "/history?tab=" + tab + (year ? "&year=" + encodeURIComponent(year) : "");
   return (
@@ -614,6 +625,7 @@ export default function History() {
           </Link>
         </nav>
       </header>
+      {sharedRound && duel}
       {record.value && record.error && <LoadStatus record={record} />}
       {record.value?.stale && (
         <p role="status" className="desk-notice">
@@ -638,14 +650,7 @@ export default function History() {
           )}
         </div>
       )}
-      {!teams && (
-        <DriverDuel
-          year={Number(year)}
-          driver={query.get("driver")?.toUpperCase() || undefined}
-          rival={query.get("against")?.toUpperCase() || undefined}
-          roundId={query.get("duel")}
-        />
-      )}
+      {!sharedRound && duel}
     </main>
   );
 }

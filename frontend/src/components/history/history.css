@@ -407,9 +407,11 @@
   }
   .hist-overflow th:first-child {
     max-width: 35vw;
-    white-space: normal;
+    min-width: 6ch;
+    white-space: nowrap;
   }
   .hist-overflow button {
+    white-space: normal;
     padding-block: 0.25rem;
   }
 }
