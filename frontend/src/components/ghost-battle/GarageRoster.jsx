@@ -157,7 +157,10 @@ export function GarageRoster({ teams, selected, onTeam, onDriver }) {
                     />
                     <span className="garage-driver-copy">
                       <span className="garage-driver-code">
-                        {driver.code} <small>#{driver.number}</small>
+                        {driver.code}{" "}
+                        {driver.number != null && (
+                          <small>#{driver.number}</small>
+                        )}
                       </span>
                       <span className="garage-surname">
                         {driver.last_name || driver.name}

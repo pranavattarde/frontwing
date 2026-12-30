@@ -52,7 +52,7 @@ function flaps(g, matrix, joints) {
   for (let i = 0; i < joints.length; i++) joints[i] = joints[root(i)];
 }
 
-function keepDetail(name, { min, max }) {
+function keepDetail(name, { min, max }, keepNumber) {
   // Only the decals extend aft of these cutoffs. Keep the yellow nose and
   // intake, plus the blue and yellow buttons on the steering wheel.
   if (name === "Yellow") return max.x < 0.15;
@@ -62,7 +62,7 @@ function keepDetail(name, { min, max }) {
     min.x > -1.64 && max.x < -1.425 && min.y > 0.69 && edge < 0.1;
   const sideNumber =
     min.x > 1.01 && max.x < 1.195 && min.y > 0.75 && edge < 0.15;
-  if (noseNumber || sideNumber) return true;
+  if (noseNumber || sideNumber) return keepNumber;
   if (name === "White") return false;
   const rainLight = min.x > 2.03 && max.x < 2.05 && max.y < 0.38 && edge < 0.04;
   const harness = min.x > -0.7 && max.x < -0.43 && edge < 0.13;
@@ -70,17 +70,17 @@ function keepDetail(name, { min, max }) {
   return rainLight || harness || buttons;
 }
 
-function removeDecals(mesh) {
+function removeDecals(mesh, keepNumber) {
   const g = mesh.geometry;
   const { bounds, root } = surfaces(g, mesh.matrixWorld);
   const keep = new Uint8Array(g.attributes.position.count);
   for (const [id, box] of bounds)
-    keep[id] = Number(keepDetail(mesh.material.name, box));
+    keep[id] = Number(keepDetail(mesh.material.name, box, keepNumber));
   const indices = g.index.array.filter((i) => keep[root(i)]);
   g.setIndex(new BufferAttribute(indices, 1));
 }
 
-export function tagJoints(mesh) {
+export function tagJoints(mesh, keepNumber = true) {
   const name = mesh.material.name;
   const g = mesh.geometry;
   const positions = g.attributes.position;
@@ -88,7 +88,7 @@ export function tagJoints(mesh) {
   if (/^(Wheel_|Rubber|Tire_Paint).*V4$/.test(name)) joints.fill(JOINT.wheel);
   if (name === "BrakeCaliper") joints.fill(JOINT.caliper);
   if (name === "Carbon") flaps(g, mesh.matrixWorld, joints);
-  if (/^(Red|White|Blue|Yellow)$/.test(name)) removeDecals(mesh);
+  if (/^(Red|White|Blue|Yellow)$/.test(name)) removeDecals(mesh, keepNumber);
   if (/^(Carbon|Leather|Glass|Red|Blue|Yellow|Gold|BrakeMetal)$/.test(name)) {
     const v = new Vector3();
     for (let i = 0; i < positions.count; i++) {

@@ -1,80 +1,21 @@
 import {
-  CanvasTexture,
   Color,
-  Mesh,
-  MeshBasicMaterial,
   PerspectiveCamera,
-  PlaneGeometry,
   Scene,
   Vector3,
   Vector4,
   WebGLRenderer,
 } from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
+import { footprint, loadChassis } from "./chassis";
 import { dress, stencil, worksBlue } from "./finish";
 import { JOINT } from "./articulation";
 import { createMechanics } from "./mechanics";
 import { bindPointer, inspectionCamera, makePicker } from "./inspection";
 import { wheelDisplay } from "./wheelDisplay";
 
-// Baked contact patches sit on the ground plane and rotate with the model.
-export function footprint() {
-  const surface = document.createElement("canvas");
-  surface.width = 768;
-  surface.height = 384;
-  const ctx = surface.getContext("2d");
-  ctx.translate(384, 192);
-  ctx.scale(96, 96);
-  function patch(x, z, w, h, density) {
-    ctx.save();
-    ctx.translate(x, z);
-    ctx.scale(w, h);
-    const falloff = ctx.createRadialGradient(0, 0, 0, 0, 0, 1);
-    falloff.addColorStop(0, "rgba(0,0,0," + density + ")");
-    falloff.addColorStop(0.46, "rgba(0,0,0," + density * 0.74 + ")");
-    falloff.addColorStop(1, "rgba(0,0,0,0)");
-    ctx.fillStyle = falloff;
-    ctx.fillRect(-1, -1, 2, 2);
-    ctx.restore();
-  }
-  patch(-0.24, 0, 3.18, 1.4, 0.74);
-  patch(0.24, 0, 2.46, 0.97, 0.9);
-  patch(-2.72, 0, 0.5, 1.17, 0.68);
-  for (const x of [-1.7, 1.7])
-    for (const z of [-0.81, 0.81]) {
-      patch(x, z, 0.59, 0.36, 0.71);
-      patch(x, z, 0.265, 0.204, 1);
-    }
-  const floor = new Mesh(
-    new PlaneGeometry(8, 4),
-    new MeshBasicMaterial({
-      map: new CanvasTexture(surface),
-      transparent: true,
-      depthWrite: false,
-    }),
-  );
-  floor.rotation.x = -Math.PI / 2;
-  floor.position.y = -0.001;
-  return floor;
-}
-
 export async function createScene(canvas, signal, context, host = canvas) {
   const small = matchMedia("(max-width: 760px)").matches;
-  const file = small ? "/studio/fw-lite.glb" : "/studio/fw.glb";
-  const response = await fetch(file, { signal });
-  if (!response.ok) throw new Error("Show car unavailable");
-  const bytes = await response.arrayBuffer();
-  const { scene: car } = await new GLTFLoader()
-    .setMeshoptDecoder(MeshoptDecoder)
-    .parseAsync(bytes, "");
-  if (signal.aborted) {
-    car.traverse((o) => {
-      o.geometry?.dispose();
-      o.material?.dispose();
-    });
-    signal.throwIfAborted();
-  }
+  const car = await loadChassis(small, signal);
   const renderer = new WebGLRenderer({
     canvas,
     context,
@@ -93,6 +34,7 @@ export async function createScene(canvas, signal, context, host = canvas) {
     red: { value: new Color(0.92, 0.009, 0.002) },
     trim: { value: new Color(0.0121, 0.01265, 0.0143) },
     sweep: { value: 0 },
+    pattern: { value: 0 },
     works: { value: 1 },
     garage: { value: 0 },
     actuation: { value: new Vector4() },
@@ -172,12 +114,19 @@ export async function createScene(canvas, signal, context, host = canvas) {
     failed = true;
   };
 
-  function livery(text, accent = "#ed2016", trim = "#191b20", sweep = 0) {
+  function livery(
+    text,
+    accent = "#ed2016",
+    trim = "#191b20",
+    sweep = 0,
+    pattern = 0,
+  ) {
     uniforms.lettering.value.dispose();
     uniforms.lettering.value = stencil(text);
     uniforms.red.value.set(accent);
     uniforms.trim.value.set(trim);
     uniforms.sweep.value = sweep;
+    uniforms.pattern.value = pattern;
     uniforms.works.value = Number(!text || /red bull|rbr/i.test(text));
     uniforms.garage.value = Number(Boolean(text));
   }

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { fetchGhostBattleRoster } from "@/lib/api";
 import { atPoint } from "@/lib/raceEvidence";
+import { lapCompound, replayEntry } from "../race-clock/replayEntry";
 import { CircuitCanvas3D } from "./CircuitCanvas3D";
 import { sampleAtTime } from "./replayMath";
 
@@ -37,20 +38,16 @@ function sceneFor(session, entries, laps) {
   const same = laps[0].code === laps[1].code;
   const drivers = traced.map(({ code, lap, data }) => {
     const result = session.drivers?.find((d) => d.code === code);
-    const entry = entries.find((d) => d.code === code);
+    const entry = entries?.find((d) => d.code === code);
     const label = code + " L" + lap;
     const motor = data.powertrain?.map(([t,g,rpm,drs])=>({t,g,rpm,drs}));
     return {
       code: same ? label : code,
       label,
-      driver_code: code,
-      number: entry?.number,
-      team_name: entry?.team_name || result?.team,
-      team_color: entry?.team_color || result?.team_color,
+      ...replayEntry(code, data, entry, result),
       name: result?.name || code,
       lap_time_s: data.car.at(-1)[1],
-      compound: result?.stints?.find((s) => s.first <= lap && s.last >= lap)
-        ?.compound,
+      compound: lapCompound(data.compound, lap, result?.stints),
       telemetry: data.xy.map((point) => {
         const [x, y, z] = convert(point);
         return { t: point[0], x, y, z };
@@ -77,12 +74,14 @@ export default function LapReplay({
   playing,
   clock,
 }) {
-  const [entries, setEntries] = useState([]);
+  const [roster, setRoster] = useState(null);
+  const entries = roster?.id === session.id ? roster.drivers : null;
   useEffect(() => {
     const request = new AbortController();
     fetchGhostBattleRoster(session.id, request.signal)
       .then((v) => {
-        if (!request.signal.aborted && v?.drivers) setEntries(v.drivers);
+        if (!request.signal.aborted && v?.drivers)
+          setRoster({ id: session.id, drivers: v.drivers });
       })
       .catch(() => {}); // Optional numbers and colours. The classification still identifies the team.
     return () => request.abort();

@@ -2,6 +2,7 @@ import { Lettering } from "@/components/studio/Lettering";
 import { useState, useEffect, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { RaceReplayDesk } from "@/components/ghost-battle/RaceReplayDesk";
+import { replayEntry } from "@/components/race-clock/replayEntry";
 import F1Dropdown from "@/components/ghost-battle/F1Dropdown";
 import { GarageRoster } from "@/components/ghost-battle/GarageRoster";
 import GridPreview from "@/components/ghost-battle/grid-preview/GridPreview";
@@ -227,7 +228,7 @@ export function GhostBattle3D() {
         shared: shared === true,
         drivers: data.drivers.map((driver) => ({
           ...driver,
-          number: driver.number ?? entries.get(driver.code)?.number,
+          ...replayEntry(driver.code, driver, entries.get(driver.code)),
         })),
       });
       setEditing(false);

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { lapCompound, replayEntry } from "./replayEntry.js";
 import {
   raceIndex,
   lapAt,
@@ -26,6 +27,68 @@ const manifest = {
   ],
 };
 const index = raceIndex(manifest, { drivers: [] });
+test("replay identity prioritises the recorded session, never the lap or grid number", () => {
+  const roster = {
+    number: "33",
+    team_name: "Red Bull Racing",
+    team_color: "#3671C6",
+  };
+  assert.deepEqual(replayEntry("VER", { driver_number: "1" }, roster), {
+    driver_code: "VER",
+    number: 1,
+    team_name: "Red Bull Racing",
+    team_color: "#3671C6",
+  });
+  assert.equal(replayEntry("VER", { number: 0 }, roster).number, 33);
+  assert.equal(
+    replayEntry("VER", { grid_position: 2, lap_number: 11 }).number,
+    null,
+  );
+  const stints = [{ first: 1, last: 20, compound: "hard" }];
+  assert.equal(lapCompound("soft", 20, stints), "SOFT");
+  assert.equal(lapCompound("UNKNOWN", 20, stints), "HARD");
+  assert.equal(lapCompound(null, 21, stints), null);
+});
+
+test("tyres change on each car's own lap clock and rewind with the replay", () => {
+  const race = raceIndex(
+    {
+      ...manifest,
+      laps: manifest.laps.map((lap) => ({
+        ...lap,
+        number: lap.driver === "A" ? 44 : 16,
+        compound: lap.lap === 1 ? "MEDIUM" : null,
+      })),
+    },
+    {
+      drivers: ["A", "B"].map((code) => ({
+        code,
+        team: "Ferrari",
+        stints: [{ first: 2, last: 2, compound: "SOFT" }],
+      })),
+    },
+    [{ code: "A", team_color: "#E80020" }],
+  );
+  const [a, b] = describeSegment(race, {
+    session_id: "race",
+    revision: 1,
+    drivers: ["A", "B"].map((code) => ({
+      code,
+      xy: [
+        [79, 50, 40, 2],
+        [81, 120, 400, 2],
+      ],
+    })),
+  });
+  assert.equal(a.number, 44);
+  assert.equal(a.team_color, "#E80020");
+  assert.equal(b.team_name, "Ferrari");
+  assert.equal(a.compoundAt(80), "SOFT");
+  assert.equal(b.compoundAt(80), "MEDIUM");
+  assert.equal(a.compoundAt(79), "MEDIUM");
+  assert.equal(b.compoundAt(175), null);
+});
+
 test("a crossing fills only subsecond timing drift and leaves source durations intact", () => {
   const laps = [
     {

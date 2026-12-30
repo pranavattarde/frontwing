@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { garageSpec } from "./garageModels.js";
 import { bodyBatch, chassis } from "./replayBody.js";
 
-const compoundColors = {
+export const compoundColors = {
   SOFT: "#e73d38",
   MEDIUM: "#f6c541",
   HARD: "#f7f5e9",

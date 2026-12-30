@@ -1,3 +1,5 @@
+import { lapCompound, replayEntry } from "./replayEntry.js";
+
 export function raceIndex(manifest, session, roster = []) {
   const { centerline, duration_s, chunk_s } = manifest;
   if (
@@ -6,10 +8,11 @@ export function raceIndex(manifest, session, roster = []) {
     !(duration_s > 0 && chunk_s > 0)
   )
     throw Error("This race has no usable circuit trace yet.");
-  const entries = new Map(
-    session.drivers.map((d) => [d.code, { ...d, team_name: d.team }]),
-  );
-  for (const d of roster) entries.set(d.code, { ...entries.get(d.code), ...d });
+  const entries = new Map(session.drivers.map((d) => [d.code, d]));
+  for (const d of roster) {
+    const result = entries.get(d.code);
+    entries.set(d.code, { ...result, ...d, ...replayEntry(d.code, d, result) });
+  }
   const timed = manifest.laps
     .filter((r) => Number.isFinite(r.start) && r.lap > 0)
     .map((r) => ({ ...r }))
@@ -19,6 +22,11 @@ export function raceIndex(manifest, session, roster = []) {
     jumps = new Map(),
     best = [null, null, null];
   for (const lap of timed) {
+    lap.compound = lapCompound(
+      lap.compound,
+      lap.lap,
+      entries.get(lap.driver)?.stints,
+    );
     if (!byDriver.has(lap.driver)) byDriver.set(lap.driver, []);
     const laps = byDriver.get(lap.driver);
     const previous = laps.at(-1);
@@ -108,10 +116,9 @@ export function describeSegment(index, payload) {
     );
     rows.push({
       code: row.code,
-      number: row.number ?? entry.number,
+      ...replayEntry(row.code, row, index.byDriver.get(row.code)?.[0], entry),
       name: entry.name || row.code,
-      team_name: entry.team_name,
-      team_color: entry.team_color,
+      compoundAt: (t) => lapAt(index, row.code, t)?.compound ?? null,
       telemetry,
       car_samples,
       quality: row.quality,

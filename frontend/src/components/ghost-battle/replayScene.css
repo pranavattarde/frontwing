@@ -121,6 +121,13 @@
     border-top: 1px solid var(--panel);
   }
 }
+.replay-motion-note {
+  display: block;
+  padding: .44rem .7rem;
+  font: 500 .74rem/1.4 var(--font-body);
+  color: var(--ink);
+  background: var(--panel);
+}
 .trace-legend {
   display: flex;
   flex-wrap: wrap;
@@ -340,7 +347,7 @@ html:has(.replay-expanded) :is(.battle-replay-target, .ev-replay) {
   border-right: 1px solid #575967;
   cursor: pointer;
 }
-.replay-view .camera-tools button:nth-child(3) {
+.replay-view .camera-tools button:nth-child(n+3) {
   font-size: 0.78rem;
 }
 .replay-view .camera-tools button:is(:focus-visible, :active) {

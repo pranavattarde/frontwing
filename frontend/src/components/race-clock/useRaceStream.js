@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { getBackendUrl } from "@/lib/api";
+import { alignRaceRoll } from "../ghost-battle/replayKinematics";
 import { chunkIndex, describeSegment } from "./raceTime";
 
 function pause(signal, ms) {
@@ -44,6 +45,7 @@ export function useRaceStream(index, time, playing) {
   const manifest = index.manifest;
   const number = chunkIndex(manifest, time);
   const pending = useRef(new Map()),
+    phases = useRef(new Map()),
     cache = useRef(new Map());
   const [version, bump] = useState(0);
   const [error, setError] = useState(null);
@@ -57,6 +59,7 @@ export function useRaceStream(index, time, playing) {
       for (const req of pending.current.values()) req.abort();
       pending.current.clear();
       cache.current.clear();
+      phases.current.clear();
     },
     [index],
   );
@@ -78,7 +81,16 @@ export function useRaceStream(index, time, playing) {
           if (req.signal.aborted) return;
           if (data.index !== n || data.revision !== manifest.revision)
             throw Error("Recording revised. Reload to sync timing.");
-          cache.current.set(n, data);
+          const drivers = describeSegment(index, data);
+          for (const driver of drivers) {
+            driver.raceRoll = alignRaceRoll(
+              driver,
+              index.circuit.units_per_metre,
+              data,
+              phases.current,
+            );
+          }
+          cache.current.set(n, { data, drivers });
           bump((v) => v + 1);
         })
         .catch((e) => {
@@ -90,12 +102,8 @@ export function useRaceStream(index, time, playing) {
     }
     const id = setTimeout(() => wanted.forEach(request), 130);
     return () => clearTimeout(id);
-  }, [number, next, attempt, manifest]);
-  const data = cache.current.get(number);
-  const drivers = useMemo(
-    () => (data ? describeSegment(index, data) : []),
-    [data, index],
-  );
+  }, [number, next, attempt, manifest, index]);
+  const { data, drivers = [] } = cache.current.get(number) || {};
   return {
     number,
     drivers,

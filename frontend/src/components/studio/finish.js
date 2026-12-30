@@ -1,21 +1,46 @@
 import { CanvasTexture, DoubleSide, ShaderMaterial } from "three";
-import { articulation, tagJoints } from "./articulation";
-import { fitHardware } from "./hardware";
+import { articulation, tagJoints } from "./articulation.js";
+import { fitHardware } from "./hardware.js";
 
 export const worksBlue = "#123a85";
 
 // One atlas for the sidepods and the smaller front wing and nose marks.
 // Project in metres so the two resolutions and both sides stay registered.
-export function stencil(text = "FRONTWING") {
+export function stencil(text = "FRONTWING", plate) {
   const surface = document.createElement("canvas");
-  surface.width = 1024;
-  surface.height = 512;
+  surface.width = plate?.lite ? 512 : 1024;
+  surface.height = surface.width / 2;
   const ctx = surface.getContext("2d");
+  if (plate?.lite) ctx.scale(0.5, 0.5);
   ctx.fillStyle = "white";
   ctx.textBaseline = "middle";
   ctx.textAlign = "center";
   ctx.font = "italic 1000 178px Arial, sans-serif";
   ctx.fillText(text.toUpperCase(), 512, 141, 980);
+  if (plate) {
+    // The lower tiles carry the race number and a chase-facing identifier.
+    ctx.font = "italic 1000 302px Arial, sans-serif";
+    ctx.strokeStyle = "black";
+    ctx.lineWidth = 22;
+    ctx.lineJoin = "round";
+    ctx.strokeText(plate.number ?? plate.code, 241, 401, 420);
+    ctx.fillText(plate.number ?? plate.code, 241, 401, 420);
+    ctx.font = "italic 1000 235px Arial, sans-serif";
+    ctx.fillText(
+      [plate.code, plate.number].filter(Boolean).join("  "),
+      759,
+      405,
+      475,
+    );
+  } else {
+    studioMarks(ctx);
+  }
+  const texture = new CanvasTexture(surface);
+  texture.anisotropy = 4;
+  return texture;
+}
+
+function studioMarks(ctx) {
   ctx.save();
   ctx.translate(68, 266);
   ctx.scale(6, 6);
@@ -34,9 +59,6 @@ export function stencil(text = "FRONTWING") {
     ctx.lineTo(548, 339);
     ctx.fill();
   }
-  const texture = new CanvasTexture(surface);
-  texture.anisotropy = 4;
-  return texture;
 }
 
 const vertexShader = `
@@ -44,10 +66,18 @@ const vertexShader = `
   #ifdef TOUR
     uniform vec3 separation;
   #endif
-  varying vec3 world, surfaceNormal, baked, localPoint;
+  varying vec3 world, surfaceNormal, panelNormal, baked, localPoint;
   varying float steering;
   void main() {
-    vec4 point = modelMatrix * vec4(position, 1.);
+    #ifdef REPLAY
+      // Replay geometry is already in chassis metres. Apply the car's
+      // track pose only after steering and wheel rotation about local hubs.
+      vec4 point = vec4(position, 1.);
+      panelNormal = normal;
+    #else
+      vec4 point = modelMatrix * vec4(position, 1.);
+      panelNormal = mat3(modelMatrix) * normal;
+    #endif
     // Seat the two thumb buttons on the outer switch wells. The source
     // placement covers the left/right indicators of the wider display.
     #ifdef RED
@@ -55,8 +85,12 @@ const vertexShader = `
     #endif
     localPoint = point.xyz;
     steering = joint == 3. ? 1. : 0.;
-    surfaceNormal = mat3(modelMatrix) * normal;
+    surfaceNormal = panelNormal;
     articulate(point.xyz, surfaceNormal);
+    #ifdef REPLAY
+      point = modelMatrix * point;
+      surfaceNormal = mat3(modelMatrix) * surfaceNormal;
+    #endif
     #ifdef TOUR
       if (joint == 1. || joint == 2.) {
         point.z += sign(localPoint.z) * separation.x;
@@ -73,12 +107,17 @@ const vertexShader = `
 `;
 
 const fragmentShader = `
-  varying vec3 world, surfaceNormal, baked, localPoint;
+  varying vec3 world, surfaceNormal, panelNormal, baked, localPoint;
   varying float highlight, steering;
   uniform sampler2D lettering;
   uniform sampler2D instruments;
-  #ifdef TOUR
+  #if defined(TOUR) || defined(REPLAY)
     uniform vec3 compound;
+  #endif
+  #ifdef REPLAY
+    uniform float replayFade;
+  #endif
+  #ifdef TOUR
     uniform float scan;
   #endif
   uniform vec3 paint;
@@ -86,6 +125,7 @@ const fragmentShader = `
   uniform vec3 red;
   uniform vec3 trim;
   uniform float sweep;
+  uniform float pattern;
   uniform float works;
   uniform float garage;
   const vec3 graphite = vec3(.012,.014,.019);
@@ -106,9 +146,21 @@ const fragmentShader = `
     vec2 mask = step(abs(uv-.5),vec2(.499));
     return texture2D(lettering, origin + clamp(uv,.001,.999) * size).a * mask.x * mask.y;
   }
+  #ifdef REPLAY
+    // Keep one continuous outline across a two-tone engine cover, even
+    // when a bright reflection would wash out the number underneath.
+    vec3 numberInk(vec3 base, vec2 uv, inout float gloss) {
+      vec2 mask = step(abs(uv-.5),vec2(.499));
+      vec4 decal = texture2D(lettering, clamp(uv,.001,.999) * .5);
+      float opacity = mask.x * mask.y * decal.a;
+      gloss *= 1. - .94*opacity;
+      return mix(base, mix(graphite,enamel,decal.r), opacity);
+    }
+  #endif
   void main() {
     vec3 n = normalize(surfaceNormal);
     if (!gl_FrontFacing) n = -n;
+    vec3 panel = normalize(panelNormal) * (gl_FrontFacing ? 1. : -1.);
     vec3 v = normalize(cameraPosition - world);
     vec3 r = reflect(-v,n);
     float facing = clamp(dot(n,v),0.,1.);
@@ -122,10 +174,14 @@ const fragmentShader = `
     float radius = length(hub);
     #if defined(PAINTED)
       base = paint;
+      gloss = .235;
       float edge = x - .61*y + .29*z - sweep*.61;
       vec3 tip = mix(red,gold,works);
       // Sweep up from the undercut into the engine cover, with an inset keyline.
       float arc = y - .775 + .30*(x-.265)*(x-.265) + z*.16 - sweep*.115;
+      if (pattern == 1.) arc = y - .91 + .22*x + .22*z;
+      if (pattern == 2.) arc = y - .67 - .20*abs(x-.19);
+      if (pattern == 3.) arc = y - .74 + .09*sin(7.*x) + .16*z;
       if (x>-.63 && y>.68 && z<.29) {
         if (arc<.13 && arc>-.099) base = red;
         if (arc<-.11 && arc>-.121) base = tip;
@@ -135,28 +191,42 @@ const fragmentShader = `
         float spine = z / max(.095,.178+.065*(x+1.75));
         if (spine>.66) base = trim;
         if (spine>.71 && spine<.79) base = red;
+        if (pattern == 1. && spine<.107) base = red;
+        if (pattern == 2. && spine>.44) base = trim;
+        if (pattern == 3. && abs(spine-.51)<.039) base = red;
         if (x< -2.44) base = red;
         if (x< -2.52) base = tip;
-        if (y>.445 && n.y>.53 && x< -1.77) {
+        #ifdef REPLAY
+        if (panel.y>.36) {
+          vec2 uv = vec2(-localPoint.z/.32,-(x+1.66)/.418)+.5;
+          base = numberInk(base,uv,gloss);
+        }
+        #else
+        if (y>.445 && panel.y>.53 && x< -1.77) {
           vec2 uv = vec2(localPoint.z/.21,(x+2.055)/.17)+.5;
           base = mix(base,enamel,printInk(uv,vec2(0.),vec2(.5)));
         }
+        #endif
       } else if (x< -2.1 && z>.31) {
         base = mix(trim,paint,.44);
         if (z>.87) {
           float d = x + y*.79;
           if (d < -2.31 || y<.115) base = red;
           if (abs(d+2.285)<.006) base = tip;
-          vec2 uv = vec2((x+2.371)*sign(n.z)/.321,(y-.24)/.18)+.5;
+          vec2 uv = vec2((x+2.371)*sign(panel.z)/.321,(y-.24)/.18)+.5;
           base = mix(base,enamel,printInk(uv,vec2(0.),vec2(.5)));
         }
       } else {
         float line = y - .315 - .10*edge - .08*edge*edge + sweep*.1;
+        if (pattern == 1.) line = y - .26 - .15*x;
+        if (pattern == 2.) line = y - .32 + .12*x - .19*x*x;
+        if (pattern == 3.) line = y - .25 + .09*sin(6.*x) - .14*x;
         if (line<.0) base = trim;
         if (line>.012 && line<.056) base = red;
         if (abs(line-.065)<.004) base = tip;
         if (y>.605 && z>.31) base = mix(base,paint*1.52,.73*smoothstep(.605,.705,y));
-        if (x>-.51 && z>.32 && n.y>.44) {
+        if (pattern == 2. && z>.34 && y>.56+.23*x) base = trim;
+        if (x>-.51 && z>.32 && panel.y>.44) {
           // Tapered radiator outlets on the inboard shoulder of each sidepod.
           float rib = (x + .53*z + .12)*16.;
           float width = .087 - .003*floor(rib);
@@ -170,7 +240,7 @@ const fragmentShader = `
           if (edge< -1.47) base = trim;
           if (abs(edge+1.42)<.035) base = red;
         }
-        if (z>.35 && abs(n.z)>.18 && y<.64) {
+        if (z>.35 && abs(panel.z)>.18 && y<.64) {
           vec2 uv = vec2((x-.135)*side/1.07, (y-.498)/.196)+.5;
           vec3 ink = dot(base,vec3(.333))>.42 ? graphite : enamel;
           base = mix(base,ink,printInk(uv,vec2(0.,.5),vec2(1.,.5)));
@@ -178,7 +248,17 @@ const fragmentShader = `
       }
       if (y>.756 && x<-.68 && z>.38) base = red;
       if (x>-.253 && x<-.12 && y>.86 && z<.105) base = graphite;
-      gloss = .235;
+      #ifdef REPLAY
+        if (x>.68 && z<.28 && abs(panel.z)>.3) {
+          vec2 uv = vec2((x-1.06)*side/.408, (y-.82)/.192)+.5;
+          base = numberInk(base,uv,gloss);
+        }
+        if (x > -1.32 && x < -.45 && y < .72 && z < .27 &&
+            (panel.z*side < -.18 || (panel.x > .3 && z < .215))) {
+          base = graphite * (1. + .35*weave(vec2(x+z,y)));
+          gloss = .045;
+        }
+      #endif
       blur = .044;
     #elif defined(YELLOW)
       base = mix(red,gold,works);
@@ -199,11 +279,20 @@ const fragmentShader = `
       float grain = fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.00584))));
       float ring = strip(radius-.352,.0009,.0015) + strip(radius-.259,.001,.0015);
       base = vec3(.95,.976,1.)*(rubber + .005*grain + .009*ring);
+      #ifdef REPLAY
+        // Mould lines and a faint scuff on the rotating tread, in wheel
+        // coordinates so they stay attached while the front hubs steer.
+        float axial = z - (x < 0. ? .81 : .765);
+        float seam = strip(abs(axial)-.056,.00085,.002);
+        float tread = smoothstep(.353,.366,radius);
+        float scuff = strip(hub.x-.035-.26*axial,.009,.019)*step(.32,hub.y);
+        base *= 1. + tread*(.28*seam + .37*scuff);
+      #endif
       gloss = .043;
       blur = .52;
     #elif defined(LETTER)
       base = vec3(.94,.015,.005);
-      #ifdef TOUR
+      #if defined(TOUR) || defined(REPLAY)
         base = compound;
       #endif
       gloss = .048;
@@ -238,12 +327,21 @@ const fragmentShader = `
         if (z>.515) base = mix(paint,trim,.45);
         if (y>.98 && x>2.33) base = red;
         if (x>2.14 && z<.516) {
-          vec2 uv = vec2(localPoint.z/1.01,(x-2.255)/.191)*sign(n.y)+.5;
-          base = mix(base,enamel,printInk(uv,vec2(0.,.5),vec2(1.,.5)));
-        }
-        if (z>.51 && abs(n.z)>.65) {
-          vec2 uv = vec2((x-2.146)*side/.25,(y-.925)/.138)+.5;
+          #ifdef REPLAY
+          vec2 uv = vec2(-localPoint.z/.99, (y-.917)/.161)+.5;
           base = mix(base,enamel,printInk(uv,vec2(.5,0.),vec2(.5)));
+          #else
+          vec2 uv = vec2(localPoint.z/1.01,(x-2.255)/.191)*sign(panel.y)+.5;
+          base = mix(base,enamel,printInk(uv,vec2(0.,.5),vec2(1.,.5)));
+          #endif
+        }
+        if (z>.51 && abs(panel.z)>.65) {
+          vec2 uv = vec2((x-2.146)*side/.25,(y-.925)/.138)+.5;
+          #ifdef REPLAY
+          base = numberInk(base,uv,gloss);
+          #else
+          base = mix(base,enamel,printInk(uv,vec2(.5,0.),vec2(.5)));
+          #endif
         }
       }
       if (x> -1.14 && x<-.44 && y>.76 && z<.33) {
@@ -280,7 +378,7 @@ const fragmentShader = `
     reflection += vec3(.37,.46,.74)*strip(r.y+.05,.03,blur)*smoothstep(.23,.83,r.x);
     color += reflection * (gloss + .42*fresnel);
     color += vec3(.50,.69,.93)*fresnel*(.23+dark*.44)*max(0.,n.y+.42);
-    color *= ao * (.63+.37*smoothstep(0.,.35,world.y));
+    color *= ao * (.63+.37*smoothstep(0.,.35,localPoint.y));
     color = mix(color,base,displayLight);
     color += highlight * vec3(.12,.088,.058) * (.3+fresnel);
     #ifdef TOUR
@@ -296,11 +394,14 @@ const fragmentShader = `
       }
     #endif
     gl_FragColor = vec4(color,1.);
+    #ifdef REPLAY
+      gl_FragColor.a = replayFade;
+    #endif
     #include <colorspace_fragment>
   }
 `;
 
-function finish(name) {
+export function finish(name) {
   if (name === "Navy") return "PAINTED";
   if (["Yellow", "Red", "White"].includes(name)) return name.toUpperCase();
   if (/^Rubber/.test(name)) return "TYRE";
@@ -309,6 +410,21 @@ function finish(name) {
   if (name === "Wheel_Lock_V4") return "LOCK";
   if (/^Wheel/.test(name)) return "RIM";
   return "CARBON";
+}
+
+export function paintMaterial(type, uniforms) {
+  return new ShaderMaterial({
+    side: DoubleSide,
+    vertexColors: true,
+    defines: {
+      [type]: 1,
+      ...(uniforms.separation ? { TOUR: 1 } : {}),
+      ...(uniforms.replayFade ? { REPLAY: 1 } : {}),
+    },
+    uniforms,
+    vertexShader,
+    fragmentShader,
+  });
 }
 
 export function dress(model, uniforms, lite) {
@@ -321,17 +437,7 @@ export function dress(model, uniforms, lite) {
     const original = mesh.material;
     const type = finish(original.name);
     if (!materials.has(type))
-      materials.set(
-        type,
-        new ShaderMaterial({
-          side: DoubleSide,
-          vertexColors: true,
-          defines: { [type]: 1, ...(uniforms.separation ? { TOUR: 1 } : {}) },
-          uniforms,
-          vertexShader,
-          fragmentShader,
-        }),
-      );
+      materials.set(type, paintMaterial(type, uniforms));
     mesh.material = materials.get(type);
     original.dispose();
   });

@@ -1,4 +1,4 @@
-import { garageSpec } from "../garageModels";
+import { teamLivery } from "../teamLivery";
 import { createScene } from "../../studio/scene";
 import { worksBlue } from "../../studio/finish";
 
@@ -93,21 +93,9 @@ export async function createStudio(canvas, fallback, signal) {
         draw();
         return !failed;
       }
-      const spec = garageSpec(name, paint);
-      const rb22 = /red bull|rbr/i.test(name);
-      colour = rb22 ? worksBlue : spec.base;
-      const label = name.replace(
-        /-AMG Petronas F1 Team| Formula 1 Team| F1 Team$/gi,
-        "",
-      );
-      if (rb22) model.livery(label, "#ed2016", "#0b1225", 0);
-      else
-        model.livery(
-          label,
-          spec.accent,
-          spec.detail,
-          (spec.sweep - 0.17) * 3.6,
-        );
+      const spec = teamLivery(name, paint);
+      colour = spec.paint;
+      model.livery(spec.label, spec.accent, spec.trim, spec.sweep, spec.pattern);
       draw();
       return !failed;
     },

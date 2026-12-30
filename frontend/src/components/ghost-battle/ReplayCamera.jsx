@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { frameAt } from "./trackside";
 
 const { clamp, degToRad } = THREE.MathUtils;
-const defaultView = () => ({ azimuth: 0.48, elevation: 0.32, zoom: 1 });
+const defaultView = () => ({ azimuth: 0.55, elevation: 0.245, zoom: 1 });
 
 function circuitEye(track, camera, aspect, center) {
   // Align the longer principal axis of the circuit with the wider screen axis.
@@ -123,6 +123,7 @@ export function ReplayCamera({
   selectedPose,
   focusCode,
   controls,
+  cockpit,
 }) {
   const { camera, gl, size, invalidate } = useThree();
   const last = useRef(null);
@@ -258,8 +259,9 @@ export function ReplayCamera({
     const cut = Math.floor(p.time / 5) % 3;
     const shot =
       mode === "director" ? ["trackside", "onboard", "follow"][cut] : mode;
-    const fov =
-      shot === "onboard"
+    const fov = cockpit
+      ? clamp(THREE.MathUtils.radToDeg(2 * Math.atan(1.07 / aspect)), 80, 108)
+      : shot === "onboard"
         ? clamp(THREE.MathUtils.radToDeg(2 * Math.atan(0.92 / aspect)), 59, 90)
         : clamp(THREE.MathUtils.radToDeg(2 * Math.atan(0.68 / aspect)), 43, 69);
     if (shot === "trackside" && p.station != null) {
@@ -285,14 +287,14 @@ export function ReplayCamera({
     }
     if (shot === "onboard") {
       camera.position
-        .set(0, 1.19, -0.315)
+        .set(0, cockpit ? 0.823 : 1.23, cockpit ? 0.685 : 0.32)
         .multiplyScalar(1.16 * scale)
         .applyQuaternion(p.rotation);
       camera.position.x += x;
       camera.position.y += y;
       camera.position.z += z;
       aim
-        .set(0, 0.67, 3.2)
+        .set(0, cockpit ? 0.32 : 0.67, 3.2)
         .multiplyScalar(1.16 * scale)
         .applyQuaternion(p.rotation);
       aim.x += x;

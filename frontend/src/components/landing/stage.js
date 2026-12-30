@@ -10,10 +10,8 @@ import {
   BufferGeometry,
   LineBasicMaterial,
 } from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { dress, stencil, worksBlue } from "../studio/finish";
-import { footprint } from "../studio/scene";
+import { footprint, loadChassis } from "../studio/chassis";
 import { wheelDisplay } from "../studio/wheelDisplay";
 import { mix, ramp } from "./sequence";
 import { tunnel } from "./tunnel";
@@ -70,21 +68,7 @@ export async function stageRenderer(canvas, signal) {
   });
   if (!gl) throw new Error("WebGL is unavailable");
   const lite = matchMedia("(max-width: 760px)").matches;
-  const response = await fetch(
-    lite ? "/studio/fw-lite.glb" : "/studio/fw.glb",
-    { signal },
-  );
-  if (!response.ok) throw new Error("Model unavailable");
-  const { scene: car } = await new GLTFLoader()
-    .setMeshoptDecoder(MeshoptDecoder)
-    .parseAsync(await response.arrayBuffer(), "");
-  if (signal.aborted) {
-    car.traverse((o) => {
-      o.geometry?.dispose();
-      o.material?.dispose();
-    });
-    signal.throwIfAborted();
-  }
+  const car = await loadChassis(lite, signal);
   const renderer = new WebGLRenderer({
     canvas,
     context: gl,

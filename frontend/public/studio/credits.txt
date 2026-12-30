@@ -12,6 +12,13 @@ instrument panel and interactive cameras. The original race number,
 harness, switches and light lenses are retained on the display model.
 The adjustable airflow is an illustration, not a measured aerodynamic result.
 The show car is illustrative. It does not represent a recorded driver or team.
+
+Ghost Battle shares the adapted chassis across the field. FrontWing adds
+constructor-inspired paint, session-specific numbers, original helmets and
+a cockpit display. Wheel travel is derived from recorded distance, speed or
+position. Steering is estimated from each car's line and the model wheelbase.
+These are visual reconstructions. Individual wheel speeds, tyre slip and
+steering sensor readings are unavailable in the replay feeds.
 No approval or affiliation with any manufacturer, team or rights holder is implied.
 
 Historical layout illustrations

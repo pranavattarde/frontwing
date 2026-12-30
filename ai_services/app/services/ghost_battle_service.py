@@ -94,6 +94,17 @@ def get_team_color(team_name: str, raw_color: str = None) -> str:
     return '#00E5FF'
 
 
+def _race_number(value):
+    # FastF1 results store numbers as strings, sometimes floats in partial feeds.
+    if pd.isna(value):
+        return None
+    try:
+        number = float(value)
+    except (ValueError, TypeError):
+        return None
+    return int(number) if number.is_integer() and 0 < number < 100 else None
+
+
 def get_available_years():
     """
     Returns list of seasons with completed race data.
@@ -209,7 +220,7 @@ def get_drivers_teams(session_id: str):
             if not driver_code:
                 continue
                 
-            driver_num = int(row['DriverNumber']) if 'DriverNumber' in row and str(row['DriverNumber']).isdigit() else 0
+            driver_num = _race_number(row.get('DriverNumber'))
             first_name = str(row.get('FirstName', '')).strip()
             last_name = str(row.get('LastName', '')).strip()
             full_name = f"{first_name} {last_name}".strip() or str(row.get('FullName', driver_code))
@@ -248,14 +259,24 @@ def get_drivers_teams(session_id: str):
                 }
             teams_dict[team_id]['drivers'].append(driver_obj)
     else:
-        # Fallback to database race_results + drivers + constructors
+        # A driver's current profile number can differ from the number they
+        # raced with that year. Only use a profile from the race date when
+        # there's no number in the archived timing (e.g. a new publication).
         source = "FrontWing session archive"
         db_rows = execute_query('''
-            SELECT rr.driver_id, d.code as driver_code, d.driver_number as driver_num, 
+            SELECT rr.driver_id, d.code as driver_code,
+                   COALESCE(
+                     (SELECT e.timing->>'number' FROM lap_evidence e
+                      WHERE e.session_id = rr.session_id AND e.driver = d.code
+                        AND e.timing->>'number' IS NOT NULL
+                      ORDER BY e.lap LIMIT 1),
+                     CASE WHEN d.profile_date = s.date THEN d.driver_number::text END
+                   ) AS driver_num,
                    d.first_name, d.last_name, 
                    COALESCE(c.name, rr.constructor_id) as team_name,
                    rr.constructor_id, rr.grid_position, rr.position
             FROM race_results rr
+            JOIN sessions s ON s.id = rr.session_id
             JOIN drivers d ON d.id = rr.driver_id
             LEFT JOIN constructors c ON (c.id = rr.constructor_id)
             WHERE rr.session_id = %s
@@ -277,7 +298,7 @@ def get_drivers_teams(session_id: str):
             team_color = get_team_color(team_name)
             team_id = str(row.get('constructor_id') or team_name).lower().replace(' ', '_').replace('-', '_')
             driver_id = str(row.get('driver_id') or driver_code).lower()
-            driver_num = int(row.get('driver_num') or 0)
+            driver_num = _race_number(row.get('driver_num'))
             
             driver_obj = {
                 'id': driver_id,
@@ -389,13 +410,16 @@ def get_ghost_battle_data(session_id: str, driver_ids: list):
             unavailable.append(code)
             continue
         driver = rows.iloc[0]
+        driver_number = _race_number(driver.get("DriverNumber"))
         points = []
-        number = None
+        lap_number = compound = None
         if laps is not None and not laps.empty:
             subset = laps[laps["Driver"] == code]
             lap = subset.pick_fastest() if not subset.empty else None
             if lap is not None and pd.notna(lap.get("LapTime")):
-                number = int(lap["LapNumber"])
+                lap_number = int(lap["LapNumber"])
+                if pd.notna(lap.get("Compound")):
+                    compound = str(lap["Compound"]).strip().upper() or None
                 duration = lap["LapTime"].total_seconds()
                 sectors = [lap.get(f"Sector{i}Time") for i in (1, 2, 3)]
                 sectors = [v.total_seconds() if pd.notna(v) else None for v in sectors]
@@ -404,13 +428,16 @@ def get_ghost_battle_data(session_id: str, driver_ids: list):
                 except (KeyError, ValueError, AttributeError, DataNotLoadedError):
                     pass
         source = "FastF1"
-        if not points and archive is not None:
+        if not points and archive is not None and driver_number is not None:
             try:
-                trace = archive.trace(int(driver["DriverNumber"]), number)
+                trace = archive.trace(driver_number, lap_number)
             except RequestException as exc:
                 raise ArchiveBusy("The position archive could not be reached. Try again shortly.") from exc
             if trace:
-                number, duration, sectors, samples = trace
+                archived_lap, duration, sectors, samples = trace
+                if archived_lap != lap_number:
+                    compound = None
+                lap_number = archived_lap
                 points = measured_points(samples, duration)
                 source = "OpenF1"
         if not points:
@@ -423,9 +450,10 @@ def get_ghost_battle_data(session_id: str, driver_ids: list):
         team = team_label(str(driver["TeamName"]), year)
         processed_drivers.append({
             "driver_id": code.lower(), "code": code, "name": str(driver.get("FullName") or code),
+            "number": driver_number, "compound": compound,
             "team_name": team, "team_color": get_team_color(team, driver.get("TeamColor")),
             "lap_time_s": round(duration, 3), "lap_time_str": f"{int(duration // 60)}:{duration % 60:06.3f}",
-            "lap_number": number, "sector_1": sector_times[0], "sector_2": sector_times[1],
+            "lap_number": lap_number, "sector_1": sector_times[0], "sector_2": sector_times[1],
             "sector_3": sector_times[2], "top_speed": round(max(speeds), 1),
             "avg_speed": round(sum(speeds) / len(speeds), 1), "telemetry": points, "source": source
         })

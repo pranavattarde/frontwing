@@ -449,8 +449,8 @@ function Builder({ session, all, revision }) {
         <Replay
           key={[a, la, b, lb].join("-")}
           {...{ session, a, b, la, lb }}
-          first={first.value}
-          second={second.value}
+          first={{ ...first.value, compound: left.compound }}
+          second={{ ...second.value, compound: right.compound }}
           initial={Number(query.get("m")) || 0}
           save={(m) => select(m, true)}
         />

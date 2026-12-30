@@ -44,7 +44,7 @@ export function ReplaySplit({ primary, secondary, models, track }) {
         }
         car.visible = true;
         cam.position
-          .set(0, 1.19, -0.315)
+          .set(0, 1.23, 0.32)
           .multiplyScalar(1.16 * track.scale)
           .applyQuaternion(car.quaternion)
           .add(car.position);

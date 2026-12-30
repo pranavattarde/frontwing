@@ -1,7 +1,7 @@
 import { CanvasTexture, SRGBColorSpace } from "three";
 
-// Original artwork in steering-wheel coordinates. The readout follows the
-// demonstrator's actual front-axle angle, independent of replay telemetry.
+// The garage shows front-axle angle. In the cockpit the same LCD uses
+// the current car's recorded speed and gear, including missing channels.
 export function wheelDisplay() {
   const plate = document.createElement("canvas");
   plate.width = 512;
@@ -59,9 +59,11 @@ export function wheelDisplay() {
     ctx.restore();
   }
 
-  function update({ lock, front, rear }) {
+  function update({ lock, front, rear, reading }) {
     const angle = Math.round((lock * 180) / Math.PI);
-    const key = [angle, front > 0.5, rear > 0.5].join("/");
+    const speed = Number.isFinite(reading?.s) ? Math.round(reading.s) : "--";
+    const gear = reading?.g ?? "-";
+    const key = [angle, front > 0.5, rear > 0.5, speed, gear].join("/");
     if (key === last) return;
     last = key;
     rect(0, 0, 512, 288, "#14191f");
@@ -73,13 +75,20 @@ export function wheelDisplay() {
       const bolt = 256 + side * 225;
       disc(bolt, 89, 8, "#8a939d");
       disc(bolt, 89, 4, "#111417");
-      wing(side, (side < 0 ? front : rear) > 0.5);
+      if (!reading) wing(side, (side < 0 ? front : rear) > 0.5);
     }
 
     // The glass spans x 146..366 and y 28..119 on both mesh resolutions.
     rect(138, 21, 236, 108, "#464d55");
     rect(141, 24, 230, 102, "#020407");
     rect(183, 141, 146, 4, "#414750");
+    if (reading) {
+      label(String(gear), 207, 108, 73, amber);
+      label(String(speed), 296, 84, 47, white);
+      label("KM/H", 296, 110, 22, white);
+      texture.needsUpdate = true;
+      return;
+    }
     label(Math.abs(angle) + "°", 256, 107, 73, white);
     rect(251, 31, 10, 14, white);
     for (const side of [-1, 1]) {
