@@ -100,6 +100,8 @@ jobs:
           src/lib/publicArchive.test.mjs
           src/lib/replayCache.test.mjs
           src/components/ghost-battle/replayPerformance.test.mjs
+          src/components/ghost-battle/spatialAudio.test.mjs
+          src/components/ghost-battle/mirrorView.test.mjs
           src/components/ghost-battle/replayAnalysis.test.mjs
           src/components/ghost-battle/replayKinematics.test.mjs
           src/components/ghost-battle/replayChassis.test.mjs

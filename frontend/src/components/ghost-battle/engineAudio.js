@@ -1,3 +1,5 @@
+import { nearbyEngines } from "./spatialAudio.js";
+
 // Original cockpit sound design. The colours of these voices are illustrative.
 // The same RPM must give the same firing frequency in every car.
 //                               Bank   Edge   Intake Hz  Whine order
@@ -109,20 +111,95 @@ export function createEngineAudio(context) {
   noise.buffer = buffer;
   noise.loop = true;
   const sources = [bank, collector, turbo, noise];
+  // The whole field shares two lightweight exhaust voices. Keep the original
+  // cockpit usable on browsers missing StereoPannerNode.
+  const rivals = [];
+  if (context.createStereoPanner) {
+    for (let i = 0; i < 2; i++) {
+      const stereo = route(context.createStereoPanner(), limiter);
+      const volume = gain(stereo);
+      const tone = filter(volume, "lowpass", 2000);
+      const motor = voice(tone, pulses);
+      sources.push(motor);
+      rivals.push({
+        pan: stereo.pan,
+        level: volume.gain,
+        pitch: motor.frequency,
+        cutoff: tone.frequency,
+      });
+    }
+  }
   const start = context.currentTime;
   for (const node of sources) node.start(start);
 
   let last,
     profile,
     disposed = false;
+  let traffic = true;
+  let sampled = -Infinity;
+  function fade(slot, now) {
+    if (!slot.code) return;
+    slot.level.cancelScheduledValues(now);
+    slot.level.setTargetAtTime(0, now, 0.006);
+    slot.code = null;
+  }
+  function quietTraffic() {
+    sampled = -Infinity;
+    for (const slot of rivals) fade(slot, context.currentTime);
+  }
+  function mix(field, code, pose, kph, clock, scale, now, continuous) {
+    if (!rivals.length || !traffic) return;
+    if (!continuous) quietTraffic();
+    if (!field || !pose || !Number.isFinite(clock) || !(scale > 0))
+      return quietTraffic();
+    // Web Audio smooths the parameters between 25 Hz spatial updates.
+    if (now - sampled < 0.04) return;
+    sampled = now;
+    const nearby = nearbyEngines(field, code, pose, kph, clock, scale, rivals);
+    for (const slot of rivals)
+      if (!nearby.some(({ driver }) => driver.code === slot.code))
+        fade(slot, now);
+    for (const { driver, reading, cue } of nearby) {
+      const slot =
+        rivals.find((s) => s.code === driver.code) ||
+        rivals.find((s) => !s.code);
+      const fresh = !slot.code;
+      if (fresh) {
+        slot.code = driver.code;
+        slot.edge = voices.find(([match]) =>
+          match.test(driver.team_name || driver.team || ""),
+        )[2];
+      }
+      // Let the previous voice decay before re-tuning a vacated slot.
+      const at = fresh ? now + 0.018 : now;
+      const load = Math.min(1, Math.max(0, (reading.th || 0) / 100));
+      slot.pitch.setTargetAtTime(
+        (reading.rpm / 120) * cue.doppler,
+        at,
+        fresh ? 0.002 : 0.02,
+      );
+      slot.pan.setTargetAtTime(cue.pan, at, 0.024);
+      slot.cutoff.setTargetAtTime(
+        (1500 + 4200 * load * slot.edge) * cue.brightness,
+        at,
+        0.03,
+      );
+      slot.level.setTargetAtTime(
+        (0.18 + 0.3 * load) * cue.level * slot.edge,
+        at,
+        0.022,
+      );
+    }
+  }
   function silence() {
     if (!last || disposed) return;
+    quietTraffic();
     last = null;
     const now = context.currentTime;
     master.gain.cancelScheduledValues(now);
     master.gain.setTargetAtTime(0, now, 0.006);
   }
-  function update(driver, reading, contact = 0) {
+  function update(driver, reading, contact = 0, field, pose, clock, scale) {
     if (disposed) return;
     if (
       !driver ||
@@ -197,11 +274,16 @@ export function createEngineAudio(context) {
     master.gain.cancelScheduledValues(now);
     master.gain.setTargetAtTime(0.3, now, 0.012);
     master.gain.setTargetAtTime(0, now + 0.22, 0.016);
+    mix(field, code, pose, reading.s, clock, scale, now, continuous);
     last = { t, now, team, code, gear };
   }
   return {
     update,
     silence,
+    setRivals(enable) {
+      traffic = enable;
+      if (!enable) quietTraffic();
+    },
     dispose() {
       if (disposed) return;
       disposed = true;

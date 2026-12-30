@@ -15,6 +15,9 @@ function motionAllowed() {
 export function useCockpitControls(active, playing) {
   const [motion, setMotion] = useState(motionAllowed);
   const [sound, setSound] = useState(false);
+  const [rivals, setRivals] = useState(true);
+  const [stereo, setStereo] = useState(false);
+  const includeRivals = useRef(true);
   const [failed, setFailed] = useState(false);
   const engine = useRef(null);
   const running = useRef(false);
@@ -49,6 +52,10 @@ export function useCockpitControls(active, playing) {
     running.current = active && playing;
     if (!running.current) engine.current?.silence();
   }, [active, playing]);
+  useLayoutEffect(() => {
+    includeRivals.current = rivals;
+    engine.current?.setRivals(rivals);
+  }, [rivals]);
   useEffect(() => {
     const media = matchMedia(reduced);
     const update = () => setMotion(motionAllowed());
@@ -70,16 +77,18 @@ export function useCockpitControls(active, playing) {
       const Audio = window.AudioContext || window.webkitAudioContext;
       audio = new Audio({ latencyHint: "interactive" });
       context.current = audio;
+      setStereo(Boolean(audio.createStereoPanner));
       setSound(true);
       setFailed(false);
       await audio.resume();
       if (context.current !== audio) return;
       const graph = createEngineAudio(audio);
+      graph.setRivals(includeRivals.current);
       engine.current = {
         ...graph,
-        update(driver, reading, contact) {
+        update(driver, reading, contact, field, pose, clock, scale) {
           if (running.current && !document.hidden)
-            graph.update(driver, reading, contact);
+            graph.update(driver, reading, contact, field, pose, clock, scale);
         },
       };
     } catch {
@@ -89,10 +98,25 @@ export function useCockpitControls(active, playing) {
       setSound(false);
     }
   }
-  return { engine, motion, setMotion, sound, toggleSound, failed };
+  return {
+    engine,
+    motion,
+    setMotion,
+    sound,
+    toggleSound,
+    failed,
+    rivals,
+    setRivals,
+    stereo,
+  };
 }
 
-export function cockpitNote({ failed, sound }, hasRpm, reading, playing) {
+export function cockpitNote(
+  { failed, sound, stereo, rivals },
+  hasRpm,
+  reading,
+  playing,
+) {
   if (failed) return "Engine sound unavailable. Tap the speaker to retry.";
   if (!hasRpm)
     return "No RPM recorded for this driver here. Engine sound is unavailable.";
@@ -100,11 +124,14 @@ export function cockpitNote({ failed, sound }, hasRpm, reading, playing) {
     return "Press Play to hear the engine follow recorded RPM and gear changes.";
   if (sound && !(reading?.rpm > 0))
     return "Sound resumes with the next recorded RPM reading.";
+  if (sound && stereo && rivals)
+    return "Engine audio is synthesized from recorded RPM. Up to two nearby rivals pan in stereo. Motion and kerb contact are estimated.";
   return "Head motion and kerb contact are estimated. Engine sound is synthesized from recorded telemetry.";
 }
 
 export function CockpitControls({ settings, hasRpm }) {
-  const { motion, setMotion, sound, toggleSound } = settings;
+  const { motion, setMotion, sound, toggleSound, stereo, rivals, setRivals } =
+    settings;
   return (
     <>
       <button
@@ -146,6 +173,24 @@ export function CockpitControls({ settings, hasRpm }) {
         </svg>
         <span>Engine</span>
       </button>
+      {sound && stereo && (
+        <button
+          type="button"
+          className="cockpit-switch"
+          aria-label="Rival engines"
+          aria-pressed={rivals}
+          title={
+            rivals ? "Isolate your engine" : "Hear nearby rivals in stereo"
+          }
+          onClick={() => setRivals(!rivals)}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M3 6v12h3l4 3V3L6 6zm18 0v12h-3l-4 3V3l4 3z" />
+            {!rivals && <path d="M2 2l20 20" />}
+          </svg>
+          <span>Rivals</span>
+        </button>
+      )}
     </>
   );
 }

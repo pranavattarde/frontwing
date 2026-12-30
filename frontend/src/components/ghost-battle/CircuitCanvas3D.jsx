@@ -12,6 +12,8 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import { poseAtTime, sampleAtTime } from "./replayMath";
 import { kerbContact } from "./replayCircuit";
 import { useReplayField } from "./useReplayField";
+import { HelmetVisor } from "./HelmetVisor";
+import { CockpitMirrors } from "./CockpitMirrors";
 import { pixelRatio, resolutionGovernor } from "./replayPerformance";
 import { headAtTime } from "./cockpitMotion";
 import {
@@ -79,6 +81,7 @@ function RacingCar({
   cockpit,
   headMotion,
   engine,
+  field,
   models,
 }) {
   const { driver, points } = motion;
@@ -124,7 +127,8 @@ function RacingCar({
     ({ camera }) => {
       const car = group.current;
       if (!car) return;
-      const local = elapsed(motion, readTime());
+      const clock = readTime();
+      const local = elapsed(motion, clock);
       car.visible = activeAt(motion, local);
       if (!car.visible) {
         if (selected && cockpit) engine.current?.silence();
@@ -196,7 +200,15 @@ function RacingCar({
             (headMotion || engine.current) && instruments?.s > 0
               ? kerbContact(track, p, surface)
               : 0;
-          engine.current?.update(driver, instruments, contact);
+          engine.current?.update(
+            driver,
+            instruments,
+            contact,
+            field,
+            p,
+            clock,
+            scale,
+          );
           selectedPose.current.head =
             headMotion && instruments?.s > 0
               ? headAtTime(
@@ -446,6 +458,7 @@ function Scene({
   cockpit,
   headMotion,
   engine,
+  mirrors,
   onChassis,
   capture,
 }) {
@@ -509,6 +522,7 @@ function Scene({
       {motions.map((motion) => (
         <RacingCar
           key={motion.driver.code}
+          field={selected === motion.driver.code ? motions : null}
           {...{
             track,
             motion,
@@ -532,6 +546,11 @@ function Scene({
           selected={selected === motion.driver.code}
         />
       ))}
+      {cockpit && mirrors && (
+        <CockpitMirrors
+          {...{ models, selected, track, selectedPose, isPlaying, mobile }}
+        />
+      )}
       {mode === "split" ? (
         <ReplaySplit primary={selected} {...{ secondary, models, track }} />
       ) : (
@@ -643,6 +662,8 @@ export function CircuitCanvas3D({
   const controls = useRef(null);
   const [dpr, setDpr] = useState(1);
   const [cockpit, setCockpit] = useState(false);
+  const [visor, setVisor] = useState(true);
+  const [mirrors, setMirrors] = useState(true);
   const [available, onChassis] = useState(false);
   const [localMode, setMode] = useState("follow"),
     [localFocus, setLocalFocus] = useState(null),
@@ -852,6 +873,7 @@ export function CircuitCanvas3D({
               <Scene
                 setDpr={setDpr}
                 cockpit={inCockpit}
+                mirrors={mirrors}
                 engine={settings.engine}
                 headMotion={settings.motion}
                 onChassis={onChassis}
@@ -874,6 +896,7 @@ export function CircuitCanvas3D({
             </Canvas>
           </ErrorBoundary>
         )}
+        {inCockpit && visor && <HelmetVisor tint={driver.team_color} />}
         {close && !lost && (
           <TrackMap
             {...{ track, motions, selected, readTime, currentTime, isPlaying }}
@@ -963,6 +986,28 @@ export function CircuitCanvas3D({
           </div>
         )}
       </div>
+      {inCockpit && (
+        <div
+          className="helmet-controls"
+          role="group"
+          aria-label="Cockpit equipment"
+        >
+          <button
+            type="button"
+            aria-pressed={visor}
+            onClick={() => setVisor((v) => !v)}
+          >
+            Helmet visor
+          </button>
+          <button
+            type="button"
+            aria-pressed={mirrors}
+            onClick={() => setMirrors((v) => !v)}
+          >
+            Rear mirrors
+          </button>
+        </div>
+      )}
       {mode !== "map" && !lost && (
         <small className="replay-motion-note">
           {inCockpit
