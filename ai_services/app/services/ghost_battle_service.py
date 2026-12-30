@@ -170,6 +170,16 @@ def parse_session_identifier(session_id: str):
     return int(match[1]), match[2].replace("_", " ").title()
 
 
+# One indexed aggregate per published race. A session summary cannot be
+# assigned to an individual lap without a common weather and timing clock.
+WEATHER_SUMMARY_SQL = """
+    SELECT json_build_object(
+         'samples', count(*), 'rain', bool_or(rainfall),
+         'air', json_build_array(min(air_temperature), max(air_temperature)),
+         'track', json_build_array(min(track_temperature), max(track_temperature)))
+        FROM weather w"""
+
+
 def get_drivers_teams(session_id: str):
     """
     Returns authentic driver/team roster who actually competed in that specific session.
@@ -183,7 +193,11 @@ def get_drivers_teams(session_id: str):
     source = "FastF1"
     
     from app.core.db import execute_query
-    published = execute_query("SELECT 1 FROM published_race_sync WHERE session_id=%s", (session_id,), fetch=True)
+    published = execute_query(
+        f"""SELECT ({WEATHER_SUMMARY_SQL} WHERE w.session_id = p.session_id HAVING count(*) > 0) AS weather
+            FROM published_race_sync p WHERE p.session_id=%s""",
+        (session_id,), fetch=True,
+    )
     # The publisher already verified this exact round. Serving it from the
     # archive keeps the picker available while external feeds are slow.
     if not published:
@@ -335,6 +349,7 @@ def get_drivers_teams(session_id: str):
         'grand_prix': event_name,
         'official_name': official_event_name,
         'total_drivers': len(drivers_list),
+        'weather': published[0].get('weather') if published else None,
         'source': source,
         'teams': teams_list,
         'drivers': sorted(drivers_list, key=lambda d: (d['position'] if d['position'] > 0 else 99))

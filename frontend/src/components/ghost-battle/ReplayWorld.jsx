@@ -3,10 +3,11 @@ import { useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { surfaceGeometry, pavementTexture, groundColor } from "./replayCircuit";
 import { buildTrackside } from "./trackside";
+import { VenueScenery } from "./VenueScenery";
 
 // One low-cost panorama supplies the horizon and the highlights reflected by
 // the paintwork. No external assets or per-frame reflection probes.
-function daylight(mode) {
+function daylight(mode, wet) {
   const sky = document.createElement("canvas");
   sky.width = 1024;
   sky.height = 512;
@@ -14,11 +15,21 @@ function daylight(mode) {
   const light = ctx.createLinearGradient(0, 0, 0, 512);
   const night = mode === "night",
     dusk = mode === "dusk";
-  const palette = night
-    ? ["#090e19", "#121f36", "#203450", "#40576f", "#314456", "#1d2631"]
-    : dusk
-      ? ["#213a56", "#657895", "#d4946d", "#ffdc9f", "#906d55", "#443c41"]
-      : ["#395a80", "#7da5cd", "#c3daea", "#eee7d4", "#918f87", "#343b42"];
+  const palette =
+    wet && !night
+      ? [
+          "#344050",
+          "#657685",
+          "#a8b5be",
+          dusk ? "#d2a993" : "#c6ced5",
+          "#626e76",
+          "#283441",
+        ]
+      : night
+        ? ["#090e19", "#121f36", "#203450", "#40576f", "#314456", "#1d2631"]
+        : dusk
+          ? ["#213a56", "#657895", "#d4946d", "#ffdc9f", "#906d55", "#443c41"]
+          : ["#395a80", "#7da5cd", "#c3daea", "#eee7d4", "#918f87", "#343b42"];
   [0, 0.34, 0.465, 0.5, 0.51, 1].forEach((v, i) =>
     light.addColorStop(v, palette[i]),
   );
@@ -28,19 +39,21 @@ function daylight(mode) {
   const random = () =>
     (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
   // Wisps near the horizon and a distant, continuous ridgeline.
-  for (let i = 0; i < 36; i++) {
+  for (let i = 0; i < (wet ? 98 : 36); i++) {
     const x = random() * 1024,
       y = 157 + random() * 92;
     for (let j = 0; j < 16; j++) {
-      ctx.fillStyle = night
-        ? "rgba(183,202,222,0.008)"
-        : "rgba(255,251,241,0.045)";
+      ctx.fillStyle = wet
+        ? "rgba(24,39,53,0.055)"
+        : night
+          ? "rgba(183,202,222,0.008)"
+          : "rgba(255,251,241,0.045)";
       ctx.beginPath();
       ctx.ellipse(
         x + random() * 62 - 31,
         y + random() * 3,
-        3 + random() * 17,
-        0.4 + random() * 2,
+        3 + random() * (wet ? 43 : 17),
+        0.4 + random() * (wet ? 7 : 2),
         0,
         0,
         Math.PI * 2,
@@ -126,13 +139,19 @@ function disposeSet(group) {
   });
 }
 
-export function ReplayWorld({ track, overview, light = "day" }) {
+export function ReplayWorld({
+  track,
+  overview,
+  light = "day",
+  wet,
+  sessionId,
+}) {
   const { scene } = useThree();
   const surface = useMemo(() => surfaceGeometry(track), [track]);
   const stands = useMemo(() => buildTrackside(track), [track]);
   const grain = useMemo(pavementTexture, []);
   const terrain = useMemo(() => infield(track), [track]);
-  const sky = useMemo(() => daylight(light), [light]);
+  const sky = useMemo(() => daylight(light, wet), [light, wet]);
   const night = light === "night",
     dusk = light === "dusk";
   useEffect(() => () => disposeSet(stands), [stands]);
@@ -157,9 +176,9 @@ export function ReplayWorld({ track, overview, light = "day" }) {
         <fog
           attach="fog"
           args={[
-            night ? "#233145" : dusk ? "#b5998d" : "#d2d6d5",
-            72 * scale,
-            (night ? 370 : 545) * scale,
+            night ? "#233145" : wet ? "#acb8c1" : dusk ? "#b5998d" : "#d2d6d5",
+            (wet ? 32 : 72) * scale,
+            (wet ? 265 : night ? 370 : 545) * scale,
           ]}
         />
       )}
@@ -169,7 +188,7 @@ export function ReplayWorld({ track, overview, light = "day" }) {
       <directionalLight
         position={dusk ? [35, 20, -28] : [35, 55, -28]}
         color={night ? "#c2d7f4" : dusk ? "#ffbc8a" : "#fff3dc"}
-        intensity={night ? 1.08 : dusk ? 2.7 : 2.25}
+        intensity={night ? 1.08 : wet ? 0.96 : dusk ? 2.7 : 2.25}
       />
       <directionalLight
         position={[-44, 13, 40]}
@@ -191,11 +210,15 @@ export function ReplayWorld({ track, overview, light = "day" }) {
         <meshStandardMaterial
           vertexColors
           map={grain}
-          roughness={0.92}
+          color={wet ? "#9fa9b3" : "#ffffff"}
+          roughness={wet ? 0.24 : 0.92}
+          metalness={wet ? 0.16 : 0}
+          envMapIntensity={wet ? 1.5 : 1}
           side={THREE.DoubleSide}
         />
       </mesh>
       <primitive object={stands} dispose={null} />
+      <VenueScenery {...{ track, light, overview, sessionId }} />
     </>
   );
 }

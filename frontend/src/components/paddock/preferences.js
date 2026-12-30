@@ -61,6 +61,7 @@ export function sceneFrom(params) {
     rival: /^[A-Z0-9]{2,4}$/.test(against || "") ? against : null,
     light: ["night", "dusk"].includes(light) ? light : "day",
     lines: params?.get("lines") === "1",
+    ...(params?.get("surface") === "wet" ? {wet:true} : {}),
   };
 }
 export function sceneUrl(url, scene) {
@@ -68,6 +69,7 @@ export function sceneUrl(url, scene) {
   if (scene.rival) extras.set("against", scene.rival);
   if (scene.light !== "day") extras.set("light", scene.light);
   if (scene.lines) extras.set("lines", "1");
+  if (scene.wet) extras.set("surface", "wet");
   return extras.size ? url + "&" + extras : url;
 }
 export function ghostUrl(

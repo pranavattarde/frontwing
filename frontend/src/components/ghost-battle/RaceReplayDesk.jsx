@@ -368,6 +368,8 @@ export function RaceReplayDesk({ data, onEdit }) {
       <div className="replay-desk">
         <div className="replay-driving-view">
           <CircuitCanvas3D
+            sessionId={data.session_id}
+            weather={data.weather}
             capture={capture}
             circuit={data.circuit}
             drivers={data.drivers}

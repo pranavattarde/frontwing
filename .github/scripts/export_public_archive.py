@@ -10,15 +10,16 @@ from pathlib import Path
 
 import psycopg2
 from psycopg2.extras import RealDictCursor
-from app.services.ghost_battle_service import get_team_color, team_label
+from app.services.ghost_battle_service import WEATHER_SUMMARY_SQL, get_team_color, team_label
 from app.services.history_archive import read_archive, download
 
 
 OUT = Path(__file__).resolve().parents[2] / "frontend" / "public" / "archive"
 
-SESSIONS = """
+SESSIONS = f"""
 SELECT s.id, s.date::text AS date, r.year, r.round, r.name, c.name AS circuit,
-       c.country, p.source AS timing_source
+       c.country, p.source AS timing_source,
+       ({WEATHER_SUMMARY_SQL} WHERE w.session_id = s.id HAVING count(*) > 0) AS weather
 FROM published_race_sync p JOIN sessions s ON s.id=p.session_id
 JOIN races r ON r.id=s.race_id LEFT JOIN circuits c ON c.id=r.circuit_id
 WHERE lower(s.type)='race' AND r.year>=2018 AND s.date<=CURRENT_DATE
@@ -69,6 +70,22 @@ def export(conn, source):
     return groups
 
 
+def write_weather(groups):
+    """Keep only observed session ranges, separate from the season files."""
+    readings = {}
+    for races in groups.values():
+        for event in races:
+            summary = event.pop("weather", None)
+            if summary:
+                for key in (event["session_id"], event["id"]):
+                    readings[key] = summary
+    lines = [f"  {json.dumps(key)}: {json.dumps(summary, separators=(',', ':'), allow_nan=False)},"
+             for key, summary in sorted(readings.items())]
+    target = OUT.parents[1] / "src" / "lib" / "archivedWeather.js"
+    target.write_text("// Generated from published race weather by export_public_archive.py.\n"
+                      "export default {\n" + "\n".join(lines) + "\n};\n", encoding="utf8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--csv", type=Path)
@@ -77,6 +94,7 @@ def main():
     with psycopg2.connect(os.environ["DATABASE_URL"]) as conn:
         conn.set_session(readonly=True, isolation_level="REPEATABLE READ")
         groups = export(conn, source)
+    write_weather(groups)
     latest = groups[max(groups)][-1]
     OUT.mkdir(parents=True, exist_ok=True)
     for year, races in groups.items():

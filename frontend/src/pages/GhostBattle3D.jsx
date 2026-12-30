@@ -231,6 +231,7 @@ export function GhostBattle3D() {
       const entries = new Map(roster.drivers.map((d) => [d.code, d]));
       setBattleData({
         ...data,
+        weather: roster?.weather ?? data.weather,
         session_id: selectedSessionId,
         shared: shared === true,
         requestedDrivers: codes,

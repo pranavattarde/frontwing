@@ -9,7 +9,7 @@ import {
   toggleChoice,
 } from "./preferences.js";
 test("shared moments preserve a chosen rival, lighting and tracing", () => {
-  const scene = { rival: "HAM", light: "dusk", lines: true };
+  const scene = { rival: "HAM", light: "dusk", lines: true, wet: true };
   const shared = sceneUrl(
     ghostUrl("race", ["PIA", "ANT", "HAM"], 1, "ANT", "split"),
     scene,

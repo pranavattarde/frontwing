@@ -13,6 +13,8 @@ import { poseAtTime, sampleAtTime } from "./replayMath";
 import { kerbContact } from "./replayCircuit";
 import { useReplayField } from "./useReplayField";
 import { HelmetVisor } from "./HelmetVisor";
+import { WetTrackEffects } from "./WetTrackEffects";
+import { sessionWeather, weatherLabel } from "../../lib/sessionWeather";
 import { CockpitMirrors } from "./CockpitMirrors";
 import { pixelRatio, resolutionGovernor } from "./replayPerformance";
 import { headAtTime } from "./cockpitMotion";
@@ -459,6 +461,8 @@ function Scene({
   headMotion,
   engine,
   mirrors,
+  wet,
+  sessionId,
   onChassis,
   capture,
 }) {
@@ -505,7 +509,15 @@ function Scene({
           {...{ capture, readTime, mode, motions, selected, secondary }}
         />
       )}
-      <ReplayWorld track={track} overview={mode === "circuit"} light={light} />
+      <ReplayWorld
+        {...{ track, light, wet, sessionId }}
+        overview={mode === "circuit"}
+      />
+      {wet && mode !== "circuit" && (
+        <WetTrackEffects
+          {...{ track, models, motions, readTime, selectedPose, mobile, mode }}
+        />
+      )}
       {lines &&
         motions
           .filter(
@@ -646,6 +658,8 @@ function graphicsUnavailable() {
 
 export function CircuitCanvas3D({
   circuit,
+  sessionId,
+  weather,
   drivers = [],
   currentTime = 0,
   clockRef,
@@ -673,7 +687,11 @@ export function CircuitCanvas3D({
       lines: false,
     }),
     [lost, setLost] = useState(graphicsUnavailable);
-  const { rival, light, lines } = scene || localScene;
+  const { rival, light, lines, wet = false } = scene || localScene;
+  const conditions = useMemo(
+    () => weatherLabel(sessionWeather(sessionId, weather)),
+    [sessionId, weather],
+  );
   const changeScene = (next) =>
     (setScene || setLocalScene)((s) => ({ ...s, ...next }));
   const { motions, track, pending } = useReplayField(
@@ -874,6 +892,8 @@ export function CircuitCanvas3D({
                 setDpr={setDpr}
                 cockpit={inCockpit}
                 mirrors={mirrors}
+                wet={wet}
+                sessionId={sessionId}
                 engine={settings.engine}
                 headMotion={settings.motion}
                 onChassis={onChassis}
@@ -896,7 +916,9 @@ export function CircuitCanvas3D({
             </Canvas>
           </ErrorBoundary>
         )}
-        {inCockpit && visor && <HelmetVisor tint={driver.team_color} />}
+        {inCockpit && visor && (
+          <HelmetVisor tint={driver.team_color} wet={wet} />
+        )}
         {close && !lost && (
           <TrackMap
             {...{ track, motions, selected, readTime, currentTime, isPlaying }}
@@ -986,6 +1008,25 @@ export function CircuitCanvas3D({
           </div>
         )}
       </div>
+      {mode !== "map" && !lost && (
+        <div className="replay-conditions">
+          <label>
+            <select
+              value={wet ? "wet" : "dry"}
+              aria-label="Simulated track conditions"
+              onChange={(e) => changeScene({ wet: e.target.value === "wet" })}
+            >
+              <option value="dry">Dry track</option>
+              <option value="wet">Rain &amp; spray</option>
+            </select>
+            <span>Simulation</span>
+          </label>
+          <span>
+            {conditions || "No session weather recorded"}
+            {wet ? " · Timing unchanged" : ""}
+          </span>
+        </div>
+      )}
       {inCockpit && (
         <div
           className="helmet-controls"

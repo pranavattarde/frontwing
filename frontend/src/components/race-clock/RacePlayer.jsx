@@ -294,6 +294,8 @@ function RaceClock({ session, index, refresh }) {
         <div className="replay-driving-view">
           {drivers.length ? (
             <CircuitCanvas3D
+              sessionId={session.id}
+              weather={index.weather}
               capture={capture}
               circuit={index.circuit}
               drivers={drivers}
@@ -477,7 +479,7 @@ function Recording({ session }) {
     ])
       .then(([manifest, roster]) => {
         if (!req.signal.aborted)
-          setState({ index: raceIndex(manifest, session, roster?.drivers) });
+          setState({ index: { ...raceIndex(manifest, session, roster?.drivers), weather: roster?.weather } });
       })
       .catch((error) => {
         if (!req.signal.aborted) setState({ error: error.message });
