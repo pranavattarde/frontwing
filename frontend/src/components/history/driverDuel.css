@@ -1,0 +1,278 @@
+.driver-duel {
+  scroll-margin-block-start: 9rem;
+  --duel-mono: 650 0.75rem/1.45 var(--font-mono, monospace);
+  --duel-line: var(--keyline, var(--rule));
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  margin-block: 2rem;
+  padding-block: clamp(1rem, 2vw, 2rem);
+  border-block: 1px solid var(--duel-line);
+  container-type: inline-size;
+}
+.driver-duel h2 {
+  font: 800 italic clamp(2rem, 4.4vw, 4rem)/1.04 var(--font-display);
+  letter-spacing: -0.03em;
+  margin: 0.4rem 0 1.25rem;
+}
+.driver-duel .duel-round h3 {
+  margin: 0.95rem 0 0.4rem;
+  font: italic 800 clamp(1.35rem, 2.5vw, 2.2rem)/1.08 var(--font-display);
+  letter-spacing: -0.025em;
+}
+.driver-duel p:not(.desk-rubric) {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.91rem;
+  line-height: 1.5;
+}
+.driver-duel :is(button, summary, select, a) {
+  cursor: pointer;
+}
+.driver-duel :is(button, summary, select, input, a):focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 3px;
+}
+.duel-selectors {
+  display: grid;
+  grid-template-columns: minmax(6rem, 0.42fr) minmax(0, 1fr) minmax(0, 1.35fr);
+  align-items: end;
+  gap: 0.8rem;
+  margin-bottom: 1.35rem;
+}
+.duel-selectors label,
+.duel-level,
+.duel-summary span,
+.duel-notes span,
+.duel-example > span:first-child {
+  font: var(--duel-mono);
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+}
+.driver-duel select {
+  display: block;
+  width: 100%;
+  margin-top: 0.4rem;
+  background: var(--paper);
+  color: var(--ink);
+  border: 1px solid var(--duel-line);
+  border-radius: 0;
+  min-height: 44px;
+  font: 600 1rem/1.3 var(--font-display);
+  padding: 0.55rem;
+  text-overflow: ellipsis;
+}
+.duel-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(290px, 1fr);
+  gap: clamp(1rem, 3vw, 2.4rem);
+}
+.duel-summary,
+.duel-level,
+.duel-visits > div,
+.duel-notes,
+.duel-links {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+.duel-summary strong {
+  display: block;
+  font: italic 800 clamp(2rem, 4.2vw, 4rem)/1.1 var(--font-display);
+  letter-spacing: -0.04em;
+}
+.duel-summary em {
+  color: var(--red);
+}
+.duel-plot {
+  margin-top: 1.25rem;
+}
+.duel-level {
+  padding: 0.25rem 0;
+}
+.duel-level strong {
+  color: var(--ink);
+}
+.duel-level:first-child strong {
+  color: var(--red);
+}
+.duel-bars {
+  display: flex;
+  align-items: stretch;
+  position: relative;
+  height: clamp(156px, 19vw, 236px);
+  border-block: 1px solid var(--rule);
+  margin-bottom: 1.4rem;
+}
+.duel-bars::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  border-top: 1px solid var(--duel-line);
+}
+.duel-bars > span {
+  position: relative;
+  flex: 1;
+}
+.duel-bars > span[data-current="true"] {
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
+  outline: 1px solid var(--ink);
+}
+.duel-bars small {
+  position: absolute;
+  top: calc(100% + 0.3rem);
+  left: 50%;
+  transform: translateX(-50%);
+  font: var(--duel-mono);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.duel-bars i {
+  display: block;
+  position: absolute;
+  left: 18%;
+  width: 64%;
+  min-height: 2px;
+  bottom: 50%;
+  background: var(--red);
+  clip-path: polygon(0 min(0.4rem, 15%), 100% 0, 100% 100%, 0 100%);
+  transition: height 0.25s ease;
+}
+.duel-bars [data-side="b"] i {
+  background: var(--ink);
+  top: 50%;
+  bottom: auto;
+  transform: rotate(180deg);
+}
+.duel-bars [data-side="empty"] i {
+  top: calc(50% - 2px);
+  height: 5px !important;
+  background: var(--muted);
+  clip-path: none;
+  width: 4px;
+  left: calc(50% - 2px);
+}
+.duel-bars [data-side="flat"] i {
+  background: var(--muted);
+}
+.duel-bars input {
+  cursor: ew-resize;
+  height: 100%;
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0;
+  margin: 0;
+  opacity: 0;
+}
+.duel-bars:focus-within {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.driver-duel .duel-plot p {
+  font-size: 0.8rem;
+  margin-top: 0.4rem;
+}
+.duel-round {
+  border-top: 2px solid var(--ink);
+  min-width: 0;
+  background: color-mix(in srgb, var(--paper) 60%, var(--panel));
+  padding: clamp(0.75rem, 1.8vw, 1.25rem);
+}
+.duel-round select {
+  margin: 0;
+}
+.duel-example {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.5rem 0.8rem;
+  font: var(--duel-mono);
+  margin-top: 1rem;
+  padding: 0.75rem 0;
+  border-block: 1px solid var(--rule);
+}
+.duel-example > b {
+  text-align: right;
+}
+.duel-links {
+  justify-content: flex-start;
+}
+.driver-duel .duel-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  text-decoration: underline;
+  text-underline-offset: 0.3rem;
+  text-decoration-color: var(--red);
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.driver-duel summary {
+  font-weight: 700;
+  min-height: 44px;
+  padding: 0.7rem 0;
+  font-size: 0.94rem;
+}
+.duel-visits > div {
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--rule);
+  font: var(--duel-mono);
+  gap: 0.25rem;
+}
+.duel-notes {
+  margin-top: 1.25rem;
+  padding: 0.85rem 0;
+  border-block: 1px solid var(--rule);
+}
+.duel-notes > div {
+  flex: 1 1 45%;
+}
+.duel-notes button {
+  min-height: 44px;
+  display: grid;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--duel-line);
+  text-align: left;
+  color: var(--ink);
+  background: var(--paper);
+}
+.duel-notes button:hover,
+.duel-notes button:focus-visible {
+  border-color: var(--red);
+}
+.duel-notes button b {
+  font-size: 1rem;
+}
+.driver-duel .duel-method p {
+  max-width: 84ch;
+}
+@container (width < 760px) {
+  .duel-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .duel-selectors {
+    grid-template-columns: minmax(5.25rem, 25%) minmax(0, 1fr);
+  }
+  .duel-selectors label:last-child {
+    grid-column: 1/-1;
+  }
+  .duel-bars small {
+    font-size: 0.63rem;
+  }
+  .duel-notes button {
+    width: 100%;
+  }
+}
+@container (width < 340px) {
+  .duel-selectors { grid-template-columns: minmax(0,1fr); gap:.5rem; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .duel-bars i {
+    transition: none;
+  }
+}

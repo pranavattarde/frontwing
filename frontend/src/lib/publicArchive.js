@@ -1,6 +1,7 @@
 // Static racing records fill missing public fields and unavailable reads.
 // No tokens, personalization or telemetry channels are copied to these files.
 const files = new Map();
+export { loadFile as loadArchiveFile };
 function loadFile(key) {
   if (!files.has(key)) {
     if (files.size >= 4) files.delete(files.keys().next().value);

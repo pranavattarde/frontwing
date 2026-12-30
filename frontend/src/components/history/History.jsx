@@ -1,4 +1,5 @@
 import { Lettering } from "@/components/studio/Lettering";
+import { DriverDuel } from "./DriverDuel";
 import { parallax, Slipstream } from "@/components/studio/RaceArt";
 import { Link, useSearchParams } from "react-router-dom";
 import { ShareLink, LoadStatus } from "@/components/RaceEvidence";
@@ -636,6 +637,14 @@ export default function History() {
             </Link>
           )}
         </div>
+      )}
+      {!teams && (
+        <DriverDuel
+          year={Number(year)}
+          driver={query.get("driver")?.toUpperCase() || undefined}
+          rival={query.get("against")?.toUpperCase() || undefined}
+          roundId={query.get("duel")}
+        />
       )}
     </main>
   );

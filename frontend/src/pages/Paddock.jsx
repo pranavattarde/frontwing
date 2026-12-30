@@ -1,4 +1,5 @@
 import { Lettering } from "@/components/studio/Lettering";
+import { DriverDuel } from "@/components/history/DriverDuel";
 import { Chequers, parallax } from "@/components/studio/RaceArt";
 import {
   GaragePreview,
@@ -245,6 +246,7 @@ export default function Paddock() {
           Checking the latest classification…
         </LoadStatus>
       )}
+      <DriverDuel prefs={prefs} year={latest.value?.year} />
       <section className="pad-saved">
         <h2>
           <Lettering>Saved moments</Lettering>

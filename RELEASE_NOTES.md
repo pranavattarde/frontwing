@@ -1,4 +1,18 @@
-# Release Notes - FrontWing v1.0.0-beta
+# FrontWing release notes
+
+## December 2026 · Replay and analysis
+
+The [replay and analysis guide](docs/replay-and-analysis.md) walks through all eight releases, the data behind each view and the steps for verifying a deployment.
+
+- Ghost Battle reuses compressed public laps and prepares large grids in a worker. Race Time Machine preloads one nearby interval and checks the recording revision before playing it.
+- Cockpit view adds adjustable helmet equipment, rear cameras and stereo engine audio. Circuit views include venue scenery and optional simulated rain.
+- Corner DNA pairs measured braking windows. Dual cockpit, corner looping and the local replay director help locate and inspect a gain.
+- Battle Studio exports portrait or original-frame edits with timing graphics, slow motion and optional engine sound. A shared replay can restore cockpit preferences while leaving sound off.
+- The pit wall challenge scores predictions against recorded calls. Driver DNA compares matched laps across seasons and can share the selected duel.
+
+Existing replay links remain usable. No database migration or new service credentials are required. Local recognition, speech and video encoders depend on browser support. The compute forecast needs a recent dashboard reading. See [hosting](docs/hosting.md).
+
+## FrontWing v1.0.0-beta
 
 We are excited to announce the initial beta release of the FrontWing F1 Intelligence Engine! This release marks the completion of our core data architectures, database schemas, and deterministic mathematical scoring engine.
 

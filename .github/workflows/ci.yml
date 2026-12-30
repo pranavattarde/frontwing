@@ -108,6 +108,7 @@ jobs:
           src/components/ghost-battle/cornerDNA.test.mjs
           src/components/replay-engineer/director.test.mjs
           src/components/strategy-scenarios/prediction.test.mjs
+          src/components/history/duelModel.test.mjs
           src/lib/sessionWeather.test.mjs
           src/components/ghost-battle/replayAnalysis.test.mjs
           src/components/ghost-battle/replayKinematics.test.mjs
