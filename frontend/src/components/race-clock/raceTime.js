@@ -25,7 +25,7 @@ export function raceIndex(manifest, session, roster = []) {
     lap.compound = lapCompound(
       lap.compound,
       lap.lap,
-      entries.get(lap.driver)?.stints,
+      entries.get(lap.driver)?.stints ?? entries.get(lap.driver)?.archivedStints,
     );
     if (!byDriver.has(lap.driver)) byDriver.set(lap.driver, []);
     const laps = byDriver.get(lap.driver);

@@ -1,5 +1,5 @@
-// Static racing records are a last resort for unavailable public reads. No
-// tokens, personalization or telemetry channels are copied to these files.
+// Static racing records fill missing public fields and unavailable reads.
+// No tokens, personalization or telemetry channels are copied to these files.
 const files = new Map();
 function loadFile(key) {
   if (!files.has(key)) {
@@ -21,15 +21,45 @@ function loadFile(key) {
 function roster(event) {
   const teams = new Map();
   const drivers = event.drivers.map(entry => {
-    const { id, first_name, last_name, team_id, team, color, code, number, grid_position, position } = entry;
+    const { id, first_name, last_name, team_id, team, color, code, number, grid_position, position, stints } = entry;
     const driver = { id, first_name, last_name, team_id, code, number, grid_position, position,
-      name: first_name + " " + last_name, team_name: team, team_color: color };
+      name: first_name + " " + last_name, team_name: team, team_color: color, archivedStints: stints };
     if (!teams.has(team_id)) teams.set(team_id, { id: team_id, name: team, color, drivers: [] });
     teams.get(team_id).drivers.push(driver);
     return driver;
   });
   return { drivers, teams: [...teams.values()], total_drivers: drivers.length,
     session_id: event.session_id, grand_prix: event.name, year: event.year };
+}
+
+// A valid live classification may lack historical race numbers and tyres.
+// Use the static season file only to complete existing entries. A correction,
+// withdrawal or substitute from the live roster must always win.
+export async function completeRoster(live, signal, file = loadFile) {
+  if (live?.stale || !live?.drivers?.length || !live?.teams?.length) return live;
+  const year = /^(\d{4})_/.exec(live.session_id)?.[1];
+  if (!year || live.drivers.every(d => d.number && d.stints?.length)) return live;
+  // An optional archive lookup must not stall a working timing service.
+  let timer;
+  const races = await Promise.race([
+    file(Number(year)).catch(() => null),
+    new Promise(resolve => { timer = setTimeout(() => resolve(null), 2000); }),
+  ]).finally(() => clearTimeout(timer));
+  signal?.throwIfAborted();
+  const race = Array.isArray(races) && races.find(r => r.session_id === live.session_id);
+  if (!race) return live;
+  const drivers = live.drivers.map(d => {
+    const entry = race.drivers?.find(e => e.code === d.code);
+    if (!entry || (d.id && entry.id && d.id !== entry.id && d.id !== d.code.toLowerCase())) return d;
+    const number = d.number || d.driver_number || entry.number;
+    if (entry.number && Number(number) !== entry.number) return d;
+    return { ...d, number, archivedStints: entry.stints };
+  });
+  const entries = new Map(drivers.map(d => [d.code, d]));
+  const teams = live.teams.map(team => ({
+    ...team, drivers: team.drivers.map(d => entries.get(d.code) || d),
+  }));
+  return { ...live, drivers, teams };
 }
 
 function briefing(event) {

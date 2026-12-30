@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { archivedRace, withArchive } from "./publicArchive.js";
+import { archivedRace, completeRoster, withArchive } from "./publicArchive.js";
 import { analyticsPage } from "./analytics.js";
 
 const data = new Map();
@@ -11,6 +11,34 @@ async function file(key) {
   return data.get(key);
 }
 const read = path => archivedRace(path, file);
+
+test("missing grid numbers and stints come from that race without replacing live entries", async () => {
+  const drivers = [
+    {code:"AAA",id:"first",number:null},
+    {code:"BBB",id:"second",number:7},
+    {code:"CCC",id:"substitute"},
+  ];
+  const live = { session_id:"2024_one_gp_race", drivers, teams:[{drivers}] };
+  const stints = [{first:1,last:20,compound:"HARD"}];
+  const complete = await completeRoster(live, null, async year => {
+    assert.equal(year,2024);
+    return [
+      { session_id:"2024_other_gp_race", drivers:[{code:"AAA",number:1}] },
+      { session_id:live.session_id, drivers:[
+        {code:"AAA",id:"first",number:33,stints},
+        {code:"BBB",id:"second",number:99,stints},
+        {code:"CCC",id:"original",number:6,stints},
+        {code:"DDD",id:"withdrawn",number:5},
+      ] },
+    ];
+  });
+  assert.deepEqual(complete.drivers.map(d=>d.number), [33,7,undefined]);
+  assert.equal(complete.drivers[0].archivedStints,stints);
+  assert.equal(complete.drivers[1].archivedStints,undefined);
+  assert.deepEqual(complete.teams[0].drivers,complete.drivers);
+  assert.equal(await completeRoster(live,null,async()=>{throw Error("offline");}),live);
+  assert.equal(live.drivers[0].number,null);
+});
 
 test("every saved race has a unique roster, a winner and matching timed laps", async () => {
   const { years, latest } = await file("index");

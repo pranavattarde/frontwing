@@ -1,5 +1,5 @@
 import { acceptTurn, beginTurn, finishTurn, clearPendingTurns, pendingTurn, restoreTurn } from "./pendingInvestigations.js";
-import { withArchive } from "./publicArchive.js";
+import { completeRoster, withArchive } from "./publicArchive.js";
 
 async function sessionFetch(url, options = {}) {
   const authorization = options.headers?.Authorization;
@@ -468,8 +468,9 @@ export function fetchGhostBattleGPs(year, signal) {
   return readBattleCatalogue("available-gps?year=" + encodeURIComponent(year), signal);
 }
 
-export function fetchGhostBattleRoster(sessionId, signal) {
-  return readBattleCatalogue("drivers-teams?session_id=" + encodeURIComponent(sessionId), signal);
+export async function fetchGhostBattleRoster(sessionId, signal) {
+  const roster = await readBattleCatalogue("drivers-teams?session_id=" + encodeURIComponent(sessionId), signal);
+  return completeRoster(roster, signal);
 }
 
 export async function fetchGhostBattleData(sessionId, driverIds) {

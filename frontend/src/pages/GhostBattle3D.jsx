@@ -2,7 +2,7 @@ import { Lettering } from "@/components/studio/Lettering";
 import { useState, useEffect, useRef } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import { RaceReplayDesk } from "@/components/ghost-battle/RaceReplayDesk";
-import { replayEntry } from "@/components/race-clock/replayEntry";
+import { lapCompound, replayEntry } from "@/components/race-clock/replayEntry";
 import F1Dropdown from "@/components/ghost-battle/F1Dropdown";
 import { GarageRoster } from "@/components/ghost-battle/GarageRoster";
 import GridPreview from "@/components/ghost-battle/grid-preview/GridPreview";
@@ -226,10 +226,20 @@ export function GhostBattle3D() {
         ...data,
         session_id: selectedSessionId,
         shared: shared === true,
-        drivers: data.drivers.map((driver) => ({
-          ...driver,
-          ...replayEntry(driver.code, driver, entries.get(driver.code)),
-        })),
+        drivers: data.drivers.map((driver) => {
+          const entry = entries.get(driver.code);
+          const identity = replayEntry(driver.code, driver, entry);
+          const sameNumber = !entry?.number || Number(entry.number) === identity.number;
+          return {
+            ...driver,
+            ...identity,
+            compound: lapCompound(
+              driver.compound,
+              driver.lap_number,
+              sameNumber ? entry?.stints ?? entry?.archivedStints : null,
+            ),
+          };
+        }),
       });
       setEditing(false);
       if (shared !== true)

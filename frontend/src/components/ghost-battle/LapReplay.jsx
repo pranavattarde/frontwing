@@ -47,7 +47,7 @@ function sceneFor(session, entries, laps) {
       ...replayEntry(code, data, entry, result),
       name: result?.name || code,
       lap_time_s: data.car.at(-1)[1],
-      compound: lapCompound(data.compound, lap, result?.stints),
+      compound: lapCompound(data.compound, lap, result?.stints ?? entry?.archivedStints),
       telemetry: data.xy.map((point) => {
         const [x, y, z] = convert(point);
         return { t: point[0], x, y, z };
