@@ -42,6 +42,7 @@ jobs:
           python database/seeds/telemetry_manifest.py --check
           python .github/scripts/test_reconcile_archive.py
           python .github/scripts/test_publication.py
+          python .github/scripts/test_compute_budget.py
 
       - name: Run Flake8 linter
         run: |
@@ -97,6 +98,8 @@ jobs:
           src/lib/publication.test.mjs
           src/lib/pendingInvestigations.test.mjs
           src/lib/publicArchive.test.mjs
+          src/lib/replayCache.test.mjs
+          src/components/ghost-battle/replayPerformance.test.mjs
           src/components/ghost-battle/replayAnalysis.test.mjs
           src/components/ghost-battle/replayKinematics.test.mjs
           src/components/ghost-battle/replayChassis.test.mjs
@@ -315,8 +318,8 @@ jobs:
           DATABASE_URL: postgresql://postgres:postgres@localhost:5432/frontwing
           REDIS_URL: redis://localhost:6379/0
           MODEL_PROVIDER: gemini
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          GEMINI_API_KEY: ""
+          GROQ_API_KEY: ""
         run: |
           pytest ai_services/tests -v
 

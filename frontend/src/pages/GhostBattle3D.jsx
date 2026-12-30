@@ -81,7 +81,7 @@ export function GhostBattle3D() {
   const [battleData, setBattleData] = useState(null);
   const [isLoadingBattle, setIsLoadingBattle] = useState(false);
   const [battleError, setBattleError] = useState("");
-  const requestGeneration = useRef(0);
+  const activeRequest = useRef(null);
   const selectionContext = useRef(null);
 
   const archiveError =
@@ -93,7 +93,7 @@ export function GhostBattle3D() {
 
   useEffect(() => {
     const authChanged = () => {
-      requestGeneration.current++;
+      activeRequest.current?.abort();
       setBattleData(null);
       setBattleError("");
       setEditing(false);
@@ -101,16 +101,17 @@ export function GhostBattle3D() {
     };
     window.addEventListener("frontwing-auth-changed", authChanged);
     return () => {
+      activeRequest.current?.abort();
       window.removeEventListener("frontwing-auth-changed", authChanged);
     };
   }, []);
 
   useEffect(() => {
+    activeRequest.current?.abort();
     setBattleData(null);
     setEditing(false);
     setSelectedDriverCodes([]);
     setBattleError("");
-    requestGeneration.current++;
     selectionContext.current = null;
     setIsLoadingBattle(false);
   }, [selectedSessionId, authRevision]);
@@ -120,6 +121,7 @@ export function GhostBattle3D() {
     const eligible = new Set(roster.drivers.map((d) => d.code));
     const context = [selectedSessionId, queryDrivers, authRevision].join(":");
     const restore = selectionContext.current !== context;
+    if (restore) activeRequest.current?.abort();
     selectionContext.current = context;
     setSelectedDriverCodes((previous) => {
       const fromLink = queryDrivers
@@ -204,17 +206,22 @@ export function GhostBattle3D() {
     handleGenerateBattle(true);
   });
 
-  async function handleGenerateBattle(shared = false) {
-    if (!canGenerate) return;
-    const generation = ++requestGeneration.current;
+  async function handleGenerateBattle(shared = false, refresh = false) {
+    if (isLoadingBattle || !roster) return;
+    const codes = refresh ? battleData.requestedDrivers : selectedDriverCodes;
+    if (!codes || codes.length < 2) return;
+    activeRequest.current?.abort();
+    const request = new AbortController();
+    activeRequest.current = request;
     setIsLoadingBattle(true);
     setBattleError("");
     try {
       const data = await fetchGhostBattleData(
         selectedSessionId,
-        selectedDriverCodes,
+        codes,
+        { signal: request.signal, refresh },
       );
-      if (generation !== requestGeneration.current) return;
+      if (request.signal.aborted) return;
       if (!Array.isArray(data?.drivers) || data.drivers.length < 2) {
         setBattleError(
           "Fewer than two selected drivers have a complete recorded trace. Try a different pair.",
@@ -226,6 +233,7 @@ export function GhostBattle3D() {
         ...data,
         session_id: selectedSessionId,
         shared: shared === true,
+        requestedDrivers: codes,
         drivers: data.drivers.map((driver) => {
           const entry = entries.get(driver.code);
           const identity = replayEntry(driver.code, driver, entry);
@@ -242,17 +250,22 @@ export function GhostBattle3D() {
         }),
       });
       setEditing(false);
-      if (shared !== true)
+      if (shared !== true && !refresh)
         setSearchParams({
           session: selectedSessionId,
           drivers: selectedDriverCodes.join(","),
         });
       requestAnimationFrame(() => battleSectionRef.current?.focus());
     } catch (error) {
-      if (generation === requestGeneration.current)
-        setBattleError(error.message || "The replay could not be loaded.");
+      if (!request.signal.aborted)
+        setBattleError(error.name === "TimeoutError"
+          ? "The timing service took too long. Try the comparison again."
+          : error.message || "The replay could not be loaded.");
     } finally {
-      if (generation === requestGeneration.current) setIsLoadingBattle(false);
+      if (activeRequest.current === request) {
+        activeRequest.current = null;
+        setIsLoadingBattle(false);
+      }
     }
   }
 
@@ -264,9 +277,22 @@ export function GhostBattle3D() {
           tabIndex={-1}
           className="battle-replay-target"
         >
+          {battleData.savedAt && (
+            <div className="battle-status" role="status">
+              {battleData.stale ? "Timing service unavailable. " : ""}
+              Saved on this device · {new Date(battleData.savedAt).toLocaleString()}{" "}
+              <button type="button" className="battle-text-button"
+                disabled={!roster}
+                onClick={() => isLoadingBattle ? activeRequest.current?.abort() : handleGenerateBattle(battleData.shared, true)}>
+                {isLoadingBattle ? "Cancel refresh" : "Refresh telemetry"}
+              </button>
+              {battleError && <span> {battleError}</span>}
+            </div>
+          )}
           <RaceReplayDesk
             data={battleData}
             onEdit={() => {
+              activeRequest.current?.abort();
               setEditing(true);
               requestAnimationFrame(() => setupRef.current?.focus());
             }}
@@ -367,6 +393,14 @@ export function GhostBattle3D() {
             </button>
           </div>
         </div>
+        {isLoadingBattle && (
+          <p className="battle-status" role="status">
+            Loading recorded laps for {selectedGpName}.{" "}
+            <button type="button" className="battle-text-button" onClick={() => activeRequest.current?.abort()}>
+              Cancel
+            </button>
+          </p>
+        )}
         {roster?.stale && (
           <p className="battle-status" role="status">
             Showing saved race entries. If 3D is unavailable, use the timing

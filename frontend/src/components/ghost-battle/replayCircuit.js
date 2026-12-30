@@ -50,54 +50,9 @@ function shapeApexes(route, scale) {
   }
 }
 
-export function prepareCircuit(circuit, motions) {
-  let route = [];
-  for (const xyz of circuit?.centerline || []) {
-    if (xyz.length !== 3 || !xyz.every(Number.isFinite)) continue;
-    const p = { x: xyz[0], y: xyz[1], z: -xyz[2] };
-    if (route.length && flatDistance(p, route.at(-1)) < 0.002) continue;
-    route.push(p);
-  }
-  if (route.length < 3) return null;
-  let length = 0;
-  for (let i = 1; i < route.length; i++)
-    length += distance(route[i], route[i - 1]);
-  const distanceSpan = motions.find(
-    ({ points }) => points.length && points.at(-1).d - points[0].d > 500,
-  )?.points;
-  const scale =
-    circuit.units_per_metre > 0
-      ? circuit.units_per_metre
-      : distanceSpan
-        ? length / (distanceSpan.at(-1).d - distanceSpan[0].d)
-        : length / 5000;
-  // Draw the short start/finish seam only for a measured full circuit.
-  const closed = flatDistance(route[0], route.at(-1)) < 100 * scale;
-  if (closed && flatDistance(route[0], route.at(-1)) < 0.002) route.pop();
-  if (route.length < 3) return null;
-
-  // GPS fixes on straights can be 40 m apart. Subdivide the road, never the
-  // playback clock. A centripetal spline keeps uneven samples ordered at turns.
-  const spline = new THREE.CatmullRomCurve3(
-    route.map(({ x, y, z }) => new THREE.Vector3(x, y, z)),
-    closed,
-  );
-  const refined = [];
-  const count = closed ? route.length : route.length - 1;
-  for (let i = 0; i < count; i++) {
-    const steps = Math.min(
-      24,
-      Math.ceil(
-        distance(route[i], route[(i + 1) % route.length]) / (4 * scale),
-      ),
-    );
-    for (let k = 0; k < steps; k++) {
-      const { x, y, z } = spline.getPoint((i + k / steps) / count);
-      refined.push({ x, y, z });
-    }
-  }
-  refined.push({ ...(closed ? route[0] : route.at(-1)) });
-  route = refined;
+// Functions and Three.js prototypes cannot cross a Worker boundary.
+// Rebuild only this small spatial index from the prepared route on receipt.
+export function indexRoute(route, scale) {
   const extent = new THREE.Box3();
   const segments = [],
     grid = new Map(),
@@ -154,6 +109,60 @@ export function prepareCircuit(circuit, motions) {
     }
     return best;
   }
+  return { extent, nearest, length: cumulative };
+}
+
+export function prepareCircuit(circuit, motions) {
+  let route = [];
+  for (const xyz of circuit?.centerline || []) {
+    if (xyz.length !== 3 || !xyz.every(Number.isFinite)) continue;
+    const p = { x: xyz[0], y: xyz[1], z: -xyz[2] };
+    if (route.length && flatDistance(p, route.at(-1)) < 0.002) continue;
+    route.push(p);
+  }
+  if (route.length < 3) return null;
+  let length = 0;
+  for (let i = 1; i < route.length; i++)
+    length += distance(route[i], route[i - 1]);
+  const distanceSpan = motions.find(
+    ({ points }) => points.length && points.at(-1).d - points[0].d > 500,
+  )?.points;
+  const scale =
+    circuit.units_per_metre > 0
+      ? circuit.units_per_metre
+      : distanceSpan
+        ? length / (distanceSpan.at(-1).d - distanceSpan[0].d)
+        : length / 5000;
+  // Draw the short start/finish seam only for a measured full circuit.
+  const closed = flatDistance(route[0], route.at(-1)) < 100 * scale;
+  if (closed && flatDistance(route[0], route.at(-1)) < 0.002) route.pop();
+  if (route.length < 3) return null;
+
+  // GPS fixes on straights can be 40 m apart. Subdivide the road, never the
+  // playback clock. A centripetal spline keeps uneven samples ordered at turns.
+  const spline = new THREE.CatmullRomCurve3(
+    route.map(({ x, y, z }) => new THREE.Vector3(x, y, z)),
+    closed,
+  );
+  const refined = [];
+  const count = closed ? route.length : route.length - 1;
+  for (let i = 0; i < count; i++) {
+    const steps = Math.min(
+      24,
+      Math.ceil(
+        distance(route[i], route[(i + 1) % route.length]) / (4 * scale),
+      ),
+    );
+    for (let k = 0; k < steps; k++) {
+      const { x, y, z } = spline.getPoint((i + k / steps) / count);
+      refined.push({ x, y, z });
+    }
+  }
+  refined.push({ ...(closed ? route[0] : route.at(-1)) });
+  route = refined;
+  const indexed = indexRoute(route, scale);
+  if (!indexed) return null;
+  const { extent, nearest, length: cumulative } = indexed;
   const last = route.length - 1;
   for (let i = 0; i < route.length; i++) {
     const p = route[i],

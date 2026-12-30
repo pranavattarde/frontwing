@@ -1,4 +1,5 @@
 const { GhostBattleService } = require('../services/ghost_battle.service');
+const { sendDocument } = require('../services/replay-cache');
 
 // Never return database driver messages, upstream responses, or local paths.
 // Invalid selections are terminal, while transient failures can use the archive.
@@ -74,8 +75,10 @@ class GhostBattleController {
         });
       }
 
-      const data = await GhostBattleService.getGhostBattleData(session_id, driver_ids);
-      return res.json(data);
+      // Reuse the compressed archive bytes. This POST varies by its body,
+      // so shared HTTP caches must never key a response by URL alone.
+      const entry = await GhostBattleService.getGhostBattleData(session_id, driver_ids, { encoded: true });
+      return await sendDocument(req, res, entry, { privateResponse: true });
     } catch (err) {
       console.error('[GhostBattleController] getGhostBattleData error:', err.message, err.stack);
       const statusCode = err.status || 500;

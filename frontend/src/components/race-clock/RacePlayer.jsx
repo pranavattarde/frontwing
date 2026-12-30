@@ -134,7 +134,7 @@ function Tower({ index, drivers, t, focus, setFocus, playing }) {
   );
 }
 
-function RaceClock({ session, index }) {
+function RaceClock({ session, index, refresh }) {
   const [query] = useSearchParams();
   const { manifest, jumps } = index;
   const end = manifest.duration_s;
@@ -159,7 +159,7 @@ function RaceClock({ session, index }) {
   const [play, setPlay] = useState(false);
   const [capture, setCapture] = useState(null);
   const clock = useRef(current);
-  const stream = useRaceStream(index, current, play);
+  const stream = useRaceStream(index, current, play, speed);
   const playing = play && stream.ready;
   const data = stream.data,
     drivers = stream.drivers;
@@ -191,6 +191,26 @@ function RaceClock({ session, index }) {
     setCurrent(clock.current);
   }
   useEffect(() => {
+    // Also pause when backgrounded while waiting for the next interval.
+    if (!play) return;
+    const pause = () => {
+      setPlay(false);
+      setCurrent(clock.current);
+    };
+    const visibility = () => {
+      if (document.hidden) pause();
+    };
+    const motion = (e) => {
+      if (e.detail?.paused) pause();
+    };
+    document.addEventListener("visibilitychange", visibility);
+    window.addEventListener("frontwing-motion-changed", motion);
+    return () => {
+      document.removeEventListener("visibilitychange", visibility);
+      window.removeEventListener("frontwing-motion-changed", motion);
+    };
+  }, [play]);
+  useEffect(() => {
     if (!playing) return;
     let raf,
       prev = 0,
@@ -212,24 +232,8 @@ function RaceClock({ session, index }) {
       }
       if (target < data.end) raf = requestAnimationFrame(tick);
     }
-    const pause = () => {
-      setPlay(false);
-      setCurrent(clock.current);
-    };
-    const visibility = () => {
-      if (document.hidden) pause();
-    };
-    const motion = (e) => {
-      if (e.detail?.paused) pause();
-    };
-    document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("frontwing-motion-changed", motion);
     raf = requestAnimationFrame(tick);
-    return () => {
-      cancelAnimationFrame(raf);
-      document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("frontwing-motion-changed", motion);
-    };
+    return () => cancelAnimationFrame(raf);
   }, [playing, speed, data, end]);
   return (
     <section className="race-replay race-clock" aria-label="Race Time Machine">
@@ -308,7 +312,9 @@ function RaceClock({ session, index }) {
               {stream.error ? (
                 <>
                   <p>{stream.error}</p>
-                  <button onClick={stream.retry}>Retry</button>
+                  <button onClick={stream.revised ? refresh : stream.retry}>
+                    {stream.revised ? "Refresh timing" : "Retry"}
+                  </button>
                 </>
               ) : stream.ready ? (
                 "No measured positions here. Choose another lap."
@@ -445,6 +451,8 @@ function RaceClock({ session, index }) {
         onPause={() => setPlay(false)}
       />
       <p className="replay-source">
+        {(data?.stale || manifest.stale) &&
+          "Saved recording · Refresh unavailable · "}
         {data?.source || manifest.source} · {drivers.length} position traces in
         this window. The clock starts at the earliest recorded lap. Cars
         disappear during signal gaps. Trackside structures are illustrative.
@@ -480,7 +488,11 @@ function Recording({ session }) {
     <>
       <BattleModes sessionId={session.id} current="Full race replay" />
       {state.index ? (
-        <RaceClock session={session} index={state.index} />
+        <RaceClock
+          session={session}
+          index={state.index}
+          refresh={() => start((x) => x + 1)}
+        />
       ) : (
         <LoadStatus record={{ ...state, retry: () => start((x) => x + 1) }}>
           Preparing the race clock and checking measured positions…
@@ -493,7 +505,12 @@ function Recording({ session }) {
 export default function RacePlayer() {
   return (
     <SessionWorkspace title="Race replay">
-      {(session) => <Recording session={session} />}
+      {(session) => (
+        <Recording
+          key={session.id + ":" + session.revision}
+          session={session}
+        />
+      )}
     </SessionWorkspace>
   );
 }

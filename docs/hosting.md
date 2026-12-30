@@ -26,4 +26,14 @@ Race data comes from [Jolpica F1](https://github.com/jolpica/jolpica-f1), [FastF
 
 Check the Neon compute graph for idle gaps between active periods. Compare monthly consumption with elapsed days, allowing extra capacity for race weekends. These measures reduce idle use. They cannot cap visitor-driven compute or guarantee an allowance under arbitrary traffic.
 
+Run `python .github/scripts/compute_budget.py` with `NEON_COMPUTE_SNAPSHOT` set to a current reading from the Neon dashboard. For the nightly publisher, use the repository Actions variable of the same name. Supply only the following fields, replacing the example period and amounts with the project's actual values.
+
+```json
+{"start":"2032-02-01T00:00:00Z","end":"2032-03-01T00:00:00Z","as_of":"2032-02-11T00:00:00Z","used":30,"limit":100}
+```
+
+The period runs from `start` up to `end`. Both `used` and `limit` are CU-hours for that period. The script projects average use to the period end and reports the remaining daily allowance at `as_of`. It warns at 80% consumption, predicted exhaustion, readings older than 48 hours and invalid periods. Missing data appears as unknown. Update the reading after a race weekend or traffic spike. This is an offline estimate, with no automatic access to provider billing, no connection string and no database wake. It does not track storage or transfer.
+
+The CI check `python .github/scripts/test_compute_budget.py` also counts publication triggers during a simulated day of unchanged public feeds with a cold start and a nightly checkpoint. Actual billable hours depend on provider usage.
+
 Vercel Web Analytics runs only on the two production domains. The page-view filter removes query strings, fragments, race and investigation identifiers, and drops unknown routes and custom events. The two domains share one project. Check page views by hostname separately from CDN requests, which also include asset requests and crawlers.

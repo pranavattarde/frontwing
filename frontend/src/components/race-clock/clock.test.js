@@ -2,6 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lapCompound, replayEntry } from "./replayEntry.js";
 import {
+  approachingBoundary,
+  canLookAhead,
+  readDocument,
+  verifyWindow,
+} from "./recording.js";
+import {
   raceIndex,
   lapAt,
   timingAt,
@@ -27,6 +33,75 @@ const manifest = {
   ],
 };
 const index = raceIndex(manifest, { drivers: [] });
+test("prefetch follows playback time and skips background or metered sessions", () => {
+  assert.equal(canLookAhead(undefined, false, true), true);
+  assert.equal(canLookAhead({ saveData: true }, false, true), false);
+  assert.equal(canLookAhead({ effectiveType: "slow-2g" }, false, true), false);
+  assert.equal(canLookAhead({}, true, true), false);
+  assert.equal(canLookAhead({}, false, false), false);
+  assert.equal(approachingBoundary(manifest, 0, 75, 1), false);
+  assert.equal(approachingBoundary(manifest, 0, 78, 1), true);
+  assert.equal(approachingBoundary(manifest, 0, 78, 0.25), false);
+  assert.equal(approachingBoundary(manifest, 0, 12, 16), true);
+  assert.equal(approachingBoundary(manifest, 1, 175, 16), false);
+});
+test("a race window must match its revision, session and exact clock boundaries", () => {
+  const data = {
+    session_id: "race",
+    revision: 1,
+    index: 1,
+    start: 90,
+    end: 180,
+    drivers: [],
+  };
+  verifyWindow(manifest, 1, data);
+  verifyWindow({ ...manifest, duration_s: 171 }, 1, { ...data, end: 171 });
+  assert.throws(() => verifyWindow(manifest, 1, { ...data, revision: 2 }), {
+    revised: true,
+  });
+  for (const mismatch of [
+    { index: 0 },
+    { session_id: "other" },
+    { start: 91 },
+    { end: 179 },
+    { drivers: null },
+  ])
+    assert.throws(
+      () => verifyWindow(manifest, 1, { ...data, ...mismatch }),
+      /race clock/,
+    );
+});
+test("network and cold archive retries are bounded, abortable and respect rate limits", async (t) => {
+  const controller = new AbortController();
+  const queue = [
+    null,
+    Response.json({ pending: true }, { status: 202 }),
+    Response.json({ pending: true }, { status: 202 }),
+    Response.json(manifest),
+  ];
+  const fetch = t.mock.method(globalThis, "fetch", async () => {
+    const next = queue.shift();
+    if (!next) throw Error("network down");
+    return next;
+  });
+  const waits = [];
+  const read = () =>
+    readDocument("/test", "race", controller.signal, (_, ms) => waits.push(ms));
+  assert.deepEqual(await read(), manifest);
+  assert.deepEqual(waits, [1500, 3000, 6000]);
+  queue.push(Response.json({}, { status: 429 }));
+  await assert.rejects(read(), /busy/);
+  assert.equal(fetch.mock.callCount(), 5);
+  await assert.rejects(read(), /did not respond/);
+  assert.equal(fetch.mock.callCount(), 8);
+  for (let i = 0; i < 10; i++)
+    queue.push(Response.json({ pending: true }, { status: 202 }));
+  await assert.rejects(read(), /taking longer/);
+  assert.equal(fetch.mock.callCount(), 18);
+  controller.abort();
+  await assert.rejects(read(), { name: "AbortError" });
+  assert.equal(fetch.mock.callCount(), 18);
+});
 test("replay identity prioritises the recorded session, never the lap or grid number", () => {
   const roster = {
     number: "33",

@@ -96,5 +96,9 @@ jobs:
         with:
           persist-credentials: false
           sparse-checkout: .github/scripts
+      - name: Check the current compute budget without waking the database
+        env:
+          NEON_COMPUTE_SNAPSHOT: ${{ vars.NEON_COMPUTE_SNAPSHOT }}
+        run: python .github/scripts/compute_budget.py
       - name: Reconcile all completed races against the published calendar
         run: python -u .github/scripts/reconcile_archive.py --refresh

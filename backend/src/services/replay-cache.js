@@ -153,7 +153,7 @@ async function decode(entry) {
   return entry.stale ? { ...body, stale: true, freshness: 'stale' } : body;
 }
 
-async function sendDocument(req, res, entry) {
+async function sendDocument(req, res, entry, { privateResponse = false } = {}) {
   res.vary('Accept-Encoding');
   if (!entry.data || entry.stale) {
     res.set('Cache-Control', 'no-store');
@@ -162,7 +162,7 @@ async function sendDocument(req, res, entry) {
     return res.status(entry.status).json(await decode(entry));
   }
   const maxAge = Math.max(0, Math.min(10, Math.floor((entry.expires - Date.now()) / 1000)));
-  res.type('json').set('Cache-Control', 'public, max-age=' + maxAge + ', must-revalidate');
+  res.type('json').set('Cache-Control', privateResponse ? 'no-store' : 'public, max-age=' + maxAge + ', must-revalidate');
   if (req.acceptsEncodings('gzip', 'identity') === 'gzip' && req.headers['accept-encoding']) {
     res.set('Content-Encoding', 'gzip');
     return res.send(entry.data);

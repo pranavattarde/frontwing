@@ -9,8 +9,10 @@ import {
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { ErrorBoundary } from "../ErrorBoundary";
-import { prepareMotion, poseAtTime, sampleAtTime } from "./replayMath";
-import { prepareCircuit, kerbContact } from "./replayCircuit";
+import { poseAtTime, sampleAtTime } from "./replayMath";
+import { kerbContact } from "./replayCircuit";
+import { useReplayField } from "./useReplayField";
+import { pixelRatio, resolutionGovernor } from "./replayPerformance";
 import { headAtTime } from "./cockpitMotion";
 import {
   CockpitControls,
@@ -88,8 +90,8 @@ function RacingCar({
     return chassis ? replayCar(chassis, identity) : raceCar(identity, false);
   }, [chassis, code, number, team_color, team_name, compound]);
   const kinematics = useMemo(
-    () => prepareKinematics(driver, points, track.scale),
-    [driver, points, track.scale],
+    () => motion.kinematics ?? prepareKinematics(driver, points, track.scale),
+    [driver, points, track.scale, motion.kinematics],
   );
   const wheels = useRef({});
   const materials = useMemo(() => {
@@ -404,7 +406,31 @@ function StudioFrame({
   return null;
 }
 
+function ReplayResolution({ playing, split, pack, recording, setDpr }) {
+  const size = useThree((state) => state.size);
+  const rate = useMemo(resolutionGovernor, [split, pack]);
+  const [level, setLevel] = useState(0);
+  const ratio = pixelRatio(
+    playing && !recording ? level : 0,
+    size.width,
+    size.height,
+    window.devicePixelRatio || 1,
+    split,
+    pack,
+  );
+  useLayoutEffect(() => {
+    setDpr(ratio);
+  }, [ratio, setDpr]);
+  useFrame((_, dt) => {
+    if (!playing || recording) return;
+    const next = rate(dt * 1000);
+    if (next !== level) setLevel(next);
+  });
+  return null;
+}
+
 function Scene({
+  setDpr,
   track,
   motions,
   selected,
@@ -426,7 +452,12 @@ function Scene({
   const models = useRef(new Map());
   const selectedPose = useRef(null);
   const { gl, invalidate } = useThree();
-  const [mobile] = useState(() => matchMedia("(max-width: 760px)").matches);
+  const [mobile] = useState(
+    () =>
+      matchMedia("(max-width: 760px)").matches ||
+      navigator.connection?.saveData ||
+      navigator.deviceMemory <= 4,
+  );
   const pack = motions.length > 4;
   const lite = useChassis(mobile || pack, true);
   const full = useChassis(!mobile, false);
@@ -449,6 +480,13 @@ function Scene({
   }, [readTime, isPlaying, invalidate, cockpit, headMotion]);
   return (
     <>
+      <ReplayResolution
+        playing={isPlaying}
+        split={mode === "split"}
+        pack={pack}
+        recording={Boolean(capture)}
+        setDpr={setDpr}
+      />
       {capture && (
         <StudioFrame
           {...{ capture, readTime, mode, motions, selected, secondary }}
@@ -603,6 +641,7 @@ export function CircuitCanvas3D({
   setScene,
 }) {
   const controls = useRef(null);
+  const [dpr, setDpr] = useState(1);
   const [cockpit, setCockpit] = useState(false);
   const [available, onChassis] = useState(false);
   const [localMode, setMode] = useState("follow"),
@@ -616,22 +655,10 @@ export function CircuitCanvas3D({
   const { rival, light, lines } = scene || localScene;
   const changeScene = (next) =>
     (setScene || setLocalScene)((s) => ({ ...s, ...next }));
-  const motions = useMemo(
-    () =>
-      drivers
-        .map((driver) => ({
-          driver,
-          points: prepareMotion(driver.telemetry, driver.car_samples),
-          race: raceMode || drivers.some((d) => d.start_offset_s > 0),
-        }))
-        .filter((m) => m.points.length),
-    [drivers, raceMode],
-  );
-  const roadTraces = drivers.some((d) => d.segment) ? null : motions;
-  const track = useMemo(
-    // All three archive views supply a recorded lap as the reference path.
-    () => prepareCircuit({ racingLine: true, ...circuit }, roadTraces || []),
-    [circuit, roadTraces],
+  const { motions, track, pending } = useReplayField(
+    circuit,
+    drivers,
+    raceMode,
   );
   const requested = cameraMode ?? localMode;
   const mode = lost
@@ -690,6 +717,12 @@ export function CircuitCanvas3D({
     const next = directedDriver(motions, currentTime, track.scale, selected);
     if (next && next !== selected) focus(next);
   }, [currentTime, mode, focused, track, isPlaying, selected, focus, motions]);
+  if (pending)
+    return (
+      <section className="replay-unavailable" role="status">
+        Preparing {drivers.length} recorded racing lines…
+      </section>
+    );
   if (!track || !selected)
     return (
       <section className="replay-unavailable" role="status">
@@ -806,7 +839,7 @@ export function CircuitCanvas3D({
           <ErrorBoundary fallback={fallback} onError={onLost}>
             <Canvas
               frameloop={isPlaying ? "always" : "demand"}
-              dpr={[1, mode === "split" ? 1.25 : 1.5]}
+              dpr={dpr}
               gl={{ antialias: true, powerPreference: "high-performance" }}
               camera={{
                 position: [3, 8, -15],
@@ -817,6 +850,7 @@ export function CircuitCanvas3D({
               fallback="Select 2D for the circuit map."
             >
               <Scene
+                setDpr={setDpr}
                 cockpit={inCockpit}
                 engine={settings.engine}
                 headMotion={settings.motion}

@@ -165,7 +165,7 @@ class GhostBattleService {
     return {status: 'published',session_id: race.session_id,driver_codes:codes};
   }
 
-  static async getGhostBattleData(sessionId, driverIds) {
+  static async getGhostBattleData(sessionId, driverIds, { encoded = false } = {}) {
     if (!sessionId) {
       const err = new Error('session_id is required');
       err.status = 400;
@@ -180,7 +180,7 @@ class GhostBattleService {
 
     // Clean and sort driver IDs for consistent cache key
     const cleanedDrivers = driverIds.map(d => String(d).trim().toUpperCase()).sort();
-    return publicReplays.json(['battle', cleanedDrivers], replayTTL(sessionId.slice(0, 4)), async () => {
+    const load = async () => {
       // A classification correction can land before its replacement replay.
       // In that window build the comparison from the new timing source.
       const { rows: [published] } = await pool.query(
@@ -191,7 +191,12 @@ class GhostBattleService {
         [sessionId, cleanedDrivers]);
       if (published) return { ...published.payload, published_at: published.checked_at };
       return this.runPython('ghost_battle_data', [sessionId, cleanedDrivers.join(',')], 150000);
-    }, battle(sessionId, cleanedDrivers));
+    };
+    const key = ['battle', cleanedDrivers];
+    const ttl = replayTTL(sessionId.slice(0, 4));
+    const options = battle(sessionId, cleanedDrivers);
+    if (encoded) return publicReplays(key, ttl, async () => ({ status: 200, body: await load() }), options);
+    return publicReplays.json(key, ttl, load, options);
   }
 }
 

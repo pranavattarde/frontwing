@@ -1,5 +1,6 @@
 import { acceptTurn, beginTurn, finishTurn, clearPendingTurns, pendingTurn, restoreTurn } from "./pendingInvestigations.js";
 import { completeRoster, withArchive } from "./publicArchive.js";
+import { cachedReplay } from "./replayCache.js";
 
 async function sessionFetch(url, options = {}) {
   const authorization = options.headers?.Authorization;
@@ -473,12 +474,16 @@ export async function fetchGhostBattleRoster(sessionId, signal) {
   return completeRoster(roster, signal);
 }
 
-export async function fetchGhostBattleData(sessionId, driverIds) {
+export async function fetchGhostBattleData(sessionId, driverIds, options = {}) {
   const backendUrl = getBackendUrl();
-  try {
+  return cachedReplay(sessionId, driverIds, async () => {
+    // The gateway permits 150 s for a cold telemetry load. Do not spawn
+    // duplicate, rate-limited POSTs while a previous one is warming up.
+    const deadline = AbortSignal.timeout(155_000);
     const response = await sessionFetch(`${backendUrl}/ghost-battle/data`, {
       method: "POST",
       headers: getAuthHeaders(),
+      signal: options.signal ? AbortSignal.any([deadline, options.signal]) : deadline,
       body: JSON.stringify({ session_id: sessionId, driver_ids: driverIds })
     });
     if (response.status === 401) {
@@ -487,13 +492,10 @@ export async function fetchGhostBattleData(sessionId, driverIds) {
     }
     if (!response.ok) {
       const errJson = await response.json().catch(() => ({}));
-      throw new Error(errJson.message || "Failed to load Ghost Battle telemetry simulation.");
+      throw Object.assign(new Error(errJson.message || "Failed to load Ghost Battle telemetry simulation."), {status: response.status});
     }
     return await response.json();
-  } catch (err) {
-    console.error("[API Client] fetchGhostBattleData failed:", err);
-    throw err;
-  }
+  }, options);
 }
 
 

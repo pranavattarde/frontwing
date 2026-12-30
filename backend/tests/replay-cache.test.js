@@ -35,6 +35,28 @@ function fakeRedis() {
   };
 }
 
+test('a Ghost Battle POST streams the cached gzip bytes without a shared HTTP cache', async t => {
+  const session = '2026_compressed_gp_race';
+  const body = replay(session, 1);
+  t.mock.method(pool, 'query', async () => ({ rows: [{ payload: body }] }));
+  for (const encoding of ['gzip', 'identity']) {
+    const req = { body: { session_id: session, driver_ids: ['AAA','BBB'] },
+      headers: { 'accept-encoding': encoding }, acceptsEncodings: () => encoding };
+    const headers = {};
+    const res = {
+      vary(key) { headers.Vary = key; },
+      set(k, v) { headers[k] = v; return this; },
+      type() { return this; },
+      send(bytes) { return bytes; }
+    };
+    const data = await GhostBattleController.getGhostBattleData(req, res);
+    assert.equal(headers['Cache-Control'], 'no-store');
+    assert.equal(headers.Vary, 'Accept-Encoding');
+    assert.equal(headers['Content-Encoding'], encoding === 'gzip' ? 'gzip' : undefined);
+    assert.deepEqual(JSON.parse(encoding === 'gzip' ? gunzipSync(data) : data), body);
+  }
+});
+
 function replay(session_id, revision, codes = ['AAA', 'BBB']) {
   return { session_id, revision, drivers: codes.map(code => ({ code, telemetry: Array(10).fill({ speed: 270 }) })) };
 }
