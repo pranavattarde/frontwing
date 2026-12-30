@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { readPlan } from "@/components/strategy-scenarios/planLink";
 import { SessionWorkspace } from "@/components/SessionWorkspace";
@@ -283,11 +283,37 @@ function PitModel({ session, search }) {
   );
 }
 
+const StrategyChallenge = lazy(() =>
+  import("@/components/strategy-scenarios/StrategyChallenge").then(
+    (module) => ({ default: module.StrategyChallenge }),
+  ),
+);
+
+function StrategySession({ session, search }) {
+  const [playing, setPlaying] = useState(
+    new URLSearchParams(search).get("challenge") === "1",
+  );
+  return (
+    <>
+      <Suspense fallback={<p role="status">Opening pit wall challenge…</p>}>
+        <StrategyChallenge
+          session={session}
+          active={playing}
+          onActiveChange={setPlaying}
+        />
+      </Suspense>
+      {!playing && <PitModel session={session} search={search} />}
+    </>
+  );
+}
+
 export function StrategyPlayground() {
   const { search } = useLocation();
   return (
     <SessionWorkspace title="Strategy playground">
-      {(session) => <PitModel key={search} session={session} search={search} />}
+      {(session) => (
+        <StrategySession key={search} session={session} search={search} />
+      )}
     </SessionWorkspace>
   );
 }

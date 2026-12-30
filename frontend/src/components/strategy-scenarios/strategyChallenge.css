@@ -1,0 +1,149 @@
+.strategy-challenge {
+  scroll-margin-block-start: 9rem;
+  container-type: inline-size;
+  margin: 1rem 0;
+  padding: clamp(0.8rem, 2.2vw, 1.8rem);
+  background: var(--panel);
+  color: var(--ink);
+  border-block: 1px solid var(--rule);
+  font: 500 0.92rem/1.4 var(--font-body);
+  font-variant-numeric: tabular-nums;
+}
+.strategy-challenge :is(h2, h3, p) {
+  margin: 0;
+}
+.strategy-challenge h2 {
+  font: italic 760 clamp(1.4rem, 2.7vw, 2rem)/1.1 var(--font-display);
+}
+.strategy-challenge h3 {
+  font: 730 1.25rem/1.2 var(--font-display);
+  margin: 1rem 0 0.65rem;
+}
+.strategy-challenge small,
+.call-intro p {
+  display: block;
+  margin-top: 0.45rem;
+  font: 500 0.83rem/1.4 var(--font-body);
+  color: var(--muted);
+}
+.strategy-challenge .desk-rubric {
+  margin-top: 1.3rem;
+}
+.call-intro,
+.call-actions {
+  display: flex;
+  align-items: end;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+}
+.call-intro {
+  justify-content: space-between;
+  align-items: center;
+}
+.call-panel {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--rule);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.4rem 4%;
+}
+.call-panel table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+}
+.call-panel :is(th, td) {
+  padding: 0.55rem 0.12rem;
+  border-bottom: 1px solid var(--rule);
+}
+.call-panel tr :last-child {
+  text-align: right;
+}
+.call-panel .call-actions:not(:first-child) {
+  margin-top: 1rem;
+}
+.call-actions a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.strategy-challenge :is(button, input, select) {
+  min-height: 42px;
+  border: 1px solid var(--keyline);
+  background: var(--paper);
+  color: var(--ink);
+  padding: 0.55rem 0.75rem;
+  cursor: pointer;
+  font: 700 0.86rem/1.2 var(--font-body);
+}
+.strategy-challenge button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.strategy-challenge .call-action {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+.strategy-challenge button[aria-pressed="true"] {
+  background: #ad1d12;
+  color: #fff8ee;
+  border-color: #ad1d12;
+}
+.call-guess {
+  display: grid;
+  gap: 1rem;
+  align-content: start;
+}
+.call-panel label,
+.call-choice legend {
+  display: grid;
+  gap: 0.45rem;
+  font-weight: 700;
+}
+.call-choice {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.call-choice legend {
+  margin: 0 0 0.45rem;
+}
+.call-choice button {
+  width: 50%;
+}
+.call-actions input {
+  width: 6rem;
+  cursor: text;
+}
+@container (max-width: 49rem) {
+  .call-panel {
+    grid-template-columns: 100%;
+  }
+  .call-panel :is(th, td) {
+    font-size: 0.79rem;
+  }
+  .call-panel .desk-rubric {
+    margin-top: 0.9rem;
+  }
+}
+@container (max-width: 24rem) {
+  .call-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .call-actions > button:only-of-type,
+  .call-actions a {
+    grid-column: 1 / -1;
+  }
+  .call-actions input {
+    width: 100%;
+  }
+  .call-panel table {
+    table-layout: fixed;
+  }
+  .call-panel table:has(th:nth-child(5)) {
+    table-layout: auto;
+  }
+}

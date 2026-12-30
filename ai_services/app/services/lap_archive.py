@@ -141,6 +141,14 @@ def fast_timing(event):
                 **{"in": pd.notna(r.PitInTime)},
             )
         )
+        # FastF1 concatenates the distinct track states seen on this lap.
+        # 4 is a physical safety car. 6 and 7 are virtual. Missing, unknown
+        # or synthetic laps cannot establish a negative result.
+        status = r.get("TrackStatus")
+        generated = r.get("FastF1Generated", False)
+        if (pd.notna(generated) and not generated and isinstance(status, str)
+                and status and set(status) <= set("124567")):
+            records[-1]["safety_car"] = "4" in status
     return records
 
 

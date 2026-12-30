@@ -266,6 +266,7 @@ function StrategyThread({ paramId, setSearchParams }) {
           <h1><Lettering>Strategy</Lettering> <em><Lettering delay={80}>Engineer.</Lettering></em></h1>
           {!hasTurns && <p className="desk-dek">Change the pit lap or tyre compound and compare the projection with the actual finish.</p>}
           {!hasTurns && <Link className="pit-link" to="/strategy/latest">Model the latest race <span aria-hidden="true">↗</span></Link>}
+          {!hasTurns && <Link className="pit-link" to="/strategy/latest?challenge=1">Play the pit wall challenge</Link>}
         </div>
         {!hasTurns && <TyreStudio />}
         {hasTurns && <button className="desk-secondary" onClick={handleNewChat} disabled={isLoading}>New strategy</button>}
