@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { CircuitCanvas3D } from "./CircuitCanvas3D";
+import { CornerDNA } from "./CornerDNA.jsx";
 import { BattleStudio } from "./BattleStudio";
 import { TelemetryAnalysis } from "./TelemetryAnalysis";
 import { ReplayEngineer } from "../replay-engineer/ReplayEngineer";
@@ -258,11 +259,21 @@ export function RaceReplayDesk({ data, onEdit }) {
     ).code;
   });
   const [playing, setPlaying] = useState(false);
+  const [loopZone, setLoopZone] = useState(null);
+  const against =
+    data.drivers.find((d) => d.code === scene.rival && d.code !== focus)
+      ?.code || data.drivers.find((d) => d.code !== focus)?.code;
+  const loop =
+    loopZone?.focus === focus && loopZone.against === against ? loopZone : null;
+  useEffect(() => {
+    if (loopZone && !loop) setLoopZone(null);
+  }, [loop, loopZone]);
   const [capture, setCapture] = useState(null);
   const [speed, setSpeed] = useState(1);
   const clock = useRef(current),
     anchor = useRef(null);
   function seek(seconds) {
+    setLoopZone(null);
     clock.current = Math.max(0, Math.min(end, seconds));
     setCurrent(clock.current);
     anchor.current = null;
@@ -274,10 +285,14 @@ export function RaceReplayDesk({ data, onEdit }) {
     anchor.current = null;
     function tick(now) {
       if (!anchor.current) anchor.current = { now, seconds: clock.current };
-      clock.current = Math.min(
-        end,
-        anchor.current.seconds + ((now - anchor.current.now) * speed) / 1000,
-      );
+      const elapsed =
+        anchor.current.seconds + ((now - anchor.current.now) * speed) / 1000;
+      const limit = loop && Math.min(loop.end, end);
+      if (loop && limit > loop.start && elapsed >= limit) {
+        clock.current =
+          loop.start + ((elapsed - loop.start) % (limit - loop.start));
+        anchor.current = { now, seconds: clock.current };
+      } else clock.current = Math.min(end, elapsed);
       if (now - publishedAt >= 55 || clock.current >= end) {
         setCurrent(clock.current);
         publishedAt = now;
@@ -293,7 +308,7 @@ export function RaceReplayDesk({ data, onEdit }) {
       cancelAnimationFrame(frame);
       anchor.current = null;
     };
-  }, [playing, speed, end]);
+  }, [playing, speed, end, loop]);
   useEffect(() => {
     const pause = () => {
       if (document.hidden) {
@@ -407,6 +422,11 @@ export function RaceReplayDesk({ data, onEdit }) {
               <button className="replay-play" onClick={toggle}>
                 {playing ? "Pause" : "Play"}
               </button>
+              {loop && (
+                <button type="button" onClick={() => setLoopZone(null)}>
+                  Exit loop
+                </button>
+              )}
               <button
                 onClick={() => {
                   setPlaying(false);
@@ -439,6 +459,25 @@ export function RaceReplayDesk({ data, onEdit }) {
           best={data.session_best_sectors}
         />
       </div>
+      <CornerDNA
+        drivers={data.drivers}
+        focus={focus}
+        onFocus={setFocus}
+        against={against}
+        onAgainst={(rival) => setScene((prev) => ({ ...prev, rival }))}
+        current={current}
+        loop={loop}
+        onSeek={(t) => {
+          setPlaying(false);
+          seek(t);
+        }}
+        onLoop={(zone) => {
+          if (!zone) return setLoopZone(null);
+          seek(zone.start);
+          setLoopZone(zone);
+          setPlaying(true);
+        }}
+      />
       <BattleStudio
         title={data.year + " " + data.grand_prix + " / Ghost Battle"}
         {...{

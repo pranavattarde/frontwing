@@ -455,6 +455,29 @@ html:has(.replay-expanded) :is(.battle-replay-target, .ev-replay) {
   padding: .4rem;
   min-height: 36px;
 }
+.split-equipment {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  padding:.4rem;
+  gap:.35rem;
+  font:600 .8rem var(--font-body);
+}
+.split-equipment :is(select,button) {
+  display:flex;
+  align-items:center;
+  gap:.3rem;
+  cursor:pointer;
+  font:inherit;
+  background:var(--paper);
+  color:var(--ink);
+  min-height:38px;
+  padding:.4rem .65rem;
+  border:1px solid var(--rule);
+}
+.split-equipment label { display:flex; align-items:center; gap:.45rem; padding-inline:.2rem; }
+.split-equipment button[aria-pressed="true"] { background:#a71911; color:#fffaf2; }
+.split-equipment svg { width:18px; height:18px; stroke:currentColor; stroke-width:1.8; fill:none; }
 .replay-view .helmet-controls {
   display: flex;
   flex-wrap: wrap;

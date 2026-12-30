@@ -83,6 +83,7 @@ function RacingCar({
   cockpit,
   headMotion,
   engine,
+  audible,
   field,
   models,
 }) {
@@ -133,7 +134,7 @@ function RacingCar({
       const local = elapsed(motion, clock);
       car.visible = activeAt(motion, local);
       if (!car.visible) {
-        if (selected && cockpit) engine.current?.silence();
+        if (audible && cockpit) engine.current?.silence();
         if (selected && selectedPose.current)
           selectedPose.current.visible = false;
         return;
@@ -193,7 +194,7 @@ function RacingCar({
       if (model.userData.drive) {
         const tyre = driver.compoundAt ? driver.compoundAt(local) : compound;
         let instruments = null;
-        if (selected && cockpit) {
+        if (cockpit) {
           const samples = driver.car_samples?.length
             ? driver.car_samples
             : driver.telemetry;
@@ -202,16 +203,17 @@ function RacingCar({
             (headMotion || engine.current) && instruments?.s > 0
               ? kerbContact(track, p, surface)
               : 0;
-          engine.current?.update(
-            driver,
-            instruments,
-            contact,
-            field,
-            p,
-            clock,
-            scale,
-          );
-          selectedPose.current.head =
+          if (audible)
+            engine.current?.update(
+              driver,
+              instruments,
+              contact,
+              field,
+              p,
+              clock,
+              scale,
+            );
+          car.userData.head =
             headMotion && instruments?.s > 0
               ? headAtTime(
                   kinematics,
@@ -221,6 +223,7 @@ function RacingCar({
                   head.current,
                 )
               : null;
+          if (selected) selectedPose.current.head = car.userData.head;
         }
         model.userData.drive(angle, lock, tyre, opacity, light, instruments);
       } else {
@@ -461,6 +464,7 @@ function Scene({
   headMotion,
   engine,
   mirrors,
+  listener,
   wet,
   sessionId,
   onChassis,
@@ -534,7 +538,8 @@ function Scene({
       {motions.map((motion) => (
         <RacingCar
           key={motion.driver.code}
-          field={selected === motion.driver.code ? motions : null}
+          field={listener === motion.driver.code ? motions : null}
+          audible={listener === motion.driver.code}
           {...{
             track,
             motion,
@@ -544,7 +549,10 @@ function Scene({
             selectedPose,
             models,
             light,
-            cockpit,
+            cockpit:
+              cockpit &&
+              (selected === motion.driver.code ||
+                (mode === "split" && secondary === motion.driver.code)),
             headMotion,
             engine,
           }}
@@ -558,13 +566,16 @@ function Scene({
           selected={selected === motion.driver.code}
         />
       ))}
-      {cockpit && mirrors && (
+      {cockpit && mirrors && mode !== "split" && (
         <CockpitMirrors
           {...{ models, selected, track, selectedPose, isPlaying, mobile }}
         />
       )}
       {mode === "split" ? (
-        <ReplaySplit primary={selected} {...{ secondary, models, track }} />
+        <ReplaySplit
+          primary={selected}
+          {...{ secondary, models, track, cockpit }}
+        />
       ) : (
         <ReplayCamera
           {...{ track, mode, selectedPose, controls, cockpit }}
@@ -678,6 +689,7 @@ export function CircuitCanvas3D({
   const [cockpit, setCockpit] = useState(false);
   const [visor, setVisor] = useState(true);
   const [mirrors, setMirrors] = useState(true);
+  const [listenSecond, setListenSecond] = useState(false);
   const [available, onChassis] = useState(false);
   const [localMode, setMode] = useState("follow"),
     [localFocus, setLocalFocus] = useState(null),
@@ -722,20 +734,22 @@ export function CircuitCanvas3D({
   );
   const onLost = useCallback(() => setLost(true), []);
   const focused = motions.find((m) => m.driver.code === selected);
+  const split = mode === "split";
   const inCockpit = Boolean(
-    mode === "onboard" && cockpit && available && focused && track,
+    (mode === "onboard" || split) && cockpit && available && focused && track,
   );
-  const settings = useCockpitControls(inCockpit, isPlaying);
-  const hasRpm = useMemo(() => {
-    if (!inCockpit) return false;
-    const { car_samples, telemetry } = focused.driver;
-    return (car_samples?.length ? car_samples : telemetry).some(
-      (p) => Number.isFinite(p.rpm) && p.rpm > 0,
-    );
-  }, [inCockpit, focused]);
   const second =
     motions.find((m) => m.driver.code === rival && m !== focused) ||
     motions.find((m) => m !== focused);
+  const listening = split && listenSecond && second ? second : focused;
+  const settings = useCockpitControls(inCockpit, isPlaying);
+  const hasRpm = useMemo(() => {
+    if (!inCockpit) return false;
+    const { car_samples, telemetry } = listening.driver;
+    return (car_samples?.length ? car_samples : telemetry).some(
+      (p) => Number.isFinite(p.rpm) && p.rpm > 0,
+    );
+  }, [inCockpit, listening]);
   const secondary = second?.driver.code;
   // Change the followed driver only at shot boundaries, leaving enough time
   // for a user to inspect a selected driver without rapid focus changes.
@@ -891,6 +905,7 @@ export function CircuitCanvas3D({
               <Scene
                 setDpr={setDpr}
                 cockpit={inCockpit}
+                listener={listening.driver.code}
                 mirrors={mirrors}
                 wet={wet}
                 sessionId={sessionId}
@@ -916,7 +931,7 @@ export function CircuitCanvas3D({
             </Canvas>
           </ErrorBoundary>
         )}
-        {inCockpit && visor && (
+        {inCockpit && !split && visor && (
           <HelmetVisor tint={driver.team_color} wet={wet} />
         )}
         {close && !lost && (
@@ -1027,7 +1042,44 @@ export function CircuitCanvas3D({
           </span>
         </div>
       )}
-      {inCockpit && (
+      {split && available && second && (
+        <div
+          className="split-equipment"
+          role="group"
+          aria-label="Split camera controls"
+        >
+          <button
+            type="button"
+            aria-label="Dual cockpit"
+            aria-pressed={cockpit}
+            onClick={() => setCockpit((v) => !v)}
+          >
+            {cockpit ? "T-cams" : "Dual cockpit"}
+          </button>
+          {inCockpit && (
+            <>
+              <label>
+                Listen to
+                <select
+                  aria-label="Listen to"
+                  value={listening.driver.code}
+                  onChange={(e) =>
+                    setListenSecond(e.target.value === secondary)
+                  }
+                >
+                  {[focused, second].map(({ driver: d }) => (
+                    <option key={d.code} value={d.code}>
+                      {d.label || d.code}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <CockpitControls settings={settings} hasRpm={hasRpm} />
+            </>
+          )}
+        </div>
+      )}
+      {inCockpit && !split && (
         <div
           className="helmet-controls"
           role="group"
@@ -1052,7 +1104,19 @@ export function CircuitCanvas3D({
       {mode !== "map" && !lost && (
         <small className="replay-motion-note">
           {inCockpit
-            ? cockpitNote(settings, hasRpm, reading, isPlaying)
+            ? cockpitNote(
+                settings,
+                hasRpm,
+                listening === focused
+                  ? reading
+                  : sampleAtTime(
+                      listening.driver.car_samples?.length
+                        ? listening.driver.car_samples
+                        : listening.driver.telemetry,
+                      elapsed(listening, currentTime),
+                    ),
+                isPlaying,
+              )
             : "Wheel rotation from recorded travel · Steering estimated from each driver's line"}
         </small>
       )}

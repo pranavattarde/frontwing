@@ -81,7 +81,7 @@ export default function LapReplay({
     fetchGhostBattleRoster(session.id, request.signal)
       .then((v) => {
         if (!request.signal.aborted && v?.drivers)
-          setRoster({ id: session.id, drivers: v.drivers });
+          setRoster({ id: session.id, drivers: v.drivers, weather: v.weather });
       })
       .catch(() => {}); // Optional numbers and colours. The classification still identifies the team.
     return () => request.abort();
@@ -104,6 +104,8 @@ export default function LapReplay({
     <div className="lap-viewport">
       <CircuitCanvas3D
         {...scene}
+        sessionId={session.id}
+        weather={roster?.id === session.id ? roster.weather : null}
         currentTime={distance}
         clockRef={clock}
         isPlaying={playing}

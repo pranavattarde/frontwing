@@ -1,0 +1,120 @@
+.corner-dna {
+  --wet: #3989b8;
+  --keyline: var(--rule);
+  --red: #da4437;
+  margin-block: .9rem;
+  container-type: inline-size;
+  min-width: 0;
+  border-block: 1px solid var(--rule);
+  font: 600 0.84rem/1.28 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  background: var(--panel);
+  color: var(--ink);
+}
+.dna-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 0.6rem;
+  padding: 0.8rem 1rem;
+}
+.dna-head h2 {
+  align-self: center;
+  margin: 0 auto 0 0;
+  font: 700 1.3rem/1 var(--font-display);
+}
+.dna-head label {
+  display: grid;
+  gap: 0.25rem;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+.dna-head :is(button, select) {
+  cursor: pointer;
+  min-width: 0;
+  min-height: 2.5rem;
+  border: 1px solid var(--keyline);
+  color: var(--ink);
+  background: var(--paper);
+  padding: 0.4rem 0.6rem;
+  font: 700 0.81rem/1.15 var(--font-body);
+}
+.dna-head :focus-visible {
+  outline: 2px solid var(--red);
+  outline-offset: 2px;
+}
+.dna-head [aria-pressed="true"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.dna-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  gap: 1rem;
+  align-items: center;
+  padding: 0.7rem 1rem;
+  border-top: 1px solid var(--rule);
+  background: var(--paper);
+}
+.dna-body strong {
+  font: 700 1.1rem/1.15 var(--font-display);
+}
+.dna-body svg {
+  display: block;
+  width: 100%;
+  height: 5.5rem;
+  margin: 0.45rem 0;
+  border-block: 1px solid var(--rule);
+}
+.corner-dna small,
+.corner-dna p {
+  color: var(--muted);
+  font: 500 0.77rem/1.3 var(--font-body);
+}
+.corner-dna p {
+  padding: 0 1rem 0.8rem;
+}
+.dna-body table {
+  width: 100%;
+  border-collapse: collapse;
+}
+.dna-body :is(th, td) {
+  text-align: right;
+  padding: 0.22rem 0.18rem;
+}
+.dna-body th:first-child {
+  text-align: left;
+}
+.dna-body tbody tr {
+  border-top: 1px solid var(--rule);
+}
+.dna-body thead th:not(:first-child)::before {
+  display: inline-block;
+  margin-right: 0.35rem;
+  width: 1.25rem;
+  vertical-align: middle;
+  border-top: 3px solid var(--red);
+  content: "";
+}
+.dna-body thead th:last-child::before {
+  border-top: 3px dashed var(--wet);
+}
+@container (max-width: 42rem) {
+  .dna-head {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 0.75rem;
+  }
+  .dna-head :is(h2, label:nth-of-type(3)) {
+    grid-column: 1/-1;
+  }
+  .dna-body {
+    grid-template-columns: 100%;
+    padding: 0.75rem;
+    gap: 0.55rem;
+  }
+  .dna-body table {
+    font-size: 0.79rem;
+  }
+}

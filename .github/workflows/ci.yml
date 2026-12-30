@@ -104,6 +104,8 @@ jobs:
           src/components/ghost-battle/mirrorView.test.mjs
           src/components/ghost-battle/rainField.test.mjs
           src/components/ghost-battle/venueProfile.test.mjs
+          src/components/ghost-battle/splitCamera.test.mjs
+          src/components/ghost-battle/cornerDNA.test.mjs
           src/lib/sessionWeather.test.mjs
           src/components/ghost-battle/replayAnalysis.test.mjs
           src/components/ghost-battle/replayKinematics.test.mjs

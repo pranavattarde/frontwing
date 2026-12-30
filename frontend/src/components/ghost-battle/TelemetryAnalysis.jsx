@@ -337,7 +337,19 @@ export function TelemetryAnalysis({ drivers = [], ...props }) {
   );
 }
 
-export function DistanceTelemetry({ first, second, a, b, la, lb, ...props }) {
+import { CornerDNA } from "./CornerDNA.jsx";
+export function DistanceTelemetry({
+  first,
+  second,
+  a,
+  b,
+  la,
+  lb,
+  loop,
+  onLoop,
+  ...props
+}) {
+  const [focus, setFocus] = useState(null);
   const drivers = useMemo(
     () =>
       [
@@ -376,5 +388,18 @@ export function DistanceTelemetry({ first, second, a, b, la, lb, ...props }) {
       }),
     [first, second, a, b, la, lb],
   );
-  return <TelemetryAnalysis drivers={drivers} {...props} />;
+  return (
+    <>
+      <CornerDNA
+        drivers={drivers}
+        focus={focus}
+        onFocus={setFocus}
+        current={props.currentTime}
+        onSeek={props.onSeek}
+        loop={loop}
+        onLoop={onLoop}
+      />
+      <TelemetryAnalysis drivers={drivers} {...props} />
+    </>
+  );
 }

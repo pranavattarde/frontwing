@@ -99,6 +99,7 @@ function LapPick({ label, all, driver, lap, change, trace }) {
 
 function Replay({ session, a, b, la, lb, first, second, initial, save }) {
   const [playing, setPlaying] = useState(false);
+  const [loop, setLoop] = useState(null);
   const m0 = Math.ceil(Math.max(first.car[0][0], second.car[0][0]));
   const max = Math.floor(Math.min(first.car.at(-1)[0], second.car.at(-1)[0]));
   const bounded = (n) => Math.min(max, Math.max(m0, n));
@@ -108,15 +109,21 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
     clock.current = Math.min(max, Math.max(m0, initial));
     setM(clock.current);
     setPlaying(false);
-  }, [initial, max, m0]);
+    setLoop(null);
+  }, [initial, max, m0, a, b, la, lb]);
   useEffect(() => {
     if (!playing) return;
     let frame;
     let refTime;
     let lastPaint = 0;
     function tick(now) {
-      if (refTime == null) refTime = now - atPoint(first.car, m)[1] * 1000;
-      const next = atPoint(first.car, (now - refTime) / 1000, 1)[0];
+      if (refTime == null)
+        refTime = now - atPoint(first.car, clock.current)[1] * 1000;
+      let next = atPoint(first.car, (now - refTime) / 1000, 1)[0];
+      if (loop && next >= Math.min(loop.end, max)) {
+        next = Math.max(m0, loop.start);
+        refTime = now - atPoint(first.car, next)[1] * 1000;
+      }
       clock.current = Math.min(max, Math.max(m0, next));
       if (now - lastPaint >= 32) {
         setM(Math.round(clock.current));
@@ -139,13 +146,13 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
       document.removeEventListener("visibilitychange", pause);
       window.removeEventListener("frontwing-motion-changed", pause);
     };
-  }, [playing, first.car, m0, max]);
+  }, [playing, first.car, m0, max, loop]);
   useEffect(() => {
-    if (playing && m >= max) {
+    if (playing && !loop && m >= max) {
       setPlaying(false);
       save(max);
     }
-  }, [playing, m, max, save]);
+  }, [playing, m, max, save, loop]);
   const p = atPoint(first.car, m),
     q = atPoint(second.car, m);
   const series = useMemo(
@@ -227,7 +234,7 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
           type="button"
           className="ev-action"
           onClick={() => {
-            if (playing) save(m);
+            if (playing && !loop) save(m);
             if (m >= max) setM(m0);
             clock.current = m >= max ? m0 : m;
             setPlaying(!playing);
@@ -245,6 +252,7 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
             value={m}
             onChange={(e) => {
               setPlaying(false);
+              setLoop(null);
               const n = Number(e.target.value);
               clock.current = n;
               setM(n);
@@ -280,9 +288,19 @@ function Replay({ session, a, b, la, lb, first, second, initial, save }) {
       <Suspense fallback={null}>
         <DistanceTelemetry
           {...{ first, second, a, b, la, lb }}
+          loop={loop}
+          onLoop={(zone) => {
+            setLoop(zone);
+            if (zone) {
+              clock.current = bounded(zone.start);
+              setM(Math.round(clock.current));
+              setPlaying(true);
+            }
+          }}
           currentTime={m}
           sessionId={session.id}
           onSeek={(n) => {
+            setLoop(null);
             setPlaying(false);
             const point = bounded(Math.round(n));
             clock.current = point;
