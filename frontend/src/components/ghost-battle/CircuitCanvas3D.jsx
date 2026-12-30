@@ -405,6 +405,7 @@ function TrackMap({
 // the drawing buffer, and return to Fiber's normal render path after capture.
 function StudioFrame({
   capture,
+  engine,
   readTime,
   mode,
   motions,
@@ -414,6 +415,7 @@ function StudioFrame({
   useFrame(({ gl, scene, camera }) => {
     if (mode !== "split") gl.render(scene, camera);
     capture.draw({
+      engine: engine.current,
       canvas: gl.domElement,
       time: readTime(),
       first: motions.find((m) => m.driver.code === selected),
@@ -510,7 +512,7 @@ function Scene({
       />
       {capture && (
         <StudioFrame
-          {...{ capture, readTime, mode, motions, selected, secondary }}
+          {...{ capture, engine, readTime, mode, motions, selected, secondary }}
         />
       )}
       <ReplayWorld
@@ -686,9 +688,6 @@ export function CircuitCanvas3D({
 }) {
   const controls = useRef(null);
   const [dpr, setDpr] = useState(1);
-  const [cockpit, setCockpit] = useState(false);
-  const [visor, setVisor] = useState(true);
-  const [mirrors, setMirrors] = useState(true);
   const [listenSecond, setListenSecond] = useState(false);
   const [available, onChassis] = useState(false);
   const [localMode, setMode] = useState("follow"),
@@ -700,12 +699,19 @@ export function CircuitCanvas3D({
     }),
     [lost, setLost] = useState(graphicsUnavailable);
   const { rival, light, lines, wet = false } = scene || localScene;
+  const {
+    cockpit = false,
+    visor = true,
+    mirrors = true,
+    motion: sharedMotion,
+  } = scene || localScene;
   const conditions = useMemo(
     () => weatherLabel(sessionWeather(sessionId, weather)),
     [sessionId, weather],
   );
   const changeScene = (next) =>
     (setScene || setLocalScene)((s) => ({ ...s, ...next }));
+  const setCockpit = (toggle) => changeScene({ cockpit: toggle(cockpit) });
   const { motions, track, pending } = useReplayField(
     circuit,
     drivers,
@@ -742,7 +748,14 @@ export function CircuitCanvas3D({
     motions.find((m) => m.driver.code === rival && m !== focused) ||
     motions.find((m) => m !== focused);
   const listening = split && listenSecond && second ? second : focused;
-  const settings = useCockpitControls(inCockpit, isPlaying);
+  const baseSettings = useCockpitControls(inCockpit, isPlaying, sharedMotion);
+  const settings = {
+    ...baseSettings,
+    setMotion: (value) => {
+      baseSettings.setMotion(value);
+      changeScene({ motion: value });
+    },
+  };
   const hasRpm = useMemo(() => {
     if (!inCockpit) return false;
     const { car_samples, telemetry } = listening.driver;
@@ -1088,14 +1101,14 @@ export function CircuitCanvas3D({
           <button
             type="button"
             aria-pressed={visor}
-            onClick={() => setVisor((v) => !v)}
+            onClick={() => changeScene({ visor: !visor })}
           >
             Helmet visor
           </button>
           <button
             type="button"
             aria-pressed={mirrors}
-            onClick={() => setMirrors((v) => !v)}
+            onClick={() => changeScene({ mirrors: !mirrors })}
           >
             Rear mirrors
           </button>

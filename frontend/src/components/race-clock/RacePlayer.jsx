@@ -444,6 +444,7 @@ function RaceClock({ session, index, refresh }) {
         }}
       />
       <BattleStudio
+        setCamera={setCamera}
         title={session.year + " " + session.name + " / Race replay"}
         ready={stream.ready && drivers.length > 0}
         setPlaying={setPlay}

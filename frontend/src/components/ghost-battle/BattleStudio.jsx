@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { recordingFormat, startClip } from "./clipRecorder";
+import { recordingFormat, startClip, clipElapsed } from "./clipRecorder";
 import "./battleStudio.css";
 
 export function BattleStudio({
@@ -10,15 +10,29 @@ export function BattleStudio({
   playing,
   speed,
   camera,
+  setCamera,
+  onBegin,
   ready = true,
   setCapture,
   setPlaying,
   setSpeed,
   seek,
 }) {
-  const [type, setType] = useState(recordingFormat);
+  const [type, setType] = useState(() =>
+    recordingFormat(navigator.deviceMemory <= 4 || window.innerWidth < 760),
+  );
+  const preferred = recordingFormat();
+  const compact = recordingFormat(true);
   const active = useRef(null);
   const [duration, setDuration] = useState(5);
+  const [portrait, setPortrait] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const [audio, setAudio] = useState(false);
+  const [cut, setCut] = useState("");
+  const [cutAt, setCutAt] = useState(2);
+  const [broadcast, setBroadcast] = useState(true);
+  const slowMo = slow ? { start: 1, end: 3 } : null;
+  const switched = useRef(false);
   const [start, setStart] = useState(null);
   const [clip, setClip] = useState(null);
   const [status, setStatus] = useState("");
@@ -58,7 +72,12 @@ export function BattleStudio({
         );
     }
     document.addEventListener("visibilitychange", check);
-    if (!playing || camera === "map" || speed !== 1 || !ready) {
+    if (
+      !playing ||
+      camera === "map" ||
+      (speed !== 1 && !(slow && speed === 0.5)) ||
+      !ready
+    ) {
       const timer = setTimeout(
         () =>
           active.current?.stop(
@@ -72,13 +91,26 @@ export function BattleStudio({
       };
     }
     return () => document.removeEventListener("visibilitychange", check);
-  }, [recording, camera, ready, speed, playing]);
+  }, [recording, camera, ready, speed, playing, slow]);
+  useEffect(() => {
+    if (recording && !switched.current && cut && current >= start + cutAt) {
+      switched.current = true;
+      setCamera(cut);
+    }
+  }, [recording, current, cut, cutAt, start, setCamera]);
   function begin() {
     const initial = clock.current;
     if (reason || active.current || end - initial < duration) return;
     setStatus("");
+    onBegin?.();
+    switched.current = false;
     setStart(initial);
     const recordingSession = startClip({
+      portrait,
+      audio,
+      broadcast,
+      slowMo,
+      onRate: setSpeed,
       type,
       duration,
       title,
@@ -89,19 +121,37 @@ export function BattleStudio({
         setSaving(true);
         setPlaying(false);
         setSpeed(speed);
+        if (switched.current) setCamera(camera);
         seek(clock.current);
       },
       onError(message, fallback) {
+        if (
+          !fallback &&
+          type !== compact &&
+          /stalled|stopped|too long/.test(message)
+        ) {
+          fallback = compact;
+          message += " The next take will use WebM.";
+        }
         if (fallback) setType(fallback);
         active.current = null;
         setStatus(message);
         setSaving(false);
       },
-      onComplete(file) {
+      onComplete(file, meta) {
         active.current = null;
         setClip({ url: URL.createObjectURL(file), file });
         setSaving(false);
-        setStatus("Video ready · " + (file.size / 1048576).toFixed(1) + " MB");
+        setStatus(
+          "Video ready · " +
+            (file.size / 1048576).toFixed(1) +
+            " MB · " +
+            (meta?.audio
+              ? "Engine audio"
+              : audio
+                ? "Silent · Engine track unavailable"
+                : "Silent"),
+        );
       },
     });
     active.current = recordingSession;
@@ -137,8 +187,10 @@ export function BattleStudio({
       <div className="studio-editor">
         <div>
           <p>
-            Capture the next few seconds at 1× with the selected camera, driver
-            speeds and replay clock. Recording stays on this device.
+            {clipElapsed(duration, slowMo)} s edit ·{" "}
+            {portrait ? "9:16 portrait" : "Original view"} · Rendered on this
+            device. Enable cockpit engine sound before recording for audio. No
+            microphone input.
           </p>
           <div className="studio-control">
             <label>
@@ -146,7 +198,10 @@ export function BattleStudio({
               <select
                 disabled={recording || saving || !type}
                 value={duration}
-                onChange={(e) => setDuration(+e.target.value)}
+                onChange={(e) => {
+                  setDuration(+e.target.value);
+                  setCutAt((v) => Math.min(v, +e.target.value - 1));
+                }}
               >
                 {[5, 10, 15].map((n) => (
                   <option key={n} value={n}>
@@ -155,6 +210,90 @@ export function BattleStudio({
                 ))}
               </select>
             </label>
+            {preferred !== compact && (
+              <label>
+                Encoding
+                <select
+                  aria-label="Encoding"
+                  disabled={recording || saving}
+                  value={type}
+                  onChange={(e) => setType(e.target.value)}
+                >
+                  <option value={preferred}>MP4</option>
+                  <option value={compact}>WebM</option>
+                </select>
+              </label>
+            )}
+            <label>
+              Frame
+              <select
+                aria-label="Video frame"
+                value={portrait ? "portrait" : "view"}
+                disabled={recording || saving}
+                onChange={(e) => setPortrait(e.target.value === "portrait")}
+              >
+                <option value="view">Original</option>
+                <option value="portrait">Portrait 9:16</option>
+              </select>
+            </label>
+            <label>
+              Camera cut
+              <select
+                disabled={recording || saving || audio}
+                value={cut}
+                onChange={(e) => setCut(e.target.value)}
+              >
+                <option value="">Hold shot</option>
+                <option value="trackside">Trackside</option>
+                <option value="follow">Chase</option>
+                <option value="onboard">Onboard</option>
+                <option value="circuit">Circuit</option>
+              </select>
+            </label>
+            {cut && (
+              <label>
+                Cut after
+                <select
+                  disabled={recording || saving}
+                  value={cutAt}
+                  onChange={(e) => setCutAt(+e.target.value)}
+                >
+                  {Array.from({ length: duration - 1 }, (_, i) => (
+                    <option key={i} value={i + 1}>
+                      {i + 1} s
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+          </div>
+          <div className="studio-control edit-options">
+            {[
+              [broadcast, setBroadcast, "Broadcast titles"],
+              [slow, setSlow, "Half speed from 1 to 3 s"],
+              [audio, setAudio, "Engine audio"],
+            ].map(([on, change, label]) => (
+              <button
+                key={label}
+                type="button"
+                disabled={recording || saving}
+                aria-pressed={on}
+                onClick={() => {
+                  change(!on);
+                  if (change === setAudio && !on) setCut("");
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {audio && (
+            <p>
+              Audio keeps the cockpit camera for the whole clip. Missing audio
+              or unsupported formats produce a silent clip.
+            </p>
+          )}
+          <div className="studio-control">
             {recording ? (
               <button
                 type="button"

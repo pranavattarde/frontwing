@@ -277,9 +277,40 @@ export function createEngineAudio(context) {
     mix(field, code, pose, reading.s, clock, scale, now, continuous);
     last = { t, now, team, code, gear };
   }
+  // This optional branch taps only the generated engine mix. Do not change
+  // speaker routing, request microphone access or retain a completed take.
+  let releaseTap = null;
+  function recordTap() {
+    if (
+      disposed ||
+      releaseTap ||
+      !last ||
+      context.state !== "running" ||
+      !context.createMediaStreamDestination
+    )
+      return null;
+    const output = context.createMediaStreamDestination();
+    const [track] = output.stream.getAudioTracks();
+    if (!track) return null;
+    try {
+      master.connect(output);
+    } catch {
+      track.stop();
+      return null;
+    }
+    function release() {
+      if (releaseTap !== release) return;
+      releaseTap = null;
+      master.disconnect(output);
+      track.stop();
+    }
+    releaseTap = release;
+    return { track, release };
+  }
   return {
     update,
     silence,
+    recordTap,
     setRivals(enable) {
       traffic = enable;
       if (!enable) quietTraffic();
@@ -287,6 +318,7 @@ export function createEngineAudio(context) {
     dispose() {
       if (disposed) return;
       disposed = true;
+      releaseTap?.();
       for (const node of sources) node.stop();
       for (const node of nodes) node.disconnect();
     },

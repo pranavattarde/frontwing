@@ -492,6 +492,8 @@ export function RaceReplayDesk({ data, onEdit }) {
         }}
       />
       <BattleStudio
+        onBegin={() => setLoopZone(null)}
+        setCamera={setCamera}
         title={data.year + " " + data.grand_prix + " / Ghost Battle"}
         {...{
           clock,

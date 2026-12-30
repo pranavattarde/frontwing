@@ -173,3 +173,25 @@ test("the fixed graph is released once without closing the caller's context", ()
   engine.dispose();
   assert.ok(nodes.every((n) => !n.active && n.disconnected));
 });
+
+test("engine recording taps require a running measured mix and release just their own track", () => {
+  const { engine, play, context } = rig();
+  let stops = 0;
+  context.state = "running";
+  context.createMediaStreamDestination = () => ({
+    stream: { getAudioTracks: () => [{ kind: "audio", stop: () => stops++ }] },
+  });
+  assert.equal(engine.recordTap(), null);
+  play({});
+  const first = engine.recordTap();
+  assert.equal(first.track.kind, "audio");
+  assert.equal(engine.recordTap(), null);
+  first.release();
+  first.release();
+  assert.equal(stops, 1);
+  const next = engine.recordTap();
+  engine.dispose();
+  next.release();
+  assert.equal(stops, 2);
+  assert.equal(engine.recordTap(), null);
+});

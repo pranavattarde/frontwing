@@ -1,10 +1,14 @@
 .battle-studio {
+  --keyline:var(--rule);
   border-top: 1px solid var(--rule);
   background: var(--paper);
   color: var(--ink);
   min-width: 0;
   font: 500 0.88rem/1.4 var(--font-body);
 }
+.studio-editor .edit-options { margin-block:.76rem; gap:.25rem; }
+.studio-editor .edit-options button[aria-pressed="true"] { color:var(--paper);background:var(--ink); }
+.studio-editor .studio-result video { max-height:65svh;object-fit:contain; }
 .battle-studio summary {
   cursor: pointer;
   font-weight: 700;

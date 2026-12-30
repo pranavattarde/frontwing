@@ -12,8 +12,10 @@ function motionAllowed() {
 // The graph belongs to one cockpit, never to the field. Open it only in
 // response to an explicit click. Silence is independent of the WebGL loop:
 // no more frames are guaranteed after a pause, context loss or tab switch.
-export function useCockpitControls(active, playing) {
-  const [motion, setMotion] = useState(motionAllowed);
+export function useCockpitControls(active, playing, initialMotion) {
+  const [motion, setMotion] = useState(
+    () => initialMotion !== false && motionAllowed(),
+  );
   const [sound, setSound] = useState(false);
   const [rivals, setRivals] = useState(true);
   const [stereo, setStereo] = useState(false);

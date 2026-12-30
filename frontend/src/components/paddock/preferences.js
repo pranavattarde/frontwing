@@ -61,7 +61,11 @@ export function sceneFrom(params) {
     rival: /^[A-Z0-9]{2,4}$/.test(against || "") ? against : null,
     light: ["night", "dusk"].includes(light) ? light : "day",
     lines: params?.get("lines") === "1",
-    ...(params?.get("surface") === "wet" ? {wet:true} : {}),
+    ...(params?.get("cockpit") === "1" ? { cockpit: true } : {}),
+    ...(params?.get("motion") === "0" ? { motion: false } : {}),
+    ...(params?.get("visor") === "0" ? { visor: false } : {}),
+    ...(params?.get("mirrors") === "0" ? { mirrors: false } : {}),
+    ...(params?.get("surface") === "wet" ? { wet: true } : {}),
   };
 }
 export function sceneUrl(url, scene) {
@@ -70,6 +74,9 @@ export function sceneUrl(url, scene) {
   if (scene.light !== "day") extras.set("light", scene.light);
   if (scene.lines) extras.set("lines", "1");
   if (scene.wet) extras.set("surface", "wet");
+  if (scene.cockpit) extras.set("cockpit", "1");
+  for (const k of ["motion", "visor", "mirrors"])
+    if (scene[k] === false) extras.set(k, "0");
   return extras.size ? url + "&" + extras : url;
 }
 export function ghostUrl(
