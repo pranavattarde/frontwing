@@ -353,6 +353,73 @@ html:has(.replay-expanded) :is(.battle-replay-target, .ev-replay) {
 .replay-view .camera-tools button:is(:focus-visible, :active) {
   background: #b4140f;
 }
+.replay-view .camera-tools .cockpit-switch {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+}
+.camera-tools .cockpit-switch span {
+  padding: 0;
+}
+.camera-tools .cockpit-switch svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linejoin: round;
+}
+.replay-view .cockpit-switch[aria-pressed="true"] {
+  background: #ad1d12;
+}
+.replay-view .cockpit-switch:disabled {
+  opacity: 0.56;
+  cursor: default;
+}
+.replay-view .cockpit-switch:focus-visible {
+  outline: 2px solid #fffaf2;
+  outline-offset: -3px;
+}
+.replay-hud .cockpit-rpm b {
+  display: inline-block;
+  min-width: 5ch;
+  text-align: right;
+}
+@container (max-width: 34rem) {
+  .camera-tools .cockpit-switch span {
+    display: none;
+  }
+}
+@container (max-width: 23rem) {
+  .replay-view .camera-tools:has(.cockpit-switch) button {
+    min-width: 34px;
+    padding-inline: 0.34rem;
+  }
+}
+@container (max-width: 20rem) {
+  .replay-view .camera-tools:has(.cockpit-switch) button {
+    min-width: 30px;
+    padding-inline: 0.22rem;
+    font-size: 0.72rem;
+  }
+  .replay-view .replay-hud:has(.cockpit-rpm) {
+    gap: 0.4rem;
+    font-size: 0.65rem;
+  }
+  .replay-view .replay-hud:has(.cockpit-rpm) b,
+  .replay-view .replay-hud:has(.cockpit-rpm) strong {
+    font-size: 1rem;
+  }
+  .replay-stage:has(.cockpit-switch) .replay-inset {
+    width: 20%;
+  }
+}
+@media (max-width: 1000px) {
+  @container (min-width: 34.01rem) {
+    .camera-tools .cockpit-switch span { display: inline; }
+  }
+}
 .replay-hud {
   bottom: 0.8rem;
   padding: 0.45rem 0.93rem 0.6rem 0.74rem;

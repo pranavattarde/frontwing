@@ -286,17 +286,25 @@ export function ReplayCamera({
       camera.updateProjectionMatrix();
     }
     if (shot === "onboard") {
-      camera.position
-        .set(0, cockpit ? 0.823 : 1.23, cockpit ? 0.685 : 0.32)
-        .multiplyScalar(1.16 * scale)
-        .applyQuaternion(p.rotation);
+      // Both points start in chassis space. Move the eye and gaze together,
+      // then pivot the gaze independently so braking never becomes a zoom.
+      const head = cockpit && p.head;
+      if (head) {
+        camera.position.set(head.x, 0.823 + head.y, 0.685 + head.z);
+        aim.set(
+          head.x + 2.515 * Math.tan(head.yaw),
+          head.y + 0.32 + 2.515 * Math.tan(head.pitch),
+          head.z + 3.2,
+        );
+      } else {
+        camera.position.set(0, cockpit ? 0.823 : 1.23, cockpit ? 0.685 : 0.32);
+        aim.set(0, cockpit ? 0.32 : 0.67, 3.2);
+      }
+      camera.position.multiplyScalar(1.16 * scale).applyQuaternion(p.rotation);
       camera.position.x += x;
       camera.position.y += y;
       camera.position.z += z;
-      aim
-        .set(0, cockpit ? 0.32 : 0.67, 3.2)
-        .multiplyScalar(1.16 * scale)
-        .applyQuaternion(p.rotation);
+      aim.multiplyScalar(1.16 * scale).applyQuaternion(p.rotation);
       aim.x += x;
       aim.y += y;
       aim.z += z;
@@ -346,6 +354,7 @@ export function ReplayCamera({
       aim.z += z;
     }
     camera.lookAt(aim);
+    if (cockpit && p.head) camera.rotateZ(p.head.roll);
   }, -3);
   return null;
 }

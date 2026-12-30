@@ -21,6 +21,11 @@ speed or position. The wheel and hands share a steering angle estimated
 from each car's line and the model wheelbase.
 These are visual reconstructions. Individual wheel speeds, tyre slip and
 steering sensor readings are unavailable in the replay feeds.
+Cockpit head movement is reconstructed from speed changes and curvature.
+Vibration follows tyre overlap with modelled kerbs. Their location and the
+camera motion are estimates. Original engine voices use recorded RPM, gear
+and throttle where available. They are synthesized, with illustrative team
+timbres and no real engine recordings.
 No approval or affiliation with any manufacturer, team or rights holder is implied.
 
 Historical layout illustrations

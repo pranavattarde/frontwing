@@ -151,3 +151,8 @@ export function wheelsAtTime(prepared, localSeconds, out = {}) {
   out.lock = read(prepared.steer, localSeconds, "lock");
   return out;
 }
+
+// Invert the same steering geometry as the car, in inverse metres.
+export function curvatureAtTime(prepared, t) {
+  return Math.tan(read(prepared.steer, t, "lock")) / WHEELBASE;
+}

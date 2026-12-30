@@ -2,6 +2,53 @@ import * as THREE from "three";
 
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 const flatDistance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+const HALF_ROAD = 6.5;
+const BEVEL = 0.24;
+const KERB = 1.18;
+const LIP = 1.28;
+const bands = (a, b, scale) =>
+  Math.max(1, Math.ceil((b.offset - a.offset) / (scale * 3.4)));
+const bend = (a, b, index, count) =>
+  a.curve + (b.curve - a.curve) * ((index + 0.5) / count);
+const kerbed = (turn, side) => turn * side > 0.003 || Math.abs(turn) > 0.014;
+
+// The reference lap describes a driver's line, not surveyed road edges.
+// Move the road outwards at pronounced bends, keeping its full width and
+// leaving every measured coordinate untouched. The long taper avoids
+// pinching the road between samples or jumping across a chicane.
+function shapeApexes(route, scale) {
+  const reach = 62 * scale;
+  for (let i = 1; i < route.length - 1; i++) {
+    const p = route[i];
+    let a = i,
+      b = i;
+    while (a > 0 && p.offset - route[a].offset < 24 * scale) a--;
+    while (b < route.length - 1 && route[b].offset - p.offset < 24 * scale) b++;
+    if (!a || b === route.length - 1) continue;
+    const ux = p.x - route[a].x,
+      uz = p.z - route[a].z;
+    const vx = route[b].x - p.x,
+      vz = route[b].z - p.z;
+    const turn = Math.atan2(uz * vx - ux * vz, ux * vx + uz * vz);
+    const shift = THREE.MathUtils.smoothstep(Math.abs(turn), 0.24, 0.61);
+    if (!shift) continue;
+    const side = turn > 0 ? "right" : "left";
+    for (const step of [-1, 1]) {
+      for (let j = step < 0 ? i - 1 : i; route[j]; j += step) {
+        const t = Math.abs(route[j].offset - p.offset) / reach;
+        if (t >= 1) break;
+        const taper = (1 + Math.cos(Math.PI * t)) / 2;
+        const width = HALF_ROAD - (HALF_ROAD - 0.84) * shift * taper;
+        route[j][side] = Math.min(route[j][side], width * scale);
+      }
+    }
+  }
+  for (const p of route) {
+    const bias = p.left - p.right;
+    p.left = HALF_ROAD * scale + bias;
+    p.right = HALF_ROAD * scale - bias;
+  }
+}
 
 export function prepareCircuit(circuit, motions) {
   let route = [];
@@ -107,21 +154,41 @@ export function prepareCircuit(circuit, motions) {
     }
     return best;
   }
-  for (const p of route) {
-    p.left = 6.5 * scale;
-    p.right = 6.5 * scale;
+  const last = route.length - 1;
+  for (let i = 0; i < route.length; i++) {
+    const p = route[i],
+      prev = route[i - 1] || (closed ? route[last - 1] : p),
+      next = route[i + 1] || (closed ? route[1] : p);
+    const dx = next.x - prev.x,
+      dz = next.z - prev.z,
+      len = Math.hypot(dx, dz) || 1;
+    p.nx = dz / len;
+    p.nz = -dx / len;
+    const ux = p.x - prev.x,
+      uz = p.z - prev.z,
+      vx = next.x - p.x,
+      vz = next.z - p.z;
+    const turn = Math.atan2(uz * vx - ux * vz, ux * vx + uz * vz);
+    const span = (Math.hypot(ux, uz) + Math.hypot(vx, vz)) / 2;
+    p.curve = span > 0 ? (turn * scale) / span : 0;
+    p.left = HALF_ROAD * scale;
+    p.right = HALF_ROAD * scale;
   }
+  if (circuit.racingLine) shapeApexes(route, scale);
   for (const { points } of motions) {
     for (const point of points) {
       const onRoad = nearest(point);
       if (!onRoad) continue;
       const side = onRoad.lateral >= 0 ? "right" : "left";
-      const width = Math.min(22 * scale, Math.abs(onRoad.lateral) + 2 * scale);
-      for (const p of [onRoad.segment.p, onRoad.segment.q])
-        p[side] = Math.max(p[side], width);
+      for (const p of [onRoad.segment.p, onRoad.segment.q]) {
+        // Keep the chassis on the road but let the inside tyres ride the
+        // bevel. The old two-metre buffer put every kerb out of reach.
+        const clearance = kerbed(p.curve, Math.sign(onRoad.lateral)) ? 0.78 : 2;
+        const width = Math.abs(onRoad.lateral) + clearance * scale;
+        p[side] = Math.max(p[side], Math.min(22 * scale, width));
+      }
     }
   }
-  const last = route.length - 1;
   // Widen progressively where a second trace takes a different line (e.g.
   // pit exit). Sparse measurements must not introduce holes between fixes.
   for (const side of ["left", "right"]) {
@@ -143,23 +210,6 @@ export function prepareCircuit(circuit, motions) {
       }
     }
   }
-  for (let i = 0; i < route.length; i++) {
-    const p = route[i],
-      prev = route[i - 1] || (closed ? route[last - 1] : p),
-      next = route[i + 1] || (closed ? route[1] : p);
-    const dx = next.x - prev.x,
-      dz = next.z - prev.z,
-      len = Math.hypot(dx, dz) || 1;
-    p.nx = dz / len;
-    p.nz = -dx / len;
-    const ux = p.x - prev.x,
-      uz = p.z - prev.z,
-      vx = next.x - p.x,
-      vz = next.z - p.z;
-    const turn = Math.atan2(uz * vx - ux * vz, ux * vx + uz * vz);
-    const span = (Math.hypot(ux, uz) + Math.hypot(vx, vz)) / 2;
-    p.curve = span > 0 ? (turn * scale) / span : 0;
-  }
   return {
     route,
     scale,
@@ -170,6 +220,46 @@ export function prepareCircuit(circuit, motions) {
     name: circuit.name,
     key: circuit.key,
   };
+}
+
+// Axles and tyre footprints in chassis metres, at the replay's 1.16 scale.
+// Positive contact is the driver's left (+local X), negative is the right.
+const axles = [
+  [1.7, 0.81, 0.18],
+  [-1.7, 0.765, 0.205],
+];
+export function kerbContact(track, pose, surface) {
+  if (!surface || !Number.isFinite(pose.yaw)) return 0;
+  const { scale, nearest } = track;
+  const { p, q } = surface.segment;
+  const margin = Math.min(p.left, p.right, q.left, q.right);
+  if (margin - Math.abs(surface.lateral) > 3 * scale) return 0;
+  const sin = Math.sin(pose.yaw),
+    cos = Math.cos(pose.yaw);
+  const wheel = { x: 0, y: surface.y, z: 0 };
+  let peak = 0;
+  for (const [along, offset, half] of axles) {
+    for (let side = -1; side <= 1; side += 2) {
+      wheel.x = pose.x + (along * sin + side * offset * cos) * 1.16 * scale;
+      wheel.z = pose.z + (along * cos - side * offset * sin) * 1.16 * scale;
+      const fix = nearest(wheel);
+      if (!fix) continue;
+      const { p: a, q: b } = fix.segment;
+      const edge = fix.lateral > 0 ? "right" : "left";
+      const width = a[edge] + (b[edge] - a[edge]) * fix.u;
+      const gap = (Math.abs(fix.lateral) - width) / scale;
+      const radius = half * 1.16;
+      if (gap <= -radius || gap >= LIP + radius) continue;
+      const count = bands(a, b, scale);
+      const index = Math.min(count - 1, Math.floor(fix.u * count));
+      if (!kerbed(bend(a, b, index, count), Math.sign(fix.lateral))) continue;
+      const strength =
+        THREE.MathUtils.smoothstep(gap, -radius, BEVEL) *
+        (1 - THREE.MathUtils.smoothstep(gap, KERB, LIP + radius));
+      if (strength > Math.abs(peak)) peak = side * strength;
+    }
+  }
+  return peak;
 }
 
 // Venue palettes are illustrative. Only the racing line and elevation come from
@@ -257,15 +347,11 @@ export function surfaceGeometry(track) {
   for (let i = 0; i < route.length - 1; i++) {
     const start = route[i],
       end = route[i + 1];
-    const count = Math.max(
-      1,
-      Math.ceil((end.offset - start.offset) / (scale * 3.4)),
-    );
+    const count = bands(start, end, scale);
     let a = section(start, end, 0);
     for (let j = 0; j < count; j++) {
       const b = section(start, end, (j + 1) / count);
-      const turn =
-        start.curve + (end.curve - start.curve) * ((j + 0.5) / count);
+      const turn = bend(start, end, j, count);
       const curb = Math.floor((a.s + b.s) / 5) % 2 ? "#ebebe1" : "#d52827";
       strip(
         a,
@@ -297,12 +383,12 @@ export function surfaceGeometry(track) {
           );
         }
         verge(-0.17, 0, "#f5f3e9");
-        if (turn * side > 0.003 || Math.abs(turn) > 0.014) {
+        if (kerbed(turn, side)) {
           // Bevelled rumble strip and contrasting apron at corner entries.
-          verge(0, 0.24, curb, 0, 0.043);
-          verge(0.24, 1.18, curb, 0.043, 0.065);
-          verge(1.18, 1.28, "#8e887f", 0.065, 0);
-          verge(1.28, 2.12, paint);
+          verge(0, BEVEL, curb, 0, 0.043);
+          verge(BEVEL, KERB, curb, 0.043, 0.065);
+          verge(KERB, LIP, "#8e887f", 0.065, 0);
+          verge(LIP, 2.12, paint);
         } else {
           verge(0, 0.52, paint);
           verge(0.52, 2.12, "#747777");

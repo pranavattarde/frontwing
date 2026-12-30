@@ -197,11 +197,12 @@ for (const lite of [true, false]) {
       a.userData.drive(2, -0.14, "HARD", 1, "night");
       assert.equal(u.compound.value.getHex(), v.compound.value.getHex());
       assert.equal(a.getObjectByName("Left glove"), undefined);
-      const reading = { s: 136, g: 4 };
+      const reading = { s: 136, g: 4, rpm: 10234.3 };
       a.userData.drive(2, -0.14, "HARD", 1, "night", reading);
       const hand = a.getObjectByName("Left glove");
       assert.equal(hand.rotation.x, u.actuation.value.y * STEERING_RATIO);
       assert.deepEqual(text.slice(9, 12), ["16", "FERRARI", "AAA"]);
+      assert.equal(text.at(-1), "10234");
       assert.equal(b.getObjectByName("Left glove"), undefined);
       a.userData.drive(4, 0.25, "HARD", 1, "day", reading);
       assert.equal(hand, a.getObjectByName("Left glove"));

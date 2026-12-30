@@ -100,6 +100,9 @@ jobs:
           src/components/ghost-battle/replayAnalysis.test.mjs
           src/components/ghost-battle/replayKinematics.test.mjs
           src/components/ghost-battle/replayChassis.test.mjs
+          src/components/ghost-battle/cockpitMotion.test.mjs
+          src/components/ghost-battle/kerbContact.test.mjs
+          src/components/ghost-battle/engineAudio.test.mjs
           src/components/ghost-battle/clipRecorder.test.mjs
           src/components/replay-engineer/evidence.test.mjs
           src/components/strategy-scenarios/model.test.mjs

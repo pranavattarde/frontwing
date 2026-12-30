@@ -10,7 +10,13 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { prepareMotion, poseAtTime, sampleAtTime } from "./replayMath";
-import { prepareCircuit } from "./replayCircuit";
+import { prepareCircuit, kerbContact } from "./replayCircuit";
+import { headAtTime } from "./cockpitMotion";
+import {
+  CockpitControls,
+  cockpitNote,
+  useCockpitControls,
+} from "./CockpitControls";
 import { raceCar, releaseCar } from "./replayCars";
 import { loadReplayChassis, replayCar } from "./replayChassis";
 import { prepareKinematics, wheelsAtTime } from "./replayKinematics";
@@ -69,6 +75,9 @@ function RacingCar({
   chassis,
   light,
   cockpit,
+  headMotion,
+  engine,
+  isPlaying,
   models,
 }) {
   const { driver, points } = motion;
@@ -102,6 +111,7 @@ function RacingCar({
     return () => map.delete(motion.driver.code);
   }, [models, motion.driver.code]);
   const pose = useRef({});
+  const head = useRef({});
   useEffect(
     () => () => {
       if (model.userData.release) model.userData.release();
@@ -116,6 +126,7 @@ function RacingCar({
       const local = elapsed(motion, readTime());
       car.visible = activeAt(motion, local);
       if (!car.visible) {
+        if (selected && cockpit) engine.current?.silence();
         if (selected && selectedPose.current)
           selectedPose.current.visible = false;
         return;
@@ -174,15 +185,29 @@ function RacingCar({
       const { angle, lock } = wheelsAtTime(kinematics, local, wheels.current);
       if (model.userData.drive) {
         const tyre = driver.compoundAt ? driver.compoundAt(local) : compound;
-        const instruments =
-          selected && cockpit
-            ? sampleAtTime(
-                driver.car_samples?.length
-                  ? driver.car_samples
-                  : driver.telemetry,
-                local,
-              )
-            : null;
+        let instruments = null;
+        if (selected && cockpit) {
+          const samples = driver.car_samples?.length
+            ? driver.car_samples
+            : driver.telemetry;
+          instruments = sampleAtTime(samples, local);
+          const contact =
+            (headMotion || engine.current) && instruments?.s > 0
+              ? kerbContact(track, p, surface)
+              : 0;
+          if (isPlaying && !document.hidden)
+            engine.current?.update(driver, instruments, contact);
+          selectedPose.current.head =
+            headMotion && instruments?.s > 0
+              ? headAtTime(
+                  kinematics,
+                  samples,
+                  instruments,
+                  contact,
+                  head.current,
+                )
+              : null;
+        }
         model.userData.drive(angle, lock, tyre, opacity, light, instruments);
       } else {
         for (const wheel of model.userData.wheels) {
@@ -395,6 +420,8 @@ function Scene({
   lines,
   light,
   cockpit,
+  headMotion,
+  engine,
   onChassis,
   capture,
 }) {
@@ -421,7 +448,7 @@ function Scene({
   }, [gl, onLost]);
   useLayoutEffect(() => {
     invalidate();
-  }, [readTime, isPlaying, invalidate]);
+  }, [readTime, isPlaying, invalidate, cockpit, headMotion]);
   return (
     <>
       {capture && (
@@ -456,6 +483,9 @@ function Scene({
             models,
             light,
             cockpit,
+            headMotion,
+            engine,
+            isPlaying,
           }}
           chassis={
             !pack ||
@@ -489,7 +519,15 @@ const views = [
   ["split", "Split"],
 ];
 
-function CameraTools({ controls, mode, cockpit, setCockpit, available }) {
+function CameraTools({
+  controls,
+  mode,
+  cockpit,
+  setCockpit,
+  available,
+  settings,
+  hasRpm,
+}) {
   return (
     <div className="camera-tools" role="group" aria-label="Camera controls">
       {[
@@ -531,6 +569,9 @@ function CameraTools({ controls, mode, cockpit, setCockpit, available }) {
                 ? "T-cam"
                 : "Drag to pan · Zoom at pointer"}
         </span>
+      )}
+      {mode === "onboard" && cockpit && available && (
+        <CockpitControls settings={settings} hasRpm={hasRpm} />
       )}
     </div>
   );
@@ -591,7 +632,8 @@ export function CircuitCanvas3D({
   );
   const roadTraces = drivers.some((d) => d.segment) ? null : motions;
   const track = useMemo(
-    () => prepareCircuit(circuit, roadTraces || []),
+    // All three archive views supply a recorded lap as the reference path.
+    () => prepareCircuit({ racingLine: true, ...circuit }, roadTraces || []),
     [circuit, roadTraces],
   );
   const requested = cameraMode ?? localMode;
@@ -617,6 +659,17 @@ export function CircuitCanvas3D({
   );
   const onLost = useCallback(() => setLost(true), []);
   const focused = motions.find((m) => m.driver.code === selected);
+  const inCockpit = Boolean(
+    mode === "onboard" && cockpit && available && focused && track,
+  );
+  const settings = useCockpitControls(inCockpit, isPlaying);
+  const hasRpm = useMemo(() => {
+    if (!inCockpit) return false;
+    const { car_samples, telemetry } = focused.driver;
+    return (car_samples?.length ? car_samples : telemetry).some(
+      (p) => Number.isFinite(p.rpm) && p.rpm > 0,
+    );
+  }, [inCockpit, focused]);
   const second =
     motions.find((m) => m.driver.code === rival && m !== focused) ||
     motions.find((m) => m !== focused);
@@ -767,7 +820,9 @@ export function CircuitCanvas3D({
               fallback="Select 2D for the circuit map."
             >
               <Scene
-                cockpit={mode === "onboard" && cockpit && available}
+                cockpit={inCockpit}
+                engine={settings.engine}
+                headMotion={settings.motion}
                 onChassis={onChassis}
                 {...{
                   track,
@@ -795,7 +850,17 @@ export function CircuitCanvas3D({
           />
         )}
         {mode !== "map" && mode !== "split" && mode !== "director" && !lost && (
-          <CameraTools {...{ controls, mode, cockpit, setCockpit, available }} />
+          <CameraTools
+            {...{
+              controls,
+              mode,
+              cockpit,
+              setCockpit,
+              available,
+              settings,
+              hasRpm,
+            }}
+          />
         )}
         {mode === "director" && !lost && (
           <div className="replay-director" aria-hidden="true">
@@ -853,6 +918,11 @@ export function CircuitCanvas3D({
                 G <b>{reading.g}</b>
               </span>
             )}
+            {inCockpit && Number.isFinite(reading?.rpm) && (
+              <span className="cockpit-rpm">
+                <b>{Math.round(reading.rpm)}</b> RPM
+              </span>
+            )}
             {Number.isFinite(reading?.th) && (
               <i
                 className={reading.br ? "braking" : ""}
@@ -864,8 +934,9 @@ export function CircuitCanvas3D({
       </div>
       {mode !== "map" && !lost && (
         <small className="replay-motion-note">
-          Wheel rotation from recorded travel · Steering estimated from each
-          driver's line
+          {inCockpit
+            ? cockpitNote(settings, hasRpm, reading, isPlaying)
+            : "Wheel rotation from recorded travel · Steering estimated from each driver's line"}
         </small>
       )}
       {lines && mode !== "map" && !lost && (

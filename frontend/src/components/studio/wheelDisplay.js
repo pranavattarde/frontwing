@@ -52,7 +52,7 @@ export function wheelDisplay() {
       rect(-2, -44, 4, i % 4 ? 7 : 12, i % 4 ? "#a3aaae" : accent);
       ctx.rotate(Math.PI / 8);
     }
-    ctx.rotate((active ? 1 : -1) * Math.PI / 8);
+    ctx.rotate(((active ? 1 : -1) * Math.PI) / 8);
     rect(-10, -23, 20, 46, "#444d56");
     rect(-5, -27, 10, 23, white);
     disc(0, 6, 5, "#15191c");
@@ -63,7 +63,8 @@ export function wheelDisplay() {
     const angle = Math.round((lock * 180) / Math.PI);
     const speed = Number.isFinite(reading?.s) ? Math.round(reading.s) : "--";
     const gear = reading?.g ?? "-";
-    const key = [angle, front > 0.5, rear > 0.5, speed, gear].join("/");
+    const rpm = Number.isFinite(reading?.rpm) ? Math.round(reading.rpm) : null;
+    const key = [angle, front > 0.5, rear > 0.5, speed, gear, rpm].join("/");
     if (key === last) return;
     last = key;
     rect(0, 0, 512, 288, "#14191f");
@@ -86,6 +87,21 @@ export function wheelDisplay() {
       label(String(gear), 207, 108, 73, amber);
       label(String(speed), 296, 84, 47, white);
       label("KM/H", 296, 110, 22, white);
+      if (rpm != null) {
+        // A compact rev strip above the same RPM value as the HUD.
+        for (let i = 0; i < 12; i++) {
+          const lamp = i < 4 ? "#4ae3a1" : i < 9 ? vermilion : "#53acff";
+          rect(
+            150 + 18 * i,
+            131,
+            14,
+            13,
+            rpm >= 7800 + i * 400 ? lamp : "#323538",
+          );
+        }
+        rect(150, 155, 212, 66, "#040508");
+        label(String(rpm), 256, 203, 48, white);
+      }
       texture.needsUpdate = true;
       return;
     }
