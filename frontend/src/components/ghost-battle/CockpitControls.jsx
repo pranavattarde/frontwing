@@ -17,6 +17,7 @@ export function useCockpitControls(active, playing) {
   const [sound, setSound] = useState(false);
   const [failed, setFailed] = useState(false);
   const engine = useRef(null);
+  const running = useRef(false);
   const context = useRef(null);
   function close() {
     engine.current?.dispose();
@@ -43,8 +44,11 @@ export function useCockpitControls(active, playing) {
     };
   }, [active]);
   useLayoutEffect(() => {
-    if (!playing) engine.current?.silence();
-  }, [playing]);
+    // The WebGL canvas has its own React root. A final frame from before
+    // Pause can still arrive after the parent has silenced its audio.
+    running.current = active && playing;
+    if (!running.current) engine.current?.silence();
+  }, [active, playing]);
   useEffect(() => {
     const media = matchMedia(reduced);
     const update = () => setMotion(motionAllowed());
@@ -69,7 +73,15 @@ export function useCockpitControls(active, playing) {
       setSound(true);
       setFailed(false);
       await audio.resume();
-      if (context.current === audio) engine.current = createEngineAudio(audio);
+      if (context.current !== audio) return;
+      const graph = createEngineAudio(audio);
+      engine.current = {
+        ...graph,
+        update(driver, reading, contact) {
+          if (running.current && !document.hidden)
+            graph.update(driver, reading, contact);
+        },
+      };
     } catch {
       if (context.current !== (audio ?? null)) return;
       close();

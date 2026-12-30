@@ -77,7 +77,6 @@ function RacingCar({
   cockpit,
   headMotion,
   engine,
-  isPlaying,
   models,
 }) {
   const { driver, points } = motion;
@@ -195,8 +194,7 @@ function RacingCar({
             (headMotion || engine.current) && instruments?.s > 0
               ? kerbContact(track, p, surface)
               : 0;
-          if (isPlaying && !document.hidden)
-            engine.current?.update(driver, instruments, contact);
+          engine.current?.update(driver, instruments, contact);
           selectedPose.current.head =
             headMotion && instruments?.s > 0
               ? headAtTime(
@@ -485,7 +483,6 @@ function Scene({
             cockpit,
             headMotion,
             engine,
-            isPlaying,
           }}
           chassis={
             !pack ||
