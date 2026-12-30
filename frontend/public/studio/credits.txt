@@ -10,13 +10,15 @@ ambient occlusion, remeshed wheel details and meshopt compression.
 FrontWing adds its own paint, artwork, lighting, centre locks, fasteners,
 instrument panel and interactive cameras. The original race number,
 harness, switches and light lenses are retained on the display model.
-The adjustable airflow is an illustration, not a measured aerodynamic result.
+The adjustable front flap, airflow ribbons and wind tunnel illustrate
+aerodynamic principles. They do not measure downforce or drag.
 The show car is illustrative. It does not represent a recorded driver or team.
 
 Ghost Battle shares the adapted chassis across the field. FrontWing adds
-constructor-inspired paint, session-specific numbers, original helmets and
-a cockpit display. Wheel travel is derived from recorded distance, speed or
-position. Steering is estimated from each car's line and the model wheelbase.
+constructor-inspired paint, session-specific numbers, original helmets,
+gloves and a cockpit display. Wheel travel is derived from recorded distance,
+speed or position. The wheel and hands share a steering angle estimated
+from each car's line and the model wheelbase.
 These are visual reconstructions. Individual wheel speeds, tyre slip and
 steering sensor readings are unavailable in the replay feeds.
 No approval or affiliation with any manufacturer, team or rights holder is implied.

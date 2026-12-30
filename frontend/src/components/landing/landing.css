@@ -245,37 +245,122 @@
   transform: translateY(calc(13cqh * var(--depart)));
 }
 .tour-kickoff p {
-  max-width: 39ch;
-  pointer-events: auto;
+  max-width: min(39ch, calc(46cqw - 165px));
   text-wrap: balance;
   font-weight: 600;
   font-size: clamp(16px, 1.42vw, 24px);
   line-height: 1.26;
 }
-.tour-drag {
+.tour-mechanisms {
   display: none;
   position: absolute;
+  z-index: 6;
   left: 50%;
-  bottom: 7.6cqh;
+  bottom: 5cqh;
   transform: translateX(-50%);
-  gap: 0.6rem;
-  align-items: center;
+  justify-items: center;
+  gap: 8px;
   opacity: var(--visibility);
   font: 600 10px/1.25 var(--font-mono);
   letter-spacing: 0.075em;
   text-transform: uppercase;
   white-space: nowrap;
-  pointer-events: none;
 }
-@container (min-width: 1050px) and (min-height: 420px) {
-  .tour[data-graphics="model"] .tour-drag {
-    display: flex;
+.tour[data-chapter="0"] .tour-control {
+  clip-path: none;
+}
+.tour-control[data-part]:not(:active) {
+  cursor: pointer;
+}
+.tour[data-graphics="model"] .tour-mechanisms {
+  display: grid;
+}
+.tour-mechanisms .car-parts {
+  outline-color: #484952;
+}
+.tour-scene:has(.part-inspect[aria-pressed="true"]) .tour-wordmark {
+  opacity: calc(0.28 * var(--visibility));
+}
+@container (min-width: 721px) and (max-width: 1130px) {
+  .tour-kickoff p {
+    max-width: calc(46cqw - 165px);
+    font-size: 14px;
+  }
+  .tour-kickoff .tour-link {
+    gap: 1rem;
+    font-size: 14px;
+    padding-inline: 12px;
   }
 }
-@container (max-width: 490px) and (min-height: 620px) {
-  .tour[data-graphics="model"] .tour-drag {
-    display: flex;
-    bottom: 29%;
+@container (min-height: 356px) and (max-width: 720px) {
+  .tour-mechanisms {
+    bottom: 26%;
+    gap: 5px;
+  }
+  .tour[data-chapter="0"] .tour-control {
+    height: var(--car-h);
+  }
+}
+@container (max-height: 620px) {
+  .tour-mechanisms > span {
+    display: none;
+  }
+}
+@container (min-height: 356px) and (max-height: 570px) and (max-width: 720px) {
+  .tour-mechanisms {
+    bottom: max(23%, 108px);
+  }
+}
+@container (min-height: 356px) and (max-height: 446px) and (max-width: 720px) {
+  .tour-scene .tour-kickoff p {
+    display: none;
+  }
+  .tour-mechanisms {
+    bottom: 18%;
+  }
+}
+@container (max-height: 355px) {
+  .tour-mechanisms {
+    bottom: 2%;
+  }
+  .tour-mechanisms .car-parts button {
+    height: 35px;
+  }
+  .tour-mechanisms .car-parts [data-control] {
+    width: 35px;
+  }
+  .tour-mechanisms .part-inspect {
+    width: 97px;
+  }
+  .tour-kickoff p {
+    max-width: calc(46cqw - 135px);
+  }
+  .tour-kickoff .tour-link {
+    max-width: calc(46cqw - 135px);
+    gap: 0.5rem;
+  }
+}
+@container (max-height:355px) and (max-width:610px) {
+  .tour-mechanisms {
+    left: var(--gutter);
+    transform: none;
+  }
+  .tour-scene .tour-kickoff p {
+    display: none;
+  }
+  .tour-scene .tour-kickoff {
+    justify-content: end;
+  }
+  .tour-kickoff .tour-link {
+    max-width: none;
+    padding: 5px;
+  }
+  .tour-mechanisms .part-inspect {
+    width: 37px;
+    justify-content: center;
+  }
+  .tour-mechanisms .part-inspect span {
+    display: none;
   }
 }
 .tour-link {
@@ -913,9 +998,6 @@
   .tour-road {
     top: 55%;
   }
-  .tour[data-chapter="0"] .tour-control {
-    height: 30%;
-  }
 }
 @container (min-height:575px) and (max-width:525px) {
   .tour-stage .tour-wordmark .fw-word {
@@ -1027,7 +1109,7 @@
   }
   .tour-kickoff p {
     font-size: 13px;
-    max-width: 29ch;
+    max-width: min(29ch, calc(46cqw - 145px));
   }
   .tour-link {
     font-size: 12px;

@@ -15,6 +15,7 @@ import { finish, paintMaterial, stencil } from "../studio/finish.js";
 import { compoundColors } from "./replayCars.js";
 import { teamLivery } from "./teamLivery.js";
 import { replayHelmet } from "./replayHelmet.js";
+import { cockpitHands } from "./cockpitHands.js";
 import { wheelDisplay } from "../studio/wheelDisplay.js";
 
 // The GLB uses quantised attributes and a different transform per part.
@@ -152,15 +153,26 @@ export function replayCar(chassis, driver) {
   ground.material = chassis.contact.material.clone();
   ground.raycast = () => {};
   model.add(helmet, ground);
-  let lastTyre, display;
+  let lastTyre, display, hands;
+  function leaveCockpit() {
+    hands?.dispose();
+    display?.texture.dispose();
+    hands = display = undefined;
+    uniforms.instruments.value = null;
+  }
   model.userData.drive = (angle, lock, compound, opacity, light, reading) => {
     helmet.visible = !reading;
     if (reading) {
-      // Allocate an LCD only for the car being viewed from the driver's seat.
+      // Only the active cockpit needs a hand rig and instrument texture.
+      if (!hands) {
+        hands = cockpitHands(livery, driver, chassis.lite);
+        model.add(hands.root);
+      }
+      hands.steer(lock);
       display ??= wheelDisplay();
       display.update({ lock, reading });
       uniforms.instruments.value = display.texture;
-    }
+    } else if (hands) leaveCockpit();
     uniforms.actuation.value.set(angle % (2 * Math.PI), lock, 0, 0);
     uniforms.replayFade.value = opacity;
     uniforms.dark.value = light === "night" ? 1 : light === "dusk" ? 0.5 : 0;
@@ -173,7 +185,7 @@ export function replayCar(chassis, driver) {
     }
   };
   model.userData.release = () => {
-    display?.texture.dispose();
+    leaveCockpit();
     lettering.dispose();
     helmet.geometry.dispose();
     for (const child of model.children) child.material.dispose();

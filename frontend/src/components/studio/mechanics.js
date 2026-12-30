@@ -11,8 +11,8 @@ const initial = {
   inspect: false,
 };
 
-export function createMechanics(wake, quiet = false) {
-  let state = { ...initial, quiet };
+export function createMechanics(wake, quiet = false, selected = "wheels") {
+  let state = { ...initial, selected, quiet };
   const pose = { angle: 0, speed: 0, lock: 0, front: 0, rear: 0 };
   const listeners = new Set();
   function update(next) {
@@ -95,7 +95,7 @@ export function createMechanics(wake, quiet = false) {
     },
     reset() {
       pose.speed = pose.angle = 0;
-      update(initial);
+      update({ ...initial, selected });
     },
     roll() {
       if (state.quiet || state.wheels) return;

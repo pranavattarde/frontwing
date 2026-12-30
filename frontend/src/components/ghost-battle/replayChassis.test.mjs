@@ -6,7 +6,12 @@ import { MeshoptDecoder } from "three/addons/libs/meshopt_decoder.module.js";
 import { Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from "three";
 import { prepareBatches, replayCar } from "./replayChassis.js";
 import { teamLivery } from "./teamLivery.js";
-import { JOINT } from "../studio/articulation.js";
+import {
+  JOINT,
+  STEERING_HEIGHT,
+  STEERING_RATIO,
+} from "../studio/articulation.js";
+import { cockpitHands } from "./cockpitHands.js";
 
 test("constructor liveries agree with the garage and handle historical team labels", () => {
   const names = [
@@ -41,6 +46,60 @@ test("constructor liveries agree with the garage and handle historical team labe
 
 for (const lite of [true, false]) {
   const file = lite ? "fw-lite.glb" : "fw.glb";
+  test(
+    file + " keeps both cuffs on the wheel through turns and replay seeks",
+    () => {
+      const rig = cockpitHands(
+        teamLivery("Ferrari"),
+        { code: "LEC", number: 16 },
+        lite,
+        null,
+      );
+      const axis = new Vector3(1, 0, 0);
+      const pivot = new Vector3(0, STEERING_HEIGHT, 0);
+      const position = (mesh, index) =>
+        mesh.localToWorld(
+          new Vector3().fromBufferAttribute(
+            mesh.geometry.attributes.position,
+            index,
+          ),
+        );
+      for (const side of ["Left", "Right"]) {
+        const glove = rig.root.getObjectByName(side + " glove");
+        const sleeve = rig.root.getObjectByName(side + " sleeve");
+        const wrist = sleeve.geometry.attributes.position.count - 1;
+        const elbow = position(sleeve, 0);
+        const rest = [position(glove, 0), position(sleeve, wrist)];
+        assert.equal(Math.sign(rest[0].z), side === "Left" ? 1 : -1);
+        for (const lock of [0.17, -0.17, 0.43, -0.43, 0]) {
+          rig.steer(lock);
+          const rotated = (point) =>
+            point
+              .clone()
+              .sub(pivot)
+              .applyAxisAngle(axis, lock * STEERING_RATIO)
+              .add(pivot);
+          assert.ok(position(glove, 0).distanceTo(rotated(rest[0])) < 1e-6);
+          assert.ok(
+            position(sleeve, wrist).distanceTo(rotated(rest[1])) < 1e-6,
+          );
+          assert.deepEqual(position(sleeve, 0), elbow);
+          assert.ok(
+            sleeve.geometry.attributes.normal.array.every(Number.isFinite),
+          );
+        }
+      }
+      let disposed = 0;
+      for (const mesh of rig.root.children)
+        mesh.geometry.addEventListener("dispose", () => disposed++);
+      rig.root.children[0].material.addEventListener(
+        "dispose",
+        () => disposed++,
+      );
+      rig.dispose();
+      assert.equal(disposed, 5);
+    },
+  );
   test(
     file +
       " retains four hubs, separate steering and per-driver uniforms with shared buffers",
@@ -78,6 +137,17 @@ for (const lite of [true, false]) {
         createElement: () => ({
           getContext: () => ({
             scale() {},
+            translate() {},
+            save() {},
+            restore() {},
+            stroke() {},
+            beginPath() {},
+            closePath() {},
+            setLineDash() {},
+            lineTo() {},
+            arc() {},
+            fill() {},
+            fillRect() {},
             strokeText() {},
             fillText(value) {
               text.push(value);
@@ -126,6 +196,23 @@ for (const lite of [true, false]) {
       assert.notEqual(u.compound.value.getHex(), v.compound.value.getHex());
       a.userData.drive(2, -0.14, "HARD", 1, "night");
       assert.equal(u.compound.value.getHex(), v.compound.value.getHex());
+      assert.equal(a.getObjectByName("Left glove"), undefined);
+      const reading = { s: 136, g: 4 };
+      a.userData.drive(2, -0.14, "HARD", 1, "night", reading);
+      const hand = a.getObjectByName("Left glove");
+      assert.equal(hand.rotation.x, u.actuation.value.y * STEERING_RATIO);
+      assert.deepEqual(text.slice(9, 12), ["16", "FERRARI", "AAA"]);
+      assert.equal(b.getObjectByName("Left glove"), undefined);
+      a.userData.drive(4, 0.25, "HARD", 1, "day", reading);
+      assert.equal(hand, a.getObjectByName("Left glove"));
+      assert.equal(hand.rotation.x, 0.25 * STEERING_RATIO);
+      let textures = 0;
+      for (const map of [hand.material.map, u.instruments.value])
+        map.addEventListener("dispose", () => textures++);
+      a.userData.drive(4, 0.25, "HARD", 1, "day");
+      assert.equal(a.getObjectByName("Left glove"), undefined);
+      assert.equal(u.instruments.value, null);
+      assert.equal(textures, 2);
       let freed = 0;
       mesh.geometry.addEventListener("dispose", () => freed++);
       u.lettering.value.addEventListener("dispose", () => freed++);

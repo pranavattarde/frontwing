@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigationType } from "react-router-dom";
 import { cachedFeature, fetchFeaturedRace } from "@/lib/featuredRace";
 import { usePublication } from "@/lib/publication";
 import { Lettering } from "@/components/studio/Lettering";
+import { CarControls } from "@/components/studio/CarControls";
 import { StartLights } from "@/components/landing/StartLights";
 import { directTour } from "@/components/landing/director";
 import { stations } from "@/components/landing/sequence";
@@ -246,12 +247,19 @@ function Chapter({ index, feature, choice, select }) {
   );
 }
 
-function GridStart({ replay, quiet, director }) {
+function GridStart({ replay, quiet, director, parts }) {
   const [mode, setMode] = useState("");
   const [speed, setSpeed] = useState(210);
   const [cut, setCut] = useState(52);
+  const [angle, setAngle] = useState(11);
   const wind = mode === "air";
-  const level = wind ? speed / 340 : cut / 100;
+  const wing = mode === "front";
+  const level = wing ? angle / 18 : wind ? speed / 340 : cut / 100;
+  const controlName = wing
+    ? "Flap angle"
+    : wind
+      ? "Wind speed"
+      : "Scan position";
   const lastButton = useRef();
   const close = () => {
     setMode("");
@@ -265,13 +273,15 @@ function GridStart({ replay, quiet, director }) {
     director.current?.examine(mode, level);
   }, [director, mode, level]);
   useEffect(() => {
-    if (!mode) return;
     const escape = (event) => {
-      if (event.key === "Escape") close();
+      if (event.key === "Escape") {
+        if (mode) close();
+        else parts?.reset();
+      }
     };
     window.addEventListener("keydown", escape);
     return () => window.removeEventListener("keydown", escape);
-  }, [mode]);
+  }, [mode, parts]);
   return (
     <>
       <div className="tour-mast">
@@ -280,6 +290,17 @@ function GridStart({ replay, quiet, director }) {
           Formula 1 analysis
         </span>
         <div className="lab-switch" role="group" aria-label="Explore the car">
+          <button
+            type="button"
+            className="lab-wing"
+            aria-pressed={wing}
+            onClick={(e) => toggle(e, "front")}
+          >
+            <svg viewBox="0 0 34 20" aria-hidden="true">
+              <path d="M15 2h4l1 12h-6zM1 7v11l13-2m6 0 13 2V7M1 9l12 1.5M1 13h12M21 10.5 33 9M21 13h12" />
+            </svg>
+            Front wing
+          </button>
           <button
             type="button"
             aria-pressed={wind}
@@ -324,19 +345,12 @@ function GridStart({ replay, quiet, director }) {
       <h1 className="tour-wordmark">
         <Lettering>FrontWing</Lettering>
       </h1>
-      <div className="tour-drag" aria-hidden="true">
-        <svg
-          width="32"
-          height="18"
-          viewBox="0 0 32 18"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        >
-          <path d="M18 14C24 14 31 11.8 31 9S24 4 16 4 1 6.2 1 9s6 5 11 5m-3-3 3 3-3 3" />
-        </svg>
-        Drag to rotate
-      </div>
+      {parts && !mode && (
+        <div className="tour-mechanisms">
+          <span>Drag to rotate · Tap a part</span>
+          <CarControls parts={parts} />
+        </div>
+      )}
       <div className="tour-kickoff">
         <Description>
           Replay the battles, compare laps and test pit calls with real Formula
@@ -347,42 +361,50 @@ function GridStart({ replay, quiet, director }) {
       {mode && (
         <div className="lab-console" data-experiment={mode}>
           <label htmlFor="lab-setting">
-            {wind ? "Wind speed" : "Scan position"}
+            {controlName}
             <output htmlFor="lab-setting">
-              {wind ? speed : cut}
-              <small>{wind ? "km/h" : "%"}</small>
+              {wing ? angle : wind ? speed : cut}
+              <small>{wing ? "°" : wind ? "km/h" : "%"}</small>
             </output>
           </label>
           <div>
             <input
               id="lab-setting"
-              aria-label={wind ? "Wind speed" : "Scan position"}
+              aria-label={controlName}
               type="range"
               min="0"
-              max={wind ? 340 : 100}
+              max={wing ? 18 : wind ? 340 : 100}
               step={wind ? 5 : 1}
-              value={wind ? speed : cut}
+              value={wing ? angle : wind ? speed : cut}
               aria-valuetext={
-                wind
-                  ? speed + " kilometres per hour"
-                  : cut + " percent from the nose"
+                wing
+                  ? angle + " degrees of flap travel"
+                  : wind
+                    ? speed + " kilometres per hour"
+                    : cut + " percent from the nose"
               }
               onChange={(event) =>
-                (wind ? setSpeed : setCut)(Number(event.target.value))
+                (wing ? setAngle : wind ? setSpeed : setCut)(
+                  Number(event.target.value),
+                )
               }
               style={{ "--level": level * 100 + "%" }}
             />
-            <span>{wind ? "Illustrative airflow" : "Nose"}</span>
             <span>
-              {wind
-                ? speed === 0
-                  ? "Stopped"
-                  : speed < 180
-                    ? "Wings loaded"
-                    : speed < 310
-                      ? "Flaps adjusting"
-                      : "Low drag"
-                : "Rear wing"}
+              {wing ? "Low drag" : wind ? "Illustrative airflow" : "Nose"}
+            </span>
+            <span>
+              {wing
+                ? "More front load"
+                : wind
+                  ? speed === 0
+                    ? "Stopped"
+                    : speed < 180
+                      ? "Wings loaded"
+                      : speed < 310
+                        ? "Flaps adjusting"
+                        : "Low drag"
+                  : "Rear wing"}
             </span>
           </div>
           <button type="button" aria-label="Close car view" onClick={close}>
@@ -399,7 +421,57 @@ function GridStart({ replay, quiet, director }) {
           </button>
         </div>
       )}
+      {wing && <FrontWingProfile angle={angle} />}
     </>
+  );
+}
+
+function FrontWingProfile({ angle }) {
+  return (
+    <div className="wing-profile">
+      <div>
+        <h2>Front wing</h2>
+        <p>
+          Raising the flaps turns more air upwards. That pushes the front tyres
+          harder into the track and increases drag.
+        </p>
+      </div>
+      <figure>
+        <svg viewBox="0 -18 204 94" aria-hidden="true">
+          <path
+            d="M4 65H200M120 8V68M3 46H198"
+            fill="none"
+            stroke="currentColor"
+            opacity=".4"
+            strokeDasharray="3 5"
+          />
+          <path
+            d="M8 56C7 43 68 44 113 43Q55 51 41 59Q9 67 8 56Z"
+            fill="currentColor"
+          />
+          <g transform={`rotate(${-angle} 120 43)`}>
+            <path
+              d="M118 38Q143 32 197 16Q175 29 126 47C114 51 108 41 118 38Z"
+              fill="#ff4836"
+            />
+            <path
+              d="M119 30 Q158 22 198 9"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.25"
+            />
+          </g>
+          <circle
+            cx="120"
+            cy="43"
+            r="3.1"
+            fill="#12141c"
+            stroke="currentColor"
+          />
+        </svg>
+        <figcaption>Flap travel · Illustrative airflow</figcaption>
+      </figure>
+    </div>
   );
 }
 
@@ -464,6 +536,7 @@ export function Landing() {
     () => key === "default" && !seenLaunch && !quietMotion(),
   );
   const [index, goTo] = useState(visit?.chapter || 0);
+  const [parts, setParts] = useState(null);
   const [options, setOptions] = useState(visit?.options || [0, 0, 1, 0, 0, 0]);
   const choices = useRef(options);
   const data = usePublication("feature", loadFeature);
@@ -475,6 +548,7 @@ export function Landing() {
   useLayoutEffect(() => {
     const tour = directTour(root.current, goTo, visit?.chapter || 0);
     director.current = tour;
+    setParts(tour.mechanics);
     return () => {
       returnVisit = {
         key,
@@ -522,6 +596,7 @@ export function Landing() {
               replay={() => setIntro(true)}
               quiet={quiet}
               director={director}
+              parts={parts}
             />
           ) : (
             <Chapter

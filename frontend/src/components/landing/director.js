@@ -8,6 +8,8 @@ import {
   shotAt,
   storyPoint,
 } from "./sequence.js";
+import { createMechanics } from "../studio/mechanics.js";
+import { inspectionShot } from "./inspection.js";
 
 // Use the document's scroll position as the playhead. No wheel interception,
 // snapping or frame loop when the user stops interacting.
@@ -21,12 +23,15 @@ export function directTour(root, publish, initialChapter) {
     { signal } = life;
   const quiet = () =>
     motion.matches || document.documentElement.dataset.motion === "paused";
+  const mechanics = createMechanics(wake, quiet(), "front");
+  const inspect = inspectionShot();
   let renderer,
     raf = 0,
     time = 0,
     visible = true,
     down,
     dragged = false,
+    handled = false,
     chapter = -1,
     loading = false;
   let top = 0,
@@ -55,6 +60,8 @@ export function directTour(root, publish, initialChapter) {
     level = 0,
     flow = 0,
     section = 0,
+    wing = 0,
+    flap = 0,
     distance = 0;
   const posters = [0, 2, 0, 3, 2, 1];
   function poster() {
@@ -73,6 +80,7 @@ export function directTour(root, publish, initialChapter) {
     if (signal.aborted) return;
     renderer?.dispose();
     renderer = null;
+    clearParts();
     root.dataset.graphics = "still";
     poster();
   }
@@ -105,6 +113,7 @@ export function directTour(root, publish, initialChapter) {
   function scroll() {
     const next = storyPoint(window.scrollY, top, extent);
     if (next !== lastTarget) {
+      mechanics.wide();
       rotation = 0;
       target = lastTarget = next;
       clearTimeout(settle);
@@ -129,6 +138,7 @@ export function directTour(root, publish, initialChapter) {
     const ms = time ? clamp(now - time, 1, 160) : 16;
     time = now;
     const still = quiet();
+    mechanics.setQuiet(still);
     const previous = position;
     const ease = (a, b, response) =>
       still || Math.abs(a - b) < 0.0006
@@ -145,6 +155,7 @@ export function directTour(root, publish, initialChapter) {
     throttle += impulse * ms * 0.016;
     const i = chapterAt(position);
     if (i !== chapter) {
+      if (chapter === 0) clearParts();
       chapter = i;
       if (chapter !== 0) lab = "";
       root.dataset.chapter = String(i);
@@ -164,11 +175,16 @@ export function directTour(root, publish, initialChapter) {
     const viewWeight = 1 - ramp(p, 0.03, 0.42);
     const airGoal = experiment === "air" ? viewWeight : 0;
     const scanGoal = experiment === "scan" ? viewWeight : 0;
+    const wingGoal = experiment === "front" ? viewWeight : 0;
     flow = ease(flow, airGoal, 105);
     section = ease(section, scanGoal, 105);
+    wing = ease(wing, wingGoal, 105);
+    if (wingGoal > 0) flap = ease(flap, level, 75);
     const weight = flow + section;
     const blowing = experiment === "air" && airGoal > 0 && level > 0 && !still;
     if (blowing) distance = (distance + (ms * level) / 475) % 1;
+    const studying = wingGoal > 0 && !still;
+    if (studying) distance = (distance + ms / 1050) % 1;
     shot.yaw = shot.yaw * (1 - weight) - 0.25 * flow - 0.46 * section;
     shot.pitch = shot.pitch * (1 - weight) + 0.15 * flow + 0.32 * section;
     shot.bank = mix(shot.bank, -0.012, weight);
@@ -176,8 +192,29 @@ export function directTour(root, publish, initialChapter) {
     shot.w *= 1 - 0.05 * weight;
     shot.h *= 1 - 0.1 * weight;
     shot.yaw += twist;
+    const state = mechanics.snapshot();
+    const inspection =
+      wingGoal > 0
+        ? "front"
+        : interactive() && state.inspect
+          ? state.selected
+          : null;
+    const zooming = inspect(
+      shot,
+      inspection,
+      ease,
+      viewWeight,
+      mobile,
+      lab === "front" ? twist : 0,
+    );
+    const manual = interactive() && mechanics.advance(ms);
     const moving =
       blowing ||
+      studying ||
+      manual ||
+      zooming ||
+      wing !== wingGoal ||
+      (wingGoal > 0 && flap !== level) ||
       flow !== airGoal ||
       section !== scanGoal ||
       position !== target ||
@@ -188,7 +225,17 @@ export function directTour(root, publish, initialChapter) {
       twist !== rotation ||
       impulse !== 0 ||
       start < 1;
-    const layout = [p, dx, dy, shot.yaw, weight, velocity, fade].join(",");
+    const layout = [
+      p,
+      dx,
+      dy,
+      shot.yaw,
+      weight,
+      velocity,
+      fade,
+      shot.h,
+      shot.w,
+    ].join(",");
     if (lastLayout !== layout) {
       lastLayout = layout;
       const style = root.style;
@@ -225,6 +272,9 @@ export function directTour(root, publish, initialChapter) {
           weight,
           level,
           distance,
+          wing,
+          flap,
+          mechanics: interactive() ? mechanics : null,
         });
         if (root.dataset.graphics !== "model") root.dataset.graphics = "model";
       } catch {
@@ -236,6 +286,34 @@ export function directTour(root, publish, initialChapter) {
   }
   function on(source, name, func) {
     source.addEventListener(name, func, { signal, passive: true });
+  }
+  function interactive() {
+    return (
+      chapter === 0 && !lab && !!renderer && root.dataset.start !== "waiting"
+    );
+  }
+  function pick(e) {
+    if (!interactive()) return null;
+    const state = mechanics.snapshot();
+    if (state.inspect) return state.selected;
+    // The transparent drag target follows the silhouette. Only the canvas
+    // covers the camera's actual (off-axis) projection.
+    const r = canvas.getBoundingClientRect();
+    return renderer.pick(
+      (2 * (e.clientX - r.left)) / r.width - 1,
+      1 - (2 * (e.clientY - r.top)) / r.height,
+    );
+  }
+  function over(part) {
+    if (part) handle.dataset.part = part;
+    else delete handle.dataset.part;
+    mechanics.preview(part);
+  }
+  function clearParts() {
+    over(null);
+    mechanics.reset();
+    down = null;
+    handled = false;
   }
   on(window, "scroll", scroll);
   on(window, "resize", resize);
@@ -259,26 +337,54 @@ export function directTour(root, publish, initialChapter) {
   });
   on(handle, "pointerleave", () => {
     hot = 0;
+    over(null);
     wake();
   });
   on(handle, "pointerdown", (e) => {
     if (e.button !== 0 || !e.isPrimary) return;
-    dragged = false;
-    down = { id: e.pointerId, x: e.clientX, rotation };
+    dragged = handled = false;
+    down = {
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      part: pick(e),
+      rotation,
+    };
     handle.setPointerCapture(e.pointerId);
   });
   on(handle, "pointermove", (e) => {
+    if (!down && e.pointerType === "mouse" && !e.buttons) over(pick(e));
     if (e.pointerId !== down?.id || chapter === 4 || !renderer) return;
     const diff = e.clientX - down.x;
-    if (Math.abs(diff) < 5 && !dragged) return;
+    if (Math.hypot(diff, e.clientY - down.y) < 5 && !dragged) return;
+    if (!dragged) {
+      over(null);
+      mechanics.wide();
+    }
     dragged = true;
     rotation = down.rotation - (5 * diff) / Math.max(260, handle.clientWidth);
+    if (lab === "front") rotation = clamp(rotation, -1.0, 0.42);
     wake();
   });
   for (const type of ["pointercancel", "lostpointercapture", "pointerup"])
-    on(handle, type, () => {
+    on(handle, type, (e) => {
+      if (e.pointerId !== down?.id) return;
+      if (
+        e.type === "pointerup" &&
+        down.part &&
+        interactive() &&
+        !dragged &&
+        Math.hypot(e.clientX - down.x, e.clientY - down.y) < 5
+      ) {
+        handled = true;
+        mechanics.toggle(down.part);
+      }
       down = null;
     });
+  on(window, "blur", () => {
+    down = null;
+    over(null);
+  });
   const theme = new MutationObserver(wake);
   theme.observe(document.documentElement, {
     attributes: true,
@@ -306,11 +412,13 @@ export function directTour(root, publish, initialChapter) {
   scroll();
   position = target;
   return {
+    mechanics,
     currentChapter() {
       return chapterAt(position);
     },
     go,
     launch() {
+      clearParts();
       start = 0;
       wake();
     },
@@ -319,16 +427,20 @@ export function directTour(root, publish, initialChapter) {
       wake();
     },
     examine(mode, fraction) {
-      if (lab !== mode) rotation = 0;
+      if (lab !== mode) {
+        rotation = 0;
+        clearParts();
+      }
       lab = mode;
       level = clamp(fraction);
       wake();
     },
     activate(event) {
-      if (dragged && event.detail) {
-        dragged = false;
+      if ((dragged || handled) && event.detail) {
+        dragged = handled = false;
         return false;
       }
+      if (lab) return false;
       if (!quiet()) impulse = 1;
       else if (chapter === 0 || chapter === finish) rotation += Math.PI / 6;
       wake();

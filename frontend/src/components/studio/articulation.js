@@ -11,6 +11,10 @@ export const JOINT = Object.freeze({
   rear: 5,
 });
 
+// The replay hand rig and the vertex shader share this pivot and ratio.
+export const STEERING_HEIGHT = 0.627;
+export const STEERING_RATIO = 5.7;
+
 // A single material can combine a moving flap with its supports, or physical
 // parts with decals. Classify connected surfaces in chassis metres so neither
 // the hinges nor the paint pass cut through triangles when the LOD changes.
@@ -148,8 +152,8 @@ export const articulation = `
       p += hub;
       if (preview == 1. || (front && preview == 3.)) highlight = 1.;
     } else if (joint == 3.) {
-      mat2 wheel = turn(5.7*actuation.y);
-      p.yz = wheel*(p.yz-vec2(.627,0.))+vec2(.627,0.);
+      mat2 wheel = turn(${STEERING_RATIO}*actuation.y);
+      p.yz = wheel*(p.yz-vec2(${STEERING_HEIGHT},0.))+vec2(${STEERING_HEIGHT},0.);
       n.yz = wheel*n.yz;
     } else {
       // The front flap follows the swept leading edge, fixed under the nose.

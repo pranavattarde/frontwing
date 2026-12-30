@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { streamline, tunnel } from "./tunnel.js";
+import { PerspectiveCamera, Vector3 } from "three";
+import { makePicker } from "../studio/inspection.js";
+import { frameCar, inspectionShot } from "./inspection.js";
+import { wingFlow } from "./wingFlow.js";
 import {
   chapterAt,
   finish,
@@ -9,6 +13,73 @@ import {
   stations,
   storyPoint,
 } from "./sequence.js";
+
+test("landing controls pick the displayed part with the actual off-axis lens", () => {
+  const origin = new Vector3(-0.33, 0.51, 0);
+  const bounds = { left: -0.45, right: 0.39, bottom: -0.11, top: 0.1 };
+  const parts = {
+    front: [-2.55, 0.21, 0],
+    rear: [2.16, 0.94, 0.22],
+    wheels: [-1.7, 0.375, 0.81],
+    steering: [-1, 0.627, 0],
+  };
+  for (const [width, height] of [
+    [1440, 759],
+    [390, 680],
+    [760, 265],
+  ]) {
+    const c = new PerspectiveCamera(32, width / height, 0.05, 40);
+    const mobile = width <= 720;
+    const pick = makePicker(c);
+    const frame = (shot) => {
+      c.position
+        .setFromSphericalCoords(8.6, Math.PI / 2 - shot.pitch, shot.yaw)
+        .add(origin);
+      c.lookAt(origin);
+      c.rotateZ(shot.bank);
+      c.updateMatrixWorld();
+      frameCar(c, shot, new Vector3(), bounds, 1);
+    };
+    frame(shotAt(0, mobile));
+    for (const [part, coords] of Object.entries(parts)) {
+      const p = new Vector3(...coords).project(c);
+      assert.equal(pick(p.x, p.y), part);
+    }
+    const inspect = inspectionShot(),
+      snap = (_a, b) => b;
+    for (const part of Object.keys(parts)) {
+      const shot = shotAt(0, mobile);
+      assert.equal(inspect(shot, part, snap, 1, mobile, 0), false);
+      frame(shot);
+      const { x, y, z } = shot.detail;
+      const target = new Vector3(x, y, z).project(c);
+      assert.ok(Math.abs(target.x) < 1e-6 && Math.abs(target.y - 0.06) < 1e-6);
+      assert.equal(shot.lift, part === "steering" ? 1 : 0);
+      if (part === "steering") assert.equal(y, 0.627 + 1.7);
+    }
+    const wide = shotAt(0, mobile);
+    inspect(wide, null, snap, 1, mobile, 0);
+    assert.deepEqual(wide, shotAt(0, mobile));
+  }
+});
+
+test("front wing ribbons respond to the flap and mirror at both endplates", () => {
+  const flow = wingFlow();
+  const { geometry, material } = flow.mesh;
+  const { position, stream } = geometry.attributes;
+  assert.equal(position.count, stream.count);
+  assert.ok(geometry.index.array.every((i) => i < position.count));
+  for (let i = 0; i < position.count / 2; i++) {
+    const j = (i ^ 1) + position.count / 2;
+    assert.equal(position.getX(i), position.getX(j));
+    assert.equal(position.getZ(i), -position.getZ(j));
+    assert.ok(stream.getZ(i) >= 0 && stream.getZ(i) <= 0.19);
+  }
+  flow.update(0.65, 0.4, 1);
+  assert.equal(material.uniforms.flap.value, 0.65);
+  assert.equal(material.uniforms.travel.value, 0.4);
+  flow.dispose();
+});
 
 test("the airflow clears the wheels and intake, and mirrors across the chassis", () => {
   for (const x of [-1.7, 1.7]) {

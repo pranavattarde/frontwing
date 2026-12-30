@@ -13,8 +13,12 @@ import {
 import { dress, stencil, worksBlue } from "../studio/finish";
 import { footprint, loadChassis } from "../studio/chassis";
 import { wheelDisplay } from "../studio/wheelDisplay";
+import { JOINT } from "../studio/articulation";
+import { makePicker } from "../studio/inspection";
 import { mix, ramp } from "./sequence";
 import { tunnel } from "./tunnel";
+import { wingFlow } from "./wingFlow";
+import { frameCar } from "./inspection";
 
 // A second pass over the same geometry keeps both cars in a single context.
 // Only the silhouette and the moving scan lines are painted on the ghost.
@@ -81,6 +85,7 @@ export async function stageRenderer(canvas, signal) {
   };
   const scene = new Scene(),
     camera = new PerspectiveCamera(32, 1, 0.05, 40);
+  const pick = makePicker(camera);
   const display = wheelDisplay(),
     artwork = stencil();
   const uniforms = {
@@ -107,7 +112,7 @@ export async function stageRenderer(canvas, signal) {
   });
   const ground = footprint(),
     axles = guides();
-  let air;
+  let air, ribbons;
   scene.add(ground, car, ghost, axles);
   // Sample chassis-space positions once per load. Off-axis framing leaves the
   // text column clear, even with the car in pieces or two laps side by side.
@@ -152,6 +157,9 @@ export async function stageRenderer(canvas, signal) {
     weight,
     level,
     distance,
+    wing = 0,
+    flap = 0,
+    mechanics,
   }) {
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
@@ -162,7 +170,8 @@ export async function stageRenderer(canvas, signal) {
       if (slowFrames === 0) motionPixels = 850000;
     }
     const running = experiment === "air";
-    const pixelBudget = running ? Math.max(720000, motionPixels) : motionPixels;
+    const pixelBudget =
+      running || wing > 0 ? Math.max(720000, motionPixels) : motionPixels;
     const ratio = Math.min(
       moving ? 1.25 : Math.max(1.4, devicePixelRatio),
       Math.sqrt((moving ? pixelBudget : 1900000) / (w * h)),
@@ -172,7 +181,6 @@ export async function stageRenderer(canvas, signal) {
       canvas.height !== Math.floor(h * ratio)
     )
       renderer.setSize(w * ratio, h * ratio, false);
-    const close = s.cockpit;
     const delta = s.ghost;
     const spread = s.exploded * (0.83 + 0.1 * hover);
     if (running && !air) {
@@ -183,13 +191,37 @@ export async function stageRenderer(canvas, signal) {
       air.mesh.visible = running && level > 0;
       if (running) air.update(level * weight, distance);
     }
+    if (wing > 0 && !ribbons) {
+      ribbons = wingFlow();
+      scene.add(ribbons.mesh);
+    }
+    if (ribbons) {
+      ribbons.mesh.visible = wing > 0;
+      if (wing) ribbons.update(flap, distance, wing);
+    }
     uniforms.scan.value =
       experiment === "scan" ? mix(-3.09, 2.41, level * weight) : -4;
-    const angle = s.roll + throttle + (running ? distance * Math.PI * 2 : 0);
-    const lock = dx * 0.1 + velocity * 0.065 + close * (selection - 1) * 0.048;
+    const pose = mechanics?.pose;
+    const hoverPart = mechanics?.snapshot().hover;
+    uniforms.preview.value =
+      hoverPart === "wheels" ? JOINT.wheel : JOINT[hoverPart] || 0;
+    const angle =
+      s.roll +
+      throttle +
+      (pose?.angle || 0) +
+      (running ? distance * Math.PI * 2 : 0);
+    const lock = pose
+      ? pose.lock
+      : dx * 0.1 + velocity * 0.065 + s.cockpit * (selection - 1) * 0.048;
     const open = ramp(level, 0.52, 0.91);
-    const front = running ? open : ramp(p, 0.15, 0.93) * (1 - ramp(p, 1, 1.86)),
-      rear = running ? open : delta;
+    const sweep = ramp(p, 0.15, 0.93) * (1 - ramp(p, 1, 1.86));
+    // The slider reads 0–18 degrees. The hinge shader takes a fraction
+    // of its full 0.32 radian travel at the adjustable outer sections.
+    const travel = (flap * Math.PI) / (10 * 0.32);
+    const front = running
+        ? open
+        : mix(Math.max(sweep, pose?.front || 0), travel, wing),
+      rear = running ? open : Math.max(delta, pose?.rear || 0);
     uniforms.actuation.value.set(angle, lock, front, rear);
     uniforms.separation.value.set(spread, s.lift * 1.7, s.exploded);
     uniforms.dark.value = dark ? 1 : 0;
@@ -197,15 +229,15 @@ export async function stageRenderer(canvas, signal) {
       .copy(cobalt)
       .lerp(crimson, ramp(p, 0.24, 1) * (1 - ramp(p, 1.15, 1.9)))
       .lerp(dark ? pearl : charcoal, s.exploded * 0.67);
-    uniforms.red.value.copy(crimson).lerp(charcoal, running ? 0 : front * 0.93);
-    uniforms.works.value = running ? 1 : 1 - front;
+    uniforms.red.value.copy(crimson).lerp(charcoal, running ? 0 : sweep * 0.93);
+    uniforms.works.value = running ? 1 : 1 - sweep;
     uniforms.compound.value.set(tyres[Math.round(p) === 3 ? option : 0]);
     display.update({ lock, front, rear });
     ghost.visible = delta > 0.001;
     ghost.position.set(1.6 * selection * delta, 0, -2.25 * delta);
     hologram.uniforms.visibility.value = delta;
     hologram.uniforms.offset.value = p * 2.5 + dx;
-    ground.material.opacity = (1 - 0.86 * s.exploded) * (1 - front * 0.49);
+    ground.material.opacity = (1 - 0.86 * s.exploded) * (1 - sweep * 0.49);
     axles.visible = spread > 0.02;
     axles.material.opacity = spread * 0.9;
     camera.aspect = w / h;
@@ -249,32 +281,17 @@ export async function stageRenderer(canvas, signal) {
         addPoint();
       }
     }
-    const full =
-      Math.max((right - left) / camera.aspect / s.w, (top - bottom) / s.h) *
-      0.5;
-    point
-      .set(-1, 0.627 + s.lift * 1.7, 0)
-      .applyMatrix4(camera.matrixWorldInverse);
-    const detail =
-      Math.max(0.39 / camera.aspect / s.w, 0.235 / s.h) / (-2 * point.z);
-    const scale = (full * Math.pow(detail / full, close)) / (1 + 0.036 * hover);
-    camera.fov = (360 / Math.PI) * Math.atan(scale);
-    camera.updateProjectionMatrix();
-    camera.projectionMatrix.elements[8] =
-      mix((left + right) / 2, -point.x / point.z, close) /
-        (scale * camera.aspect) +
-      1 -
-      2 * s.x;
-    camera.projectionMatrix.elements[9] =
-      mix((top + bottom) / 2, -point.y / point.z, close) / scale + 2 * s.y - 1;
+    frameCar(camera, s, point, { left, right, top, bottom }, hover);
     renderer.render(scene, camera);
     if (failed || gl.isContextLost()) throw new Error("WebGL interrupted");
   }
   return {
     draw,
+    pick,
     dispose() {
       disposeCar();
       air?.dispose();
+      ribbons?.dispose();
       artwork.dispose();
       display.texture.dispose();
       ground.geometry.dispose();
